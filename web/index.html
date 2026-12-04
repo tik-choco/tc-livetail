@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Livetail</title>
+  </head>
+  <body>
+    <header class="top">
+      <a class="wordmark" href="./"><span class="mark" aria-hidden="true">∿</span> Livetail</a>
+      <div class="top-actions">
+        <a id="mode-link" href="?demo">Demo mode</a>
+        <span id="status" class="status" role="status" aria-live="polite">Disconnected</span>
+        <button id="connect" class="primary" type="button">Connect</button>
+      </div>
+    </header>
+    <main id="drop-zone">
+      <div class="intro">
+        <div>
+          <h1>Event stream</h1>
+          <p>Inspect job and service events as they arrive.</p>
+        </div>
+        <div class="toolbar">
+          <label for="window">Time window</label>
+          <select id="window">
+            <option value="300000">Last 5 minutes</option>
+            <option value="1800000" selected>Last 30 minutes</option>
+            <option value="3600000">Last hour</option>
+            <option value="21600000">Last 6 hours</option>
+            <option value="86400000">Last 24 hours</option>
+          </select>
+          <label id="load" class="button file-button" for="log-file" hidden>Load JSONL<input id="log-file" type="file" accept=".jsonl,.ndjson,application/x-ndjson,text/plain"></label>
+        </div>
+      </div>
+      <p id="notice" role="status" hidden></p>
+      <div id="panels" class="panels"></div>
+    </main>
+    <dialog id="pair-dialog" aria-labelledby="pair-title">
+      <div class="dialog-heading">
+        <h2 id="pair-title">Connect a host</h2>
+        <button id="dialog-close" type="button" aria-label="Close">×</button>
+      </div>
+      <form id="pair-form">
+        <label for="code">Code from <code>livetail pair</code></label>
+        <input id="code" name="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <details>
+          <summary>Nostr relays</summary>
+          <label for="relays">Relay URLs</label>
+          <input id="relays" name="relays" spellcheck="false">
+        </details>
+        <button type="submit" class="primary">Find host</button>
+      </form>
+      <section id="verification" hidden>
+        <h3>Verify this host</h3>
+        <p>Compare these details with the other device before approving.</p>
+        <dl>
+          <dt>Host fingerprint</dt><dd id="fingerprint"></dd>
+          <dt>Confirmation code</dt><dd id="sas" class="sas"></dd>
+          <dt>Host DID</dt><dd id="host-did"></dd>
+          <dt>Browser fingerprint</dt><dd id="browser-fingerprint"></dd>
+        </dl>
+        <div class="dialog-actions">
+          <button id="decline" type="button">Decline</button>
+          <button id="approve" type="button" class="primary">Approve</button>
+        </div>
+      </section>
+      <p id="connection-note" role="status"></p>
+      <section>
+        <h3>Paired hosts</h3>
+        <ul id="pairs"></ul>
+      </section>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

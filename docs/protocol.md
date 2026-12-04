@@ -1,0 +1,121 @@
+# Livetail protocol v1
+
+The browser is the client and `livetail serve` is the server. Both use mistlib in Nostr signaling mode, with the configured relays, `inviteSalt = "livetail-v1"`, and `inviteCode = "livetail-discovery-v1"`. These are shared mistlib discovery settings. Livetail derives its own room IDs and authenticates and encrypts its own messages, which it sends to a specific mistlib peer in a specific room with reliable delivery. Nostr is used for discovery and signaling. The data path is selected by mistlib.
+
+Both endpoints default to `wss://nostr.fediverse.jp`, `wss://relay-jp.nostr.wirednet.jp`, and `wss://relay.primal.net`. They need at least one relay URL in common for discovery.
+
+## Identity and encoding
+
+Each endpoint persists an Ed25519 signing key. The CLI stores its 32-byte seed in `identity.key` in the Livetail configuration directory. The browser keeps its identity in the origin's `livetail-v1` IndexedDB database. It uses a non-extractable Web Crypto private key, or an Ed25519 seed sealed with a non-extractable AES-GCM key when native Ed25519 is unavailable.
+
+A DID is `did:key:z` followed by the Bitcoin Base58 encoding of the bytes `ed 01` (the Ed25519 public-key multicodec prefix) and the 32-byte raw public key. The fingerprint is lowercase hexadecimal SHA-256 of the raw public key. Mistlib peer IDs are separate from DIDs. The server uses 18 random bytes encoded as base64url per process, and the browser uses a UUID per mistlib node. Transcripts accept distinct client and server IDs, and a room ID, each matching `[A-Za-z0-9_-]{1,128}`.
+
+Text in cryptographic inputs is UTF-8. `||` denotes byte concatenation, `NUL` is a single zero byte, and integers with an explicit width are unsigned and big-endian. Binary fields in JSON use unpadded base64url. Wire packets are UTF-8 JSON objects with `v: 1` and a type field `t`. The maximum encoded packet size is 24,576 bytes.
+
+## Code and room derivation
+
+The CLI generates 16 independent uniform characters from `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (80 random bits) and displays them in four groups of four. Before deriving the pairing key, the endpoints strip hyphens, spaces, horizontal tabs, line feeds, carriage returns and form feeds, uppercase the code and require exactly 16 alphabet characters. The server opens a single invitation at a time, for up to 120 seconds. The browser allows 120 seconds to complete the pairing attempt after joining starts.
+
+Define `KDF(IKM, salt, label, extra)` as HKDF-SHA-256 producing 32 bytes, with `info = "livetail/v1/" || label || NUL || extra`. The omitted salt is HKDF's empty/default salt, and the omitted `extra` is empty.
+
+| Value | Derivation |
+| --- | --- |
+| Pairing PSK | `KDF(normalized_code, default, "pair psk", empty)` |
+| Pairing room ID | Base64url of `KDF(pairing_psk, default, "pair room", empty)` |
+| Private room ID | Base64url of `KDF(pair_secret, default, "private room", empty)` |
+| Private handshake PSK | The saved 32-byte `pair_secret` |
+
+## Handshake
+
+The same three messages run in either room. The table shows the fields after the version and type.
+
+| Direction | Type | Fields |
+| --- | --- | --- |
+| Browser → CLI | `hello` | `key`, the browser's fresh 32-byte X25519 public key |
+| CLI → browser | `response` | `key`, the CLI's fresh 32-byte X25519 public key, and `frame`, the CLI identity proof sealed at server sequence 0 |
+| Browser → CLI | `finish` | `frame`, the browser identity proof sealed at client sequence 0 |
+
+The browser sends `hello` when mistlib reports a connected peer and tracks up to eight candidates. The server tracks at most 32 pending handshakes. A pending `finish` expires after 12 seconds. The server admits at most 48 eligible hellos per 15-second window and blocks a room/sender address with four recorded failures within its failure window.
+
+For `field(x) = U16(byte_length(x)) || x`, both sides compute
+
+```text
+T = SHA256("livetail/v1/transcript" || NUL
+           || field(room_id) || field(client_id) || field(server_id)
+           || client_x25519_public || server_x25519_public)
+DH = X25519(local_ephemeral_private, remote_ephemeral_public)
+master = KDF(DH, PSK, "session", T)
+subkey(label) = KDF(master, default, label, T)
+```
+
+Both sides reject an all-zero shared secret. The subkey labels are `client` and `server` for the two sending directions, `proof` for HMAC, `sas` for the confirmation code, and `pair secret` for the saved secret from the pairing handshake. Private handshakes also derive this last value, but keep using the existing saved secret for subsequent connections.
+
+Each proof is a JSON object `{key, sig, mac}`. Here `key` is the sender's raw 32-byte Ed25519 public key, `sig` is a 64-byte Ed25519 signature of `binding`, and `mac` is a 32-byte HMAC-SHA-256.
+
+```text
+binding = SHA256("livetail/v1/binding" || NUL || role || NUL || T || ed25519_public)
+sig = Ed25519_sign(identity_private, binding)
+mac = HMAC-SHA256(subkey("proof"), binding || sig)
+confirmation = U32(first_four_bytes(subkey("sas"))) mod 1000000
+```
+
+The role is the ASCII string `client` or `server`. The receiver opens the frame and verifies the MAC and signature for the expected role before accepting the DID. The UI shows the confirmation as six decimal digits, including leading zeroes.
+
+## Encrypted frames
+
+After the proofs, every application record is sent as `{v: 1, t: "sealed", frame: {seq, ciphertext}}`. Proof frames and application frames share the same counters and encryption. The plaintext is UTF-8 JSON, limited to 16,384 bytes. AES-256-GCM uses the sending role's subkey and appends a 16-byte tag to the ciphertext before base64url encoding.
+
+```text
+nonce = eight_zero_bytes || U32(seq)
+aad = T || U8(1) || U8(role_bit) || U32(seq)
+role_bit(client) = 0
+role_bit(server) = 1
+```
+
+The two directions each begin at sequence 0 and use sequence numbers through 4,294,967,294. A receiver requires exactly its next sequence number and advances after authentication and JSON decoding. A receiver can reject repeated, missing, reordered or modified frames. Livetail does not retransmit individual frames. A fresh handshake gives the new channel fresh keys and counters.
+
+## Pairing and persistence
+
+1. The first browser to complete an authenticated pairing handshake is selected. The CLI displays the browser DID, both fingerprints, and the six-digit confirmation. The browser displays the host DID, both fingerprints and confirmation. Compare the confirmation and fingerprints across the two endpoints before approving.
+2. Each side sends a sealed `{t: "approve", allow: true}` if it approves. A browser decline sends `allow: false`. A CLI decline ends the pairing and attempts a sealed `close` when it has a channel.
+3. After both approve, the CLI saves the browser DID, derived `pair_secret`, and expiration in `peers.json`, then sends `{t: "paired", expires}` and joins the private room. `expires` is a Unix timestamp in seconds based on the CLI's clock, 30 days from approval by default. Re-pairing the same browser DID replaces the entry and closes the old private room.
+4. After accepting both approvals and the future expiration, the browser saves the host DID, secret, expiration and relays in IndexedDB. It sends `{t: "stored"}` and starts the private-room handshake. The CLI reports success on `stored` or on an authenticated handshake in the new private room. It waits up to five seconds after saving the entry, bounded by the invitation deadline. On failure or timeout, the CLI removes the new entry, leaves its private room, and restores any previous entry. It rejoins the previous room if that entry is still valid.
+
+## Private rooms, streaming and resume
+
+At startup the CLI joins the private room for each unexpired peer. It retries a reported private-room join failure after five seconds. Each private connection uses a fresh handshake with the saved secret as PSK. The browser checks the server DID against its saved host DID. The CLI checks the authenticated browser DID against the DID assigned to that room and requires it to be unexpired. The CLI tracks one active session per private room. A newly authenticated session in that room replaces the previous session.
+
+All records below are sealed. Each record is a JSON object with a `t` field and the listed fields.
+
+| Direction | Type | Fields and handling |
+| --- | --- | --- |
+| Browser → CLI | `ready` | Optional `stream` and `cursor` for resume. The browser omits both on a fresh connection, and the server also accepts JSON null for either field. |
+| CLI → browser | `view` | `settings` (the configured view JSON), `stream` (the stream ID), `cursor` (the starting position), and `gap` (a boolean). The browser clears its event view when `gap` is true. |
+| CLI → browser | `events` | `cursor` (the position after this batch) and `events` (an array of `{at, data}` objects). `at` is Unix time in milliseconds and `data` is the JSON event object after CLI filtering. |
+| Browser → CLI | `ack` | `cursor`, which must equal the outstanding batch's ending position. |
+| CLI → browser | `ping` | No fields. Sent after eight seconds of inactivity when no batch or ping is outstanding and there are no events to send. |
+| Browser → CLI | `pong` | No fields. Answers `ping`. |
+| Browser → CLI | `revoke` | No fields. Removes the authenticated browser's registration. |
+| Either | `close` | `reason`, a string. An incoming `close` terminates the browser attempt without automatic retry. The browser normally ends by leaving the room. |
+
+Accepted events advance an ordinal cursor in a stream with a new random ID per CLI start. The CLI keeps history in memory, bounded by `history_events` and 32 MiB of accounted serialized event data. It considers up to 64 cursor positions per batch and caps included event bytes at 15,000, including one byte of allowance per event. A history time filter can omit events while advancing the cursor, so an empty batch is valid. The browser validates the cursor advance, calls its event handler and then sends the acknowledgment. The CLI waits for that exact acknowledgment before sending another batch. It drops an active session when the response timer reaches 18 seconds without the required progress.
+
+The browser keeps its last accepted stream and cursor in memory across automatic reconnects within the current connection run. A valid resume request names the current stream and a cursor between the oldest retained position and the head, inclusive. The accepted browser cursor can be ahead of its last delivered acknowledgment. On both initial connections and reconnects, the CLI applies the `history_hours` cutoff to all events retained through the head when it sends `view`. Replay starts before the first retained event within the window, or at the head if none qualify. With a valid resume request, replay starts at the later of that position and the supplied cursor. The CLI also omits older events encountered later in the same replay, even when timestamps are out of order. Without a valid resume, the CLI sets `gap` if a stream or cursor was supplied or history within the window was evicted. A connected browser whose cursor falls behind receives a replacement `view`. Reloading or manually starting a connection starts without a stored cursor.
+
+For private attempts the browser initially allows 32 seconds and resets a 25-second receive timer on sealed records other than `close`. On nonterminal failure the client starts another private attempt after a delay starting at one second and doubling up to 15 seconds. It stops starting attempts once the saved pair expires.
+
+## Revocation and expiration
+
+`livetail peers revoke <browser-did>` deletes the CLI registry entry. With the CLI running, it also discards pending and active sessions, attempts to send an authenticated `close` with reason `Pair revoked` to an active browser, and leaves the private room. An authorized browser can request the same deletion with `revoke`. The browser's **Remove** UI first deletes its local pair and attempts the remote request when that host has an active stream. Otherwise the removal is local. If the browser receives a `close` with a reason beginning `Pair revoked`, it deletes the saved host entry. The notice is best effort.
+
+Expired entries cannot authenticate or continue streaming. The CLI leaves their rooms and attempts `close` with reason `Pair expired`. An expired entry can still appear in `peers list`, and a subsequent pairing write prunes expired CLI entries. Removing a pair cannot undo disclosure of previously received events.
+
+## Threat model
+
+- Livetail encrypts the identity proofs, view settings, control records and forwarded JSONL data end to end. A relay or transport participant without the relevant secrets and identity cannot authenticate as a paired endpoint or read or modify authenticated records. The first handshake authenticates possession of the code and of the keys shown during approval. Comparing the confirmation on a trusted channel binds approval to the intended exchange.
+- Fresh ephemeral X25519 keys protect recorded sessions from later disclosure of the pairing code, saved PSK or signing key alone, assuming the ephemeral private keys and session keys stay secret. A pairing room ID is a deterministic offline verifier for guesses of the code. The random 80-bit code and short invitation lifetime are part of the design. A leaked code lets another participant enter the approval flow or prevent the intended pairing.
+- Network observers may learn addressing, timing and message sizes. Mistlib signaling can expose connectivity metadata such as IP addresses to participants. A relay or participant can disrupt discovery or delivery, and flooding or dropped frames can end a session. Stable private rooms allow attempts in the same room to be correlated by a party that can observe the room.
+- Security assumes trusted CLI binaries, browser code and devices. Scripts running in the dashboard origin can access pair records and use stored signing keys. File permissions protect the CLI's local key and peer registry from other local users under normal OS permissions. The protocol cannot protect logs from local access, compromised endpoints, a malicious dashboard build or a recipient who saves or shares received events.
+- Field selection and string limits restrict the data forwarded by the CLI. They do not identify secrets or redact sensitive values inside the fields an operator allows.
+
+The Rust fixture (`cargo run --example protocol_fixture vectors`) generates the v1 test vectors from fixed test keys, and the browser protocol tests verify them on every run.

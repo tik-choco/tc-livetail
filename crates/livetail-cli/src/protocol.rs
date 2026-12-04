@@ -1,0 +1,496 @@
+use aes_gcm::{
+    aead::{Aead, KeyInit, Payload},
+    Aes256Gcm, Nonce,
+};
+use anyhow::{anyhow, ensure, Context, Result};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
+use rand_core::{OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use x25519_dalek::{EphemeralSecret, PublicKey};
+use zeroize::Zeroizing;
+
+const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+pub const MAX_WIRE: usize = 24_576;
+const MAX_PLAINTEXT: usize = 16_384;
+const VERSION: u8 = 1;
+const CONTEXT: &str = "livetail/v1/";
+
+pub fn random<const N: usize>() -> [u8; N] {
+    let mut bytes = [0; N];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+}
+
+pub fn generate_code() -> String {
+    random::<16>()
+        .chunks(4)
+        .map(|chunk| {
+            chunk
+                .iter()
+                .map(|b| ALPHABET[(b & 31) as usize] as char)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+pub fn encode(bytes: impl AsRef<[u8]>) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub fn decode<const N: usize>(value: &str) -> Result<[u8; N]> {
+    URL_SAFE_NO_PAD
+        .decode(value)?
+        .try_into()
+        .map_err(|_| anyhow!("Invalid binary field length"))
+}
+
+fn expand(ikm: &[u8], salt: Option<&[u8]>, label: &str, extra: &[u8]) -> [u8; 32] {
+    let mut out = [0; 32];
+    let info = [CONTEXT.as_bytes(), label.as_bytes(), b"\0", extra].concat();
+    Hkdf::<Sha256>::new(salt, ikm)
+        .expand(&info, &mut out)
+        .expect("fixed HKDF length");
+    out
+}
+
+pub fn pair_psk(code: &str) -> Result<[u8; 32]> {
+    let normalized: Vec<_> = code
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace() && *b != b'-')
+        .map(|b| b.to_ascii_uppercase())
+        .collect();
+    ensure!(
+        normalized.len() == 16 && normalized.iter().all(|b| ALPHABET.contains(b)),
+        "Invalid pairing code"
+    );
+    Ok(expand(&normalized, None, "pair psk", &[]))
+}
+
+pub fn room(psk: &[u8; 32], pairing: bool) -> String {
+    encode(expand(
+        psk,
+        None,
+        if pairing { "pair room" } else { "private room" },
+        &[],
+    ))
+}
+
+pub fn did(key: &VerifyingKey) -> String {
+    let mut digits = vec![0u8];
+    for byte in [0xed, 1].into_iter().chain(key.to_bytes()) {
+        let mut carry = u16::from(byte);
+        for digit in &mut digits {
+            carry += u16::from(*digit) * 256;
+            *digit = (carry % 58) as u8;
+            carry /= 58;
+        }
+        while carry > 0 {
+            digits.push((carry % 58) as u8);
+            carry /= 58;
+        }
+    }
+    let suffix: String = digits
+        .iter()
+        .rev()
+        .map(|d| BASE58[*d as usize] as char)
+        .collect();
+    format!("did:key:z{suffix}")
+}
+
+pub fn fingerprint(key: &[u8; 32]) -> String {
+    hex::encode(Sha256::digest(key))
+}
+
+pub fn valid_peer(peer: &str) -> bool {
+    (1..=128).contains(&peer.len())
+        && peer
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
+pub fn transcript(
+    room_id: &str,
+    client_id: &str,
+    server_id: &str,
+    client: &[u8; 32],
+    server: &[u8; 32],
+) -> Result<[u8; 32]> {
+    ensure!(
+        valid_peer(room_id)
+            && valid_peer(client_id)
+            && valid_peer(server_id)
+            && client_id != server_id,
+        "Invalid channel identifiers"
+    );
+    let mut hash = Sha256::new();
+    hash.update(b"livetail/v1/transcript\0");
+    for field in [room_id, client_id, server_id] {
+        hash.update((field.len() as u16).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    hash.update(client);
+    hash.update(server);
+    Ok(hash.finalize().into())
+}
+
+#[derive(Clone, Copy)]
+pub enum Role {
+    Client,
+    Server,
+}
+
+impl Role {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Client => "client",
+            Self::Server => "server",
+        }
+    }
+
+    fn peer(self) -> Self {
+        match self {
+            Self::Client => Self::Server,
+            Self::Server => Self::Client,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Proof {
+    pub key: String,
+    pub sig: String,
+    pub mac: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Frame {
+    pub seq: u32,
+    pub ciphertext: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Wire {
+    pub v: u8,
+    #[serde(flatten)]
+    pub body: WireBody,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum WireBody {
+    Hello { key: String },
+    Response { key: String, frame: Frame },
+    Finish { frame: Frame },
+    Sealed { frame: Frame },
+}
+
+impl Wire {
+    pub fn parse(bytes: &[u8]) -> Result<WireBody> {
+        ensure!(bytes.len() <= MAX_WIRE, "Wire size exceeded");
+        let wire: Self = serde_json::from_slice(bytes)?;
+        ensure!(wire.v == VERSION, "Unsupported protocol version");
+        Ok(wire.body)
+    }
+
+    pub fn bytes(body: WireBody) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(&Self { v: VERSION, body })?;
+        ensure!(bytes.len() <= MAX_WIRE, "Wire size exceeded");
+        Ok(bytes)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Record {
+    Approve {
+        allow: bool,
+    },
+    Paired {
+        expires: u64,
+    },
+    Stored,
+    Revoke,
+    Ping,
+    Pong,
+    Ready {
+        stream: Option<String>,
+        cursor: Option<u64>,
+    },
+    View {
+        settings: Value,
+        stream: String,
+        cursor: u64,
+        gap: bool,
+    },
+    Events {
+        cursor: u64,
+        events: Vec<Event>,
+    },
+    Ack {
+        cursor: u64,
+    },
+    Close {
+        reason: String,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Event {
+    pub at: u64,
+    pub data: Value,
+}
+
+pub struct Ephemeral(EphemeralSecret);
+
+impl Ephemeral {
+    pub fn new() -> (Self, [u8; 32]) {
+        let key = EphemeralSecret::random_from_rng(OsRng);
+        let public = PublicKey::from(&key);
+        (Self(key), public.to_bytes())
+    }
+
+    pub fn agree(
+        self,
+        peer: [u8; 32],
+        psk: &[u8; 32],
+        hash: [u8; 32],
+        role: Role,
+    ) -> Result<Channel> {
+        let dh = self.0.diffie_hellman(&PublicKey::from(peer));
+        ensure!(dh.was_contributory(), "Invalid X25519 agreement");
+        Ok(Channel::derive(dh.as_bytes(), psk, hash, role))
+    }
+}
+
+pub struct Channel {
+    pub hash: [u8; 32],
+    proof_key: Zeroizing<[u8; 32]>,
+    sas_key: Zeroizing<[u8; 32]>,
+    pair_secret: Zeroizing<[u8; 32]>,
+    role: Role,
+    send: Aes256Gcm,
+    receive: Aes256Gcm,
+    tx: u32,
+    rx: u32,
+}
+
+impl Channel {
+    pub fn derive(dh: &[u8; 32], psk: &[u8; 32], hash: [u8; 32], role: Role) -> Self {
+        let master = Zeroizing::new(expand(dh, Some(psk), "session", &hash));
+        let key = |label: &str| Zeroizing::new(expand(master.as_ref(), None, label, &hash));
+        let cipher = |role: Role| {
+            Aes256Gcm::new_from_slice(key(role.label()).as_ref()).expect("fixed AES length")
+        };
+        Self {
+            hash,
+            proof_key: key("proof"),
+            sas_key: key("sas"),
+            pair_secret: key("pair secret"),
+            role,
+            send: cipher(role),
+            receive: cipher(role.peer()),
+            tx: 0,
+            rx: 0,
+        }
+    }
+
+    fn binding(&self, role: Role, key: &[u8; 32]) -> [u8; 32] {
+        Sha256::digest(
+            [
+                b"livetail/v1/binding\0".as_slice(),
+                role.label().as_bytes(),
+                b"\0",
+                &self.hash,
+                key,
+            ]
+            .concat(),
+        )
+        .into()
+    }
+
+    fn mac(&self, binding: &[u8; 32], sig: &Signature) -> Hmac<Sha256> {
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(self.proof_key.as_ref())
+            .expect("fixed HMAC length");
+        mac.update(binding);
+        mac.update(&sig.to_bytes());
+        mac
+    }
+
+    pub fn proof(&self, local: &SigningKey) -> Proof {
+        let key = local.verifying_key().to_bytes();
+        let binding = self.binding(self.role, &key);
+        let sig = local.sign(&binding);
+        Proof {
+            key: encode(key),
+            sig: encode(sig.to_bytes()),
+            mac: encode(self.mac(&binding, &sig).finalize().into_bytes()),
+        }
+    }
+
+    pub fn verify(&self, proof: Proof) -> Result<VerifyingKey> {
+        let key = decode(&proof.key)?;
+        let sig = Signature::from_bytes(&decode(&proof.sig)?);
+        let binding = self.binding(self.role.peer(), &key);
+        self.mac(&binding, &sig)
+            .verify_slice(&decode::<32>(&proof.mac)?)
+            .context("Invalid proof MAC")?;
+        let key = VerifyingKey::from_bytes(&key)?;
+        key.verify_strict(&binding, &sig)?;
+        Ok(key)
+    }
+
+    pub fn pair_secret(&self) -> [u8; 32] {
+        *self.pair_secret
+    }
+
+    pub fn sas(&self) -> String {
+        format!(
+            "{:06}",
+            u32::from_be_bytes(self.sas_key[..4].try_into().unwrap()) % 1_000_000
+        )
+    }
+
+    pub fn seal(&mut self, value: &impl Serialize) -> Result<Frame> {
+        let data = serde_json::to_vec(value)?;
+        ensure!(data.len() <= MAX_PLAINTEXT, "Frame too large");
+        let seq = self.tx;
+        let next = seq.checked_add(1).context("Frame counter exhausted")?;
+        let nonce = nonce(seq);
+        let ciphertext = self
+            .send
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    aad: &self.aad(self.role, seq),
+                    msg: &data,
+                },
+            )
+            .map_err(|_| anyhow!("Encryption failed"))?;
+        self.tx = next;
+        Ok(Frame {
+            seq,
+            ciphertext: encode(ciphertext),
+        })
+    }
+
+    pub fn open<T: for<'de> Deserialize<'de>>(&mut self, frame: Frame) -> Result<T> {
+        ensure!(frame.seq == self.rx, "Unexpected frame counter");
+        let next = self.rx.checked_add(1).context("Frame counter exhausted")?;
+        let ciphertext = URL_SAFE_NO_PAD.decode(frame.ciphertext)?;
+        ensure!(
+            (16..=MAX_PLAINTEXT + 16).contains(&ciphertext.len()),
+            "Invalid ciphertext length"
+        );
+        let nonce = nonce(frame.seq);
+        let data = self
+            .receive
+            .decrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    aad: &self.aad(self.role.peer(), frame.seq),
+                    msg: &ciphertext,
+                },
+            )
+            .map_err(|_| anyhow!("Frame authentication failed"))?;
+        let value = serde_json::from_slice(&data)?;
+        self.rx = next;
+        Ok(value)
+    }
+
+    fn aad(&self, role: Role, seq: u32) -> [u8; 38] {
+        let mut aad = [0; 38];
+        aad[..32].copy_from_slice(&self.hash);
+        aad[32] = VERSION;
+        aad[33] = matches!(role, Role::Server) as u8;
+        aad[34..].copy_from_slice(&seq.to_be_bytes());
+        aad
+    }
+}
+
+fn nonce(seq: u32) -> [u8; 12] {
+    let mut nonce = [0; 12];
+    nonce[8..].copy_from_slice(&seq.to_be_bytes());
+    nonce
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn channels(client_psk: [u8; 32]) -> (Channel, Channel) {
+        let (client, c) = Ephemeral::new();
+        let (server, s) = Ephemeral::new();
+        let psk = pair_psk("0123-4567-89AB-CDEF").unwrap();
+        let hash = transcript(&room(&psk, true), "client", "server", &c, &s).unwrap();
+        (
+            client.agree(s, &client_psk, hash, Role::Client).unwrap(),
+            server.agree(c, &psk, hash, Role::Server).unwrap(),
+        )
+    }
+
+    #[test]
+    fn authenticates_both_signers_and_derives_same_pair() {
+        let (mut client, mut server) = channels(pair_psk("0123-4567-89AB-CDEF").unwrap());
+        let left = SigningKey::generate(&mut OsRng);
+        let right = SigningKey::generate(&mut OsRng);
+        let proof = client.proof(&left);
+        let proof = server.open(client.seal(&proof).unwrap()).unwrap();
+        assert_eq!(server.verify(proof).unwrap(), left.verifying_key());
+        let proof = server.proof(&right);
+        let proof = client.open(server.seal(&proof).unwrap()).unwrap();
+        assert_eq!(client.verify(proof).unwrap(), right.verifying_key());
+        assert_eq!(client.sas(), server.sas());
+        assert_eq!(client.pair_secret(), server.pair_secret());
+    }
+
+    #[test]
+    fn wrong_code_fails() {
+        let (mut client, mut server) = channels(pair_psk("1123-4567-89AB-CDEF").unwrap());
+        let proof = client.proof(&SigningKey::generate(&mut OsRng));
+        assert!(server.open::<Proof>(client.seal(&proof).unwrap()).is_err());
+        assert!(server.verify(proof).is_err());
+    }
+
+    #[test]
+    fn rejects_tampering_replay_and_reordering() {
+        let (mut client, mut server) = channels(pair_psk("0123-4567-89AB-CDEF").unwrap());
+        let first = client.seal(&json!({"result":"ok"})).unwrap();
+        let next = client.seal(&json!({"result":"later"})).unwrap();
+        assert!(server
+            .open::<Value>(Frame {
+                seq: next.seq,
+                ciphertext: next.ciphertext.clone()
+            })
+            .is_err());
+        let mut bytes = URL_SAFE_NO_PAD.decode(&first.ciphertext).unwrap();
+        bytes[0] ^= 1;
+        assert!(server
+            .open::<Value>(Frame {
+                seq: first.seq,
+                ciphertext: encode(bytes)
+            })
+            .is_err());
+        assert_eq!(
+            server
+                .open::<Value>(Frame {
+                    seq: first.seq,
+                    ciphertext: first.ciphertext.clone()
+                })
+                .unwrap(),
+            json!({"result":"ok"})
+        );
+        assert!(server.open::<Value>(first).is_err());
+        assert_eq!(
+            server.open::<Value>(next).unwrap(),
+            json!({"result":"later"})
+        );
+    }
+}
