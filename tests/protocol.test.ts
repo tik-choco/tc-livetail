@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { closeSync, createReadStream, createWriteStream, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -22,23 +22,11 @@ interface Vector {
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '../cli')
 const fixture = ['run', '--quiet', '--locked', '--example', 'protocol_fixture']
+const cargoError: NodeJS.ErrnoException | undefined = spawnSync('cargo', ['--version'], { stdio: 'ignore' }).error
+const cargoMissing = cargoError?.code === 'ENOENT'
+const skipRust = cargoMissing && process.env.LIVETAIL_REQUIRE_RUST !== '1'
 let scratch: string
 let vector: Vector
-
-beforeAll(() => {
-  scratch = mkdtempSync(join(tmpdir(), 'livetail-protocol-'))
-  const path = join(scratch, 'vectors.json')
-  const stdout = openSync(path, 'w')
-  try {
-    // Explicit files and FIFOs keep Node's stdio sockets out of these Unix-only tests.
-    execFileSync('cargo', [...fixture, 'vectors'], { cwd, stdio: ['ignore', stdout, 'inherit'] })
-    vector = JSON.parse(readFileSync(path, 'utf8')) as Vector
-  } finally {
-    closeSync(stdout)
-  }
-}, 180_000)
-
-afterAll(() => { if (scratch) rmSync(scratch, { recursive: true, force: true }) })
 
 function openFifo(name: string) {
   const path = join(scratch, name)
@@ -51,11 +39,29 @@ function openFifo(name: string) {
   }
 }
 
-describe('Livetail protocol v1', () => {
-  test('normalizes pairing separators and rejects vertical tabs', async () => {
-    expect(encode(await pairPsk('0123\t4567\n89ab\r\f -cdef'))).toBe(vector.psk)
-    expect(() => pairPsk('0123\v4567-89AB-CDEF')).toThrow('pairing code')
-  })
+test('normalizes pairing separators and rejects vertical tabs', async () => {
+  expect(await pairPsk('0123\t4567\n89ab\r\f -cdef')).toEqual(await pairPsk('0123-4567-89AB-CDEF'))
+  expect(() => pairPsk('0123\v4567-89AB-CDEF')).toThrow('pairing code')
+})
+
+if (skipRust) console.warn('Skipping Rust interoperability tests because cargo is unavailable on PATH.')
+
+describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
+  beforeAll(() => {
+    if (cargoMissing) throw new Error('Rust interoperability tests require cargo on PATH.')
+    scratch = mkdtempSync(join(tmpdir(), 'livetail-protocol-'))
+    const path = join(scratch, 'vectors.json')
+    const stdout = openSync(path, 'w')
+    try {
+      // Explicit files and FIFOs keep Node's stdio sockets out of these Unix-only tests.
+      execFileSync('cargo', [...fixture, 'vectors'], { cwd, stdio: ['ignore', stdout, 'inherit'] })
+      vector = JSON.parse(readFileSync(path, 'utf8')) as Vector
+    } finally {
+      closeSync(stdout)
+    }
+  }, 180_000)
+
+  afterAll(() => { if (scratch) rmSync(scratch, { recursive: true, force: true }) })
 
   test('matches the Rust fixture and rejects modifications and replay', async () => {
     const psk = await pairPsk(vector.code.toLowerCase())

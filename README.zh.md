@@ -152,7 +152,7 @@ npm test
 npm run build
 ```
 
-协议测试每次都从 Rust fixture 生成测试向量，验证两个方向的互操作，包括带 mistl 委托的浏览器证明。
+当 `PATH` 中有 Cargo 时，协议测试会从 Rust fixture 生成测试向量，验证两个方向的互操作，包括带 mistl 委托的浏览器证明。没有 Cargo 时也可以运行仪表板测试。运行 `LIVETAIL_REQUIRE_RUST=1 npm test` 可像 CI 一样强制执行 Rust 互操作测试。
 
 [Playwright 冒烟测试脚本](scripts/smoke.mjs)可以检查实时配对和演示模式。请先启动 Vite，再从仓库根目录运行以下命令。
 
