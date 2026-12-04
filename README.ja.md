@@ -154,7 +154,7 @@ npm test
 npm run build
 ```
 
-プロトコルテストは実行ごとに Rust の fixture からベクトルを生成し、mistl の委任状付きのブラウザー証明を含む双方向の相互運用を確認します。
+Cargo が `PATH` にある場合、プロトコルテストは Rust の fixture からベクトルを生成し、mistl の委任状付きのブラウザー証明を含む双方向の相互運用を確認します。Cargo がなくてもダッシュボードのテストは実行できます。CI と同様に Rust との相互運用テストを必須にするには、`LIVETAIL_REQUIRE_RUST=1 npm test` を実行します。
 
 [Playwright の確認スクリプト](scripts/smoke.mjs)は、新しい Chromium プロファイルを使います。上記の手順で Vite を起動し、リポジトリのルートから CLI をビルドしてブラウザー用のツールを一時ディレクトリに入れます。
 

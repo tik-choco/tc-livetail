@@ -16,6 +16,8 @@ afterEach(() => {
 })
 
 test('renders the demo in three languages and keeps recent event rows across window changes', async () => {
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValue(now)
   history.replaceState(null, '', '/tc-livetail/?demo')
   localStorage.setItem('livetail-language', 'zh')
   document.body.innerHTML = '<div id="app"></div>'

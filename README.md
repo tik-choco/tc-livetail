@@ -184,7 +184,7 @@ npm test
 npm run build
 ```
 
-The protocol tests regenerate their vectors from the Rust fixture on every run and verify interoperability in both directions, including a browser proof with a mistl delegation.
+When Cargo is on `PATH`, the protocol tests regenerate vectors from the Rust fixture and verify interoperability in both directions, including a browser proof with a mistl delegation. The dashboard tests also run without Cargo. Use `LIVETAIL_REQUIRE_RUST=1 npm test` to require the Rust interoperability tests, as CI does.
 
 The optional [Playwright smoke checks](scripts/smoke.mjs) use a fresh Chromium profile. Start Vite as above. From the repository root, build the CLI and install the browser tooling in a temporary directory:
 

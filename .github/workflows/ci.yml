@@ -40,6 +40,8 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           cargo test --locked
       - name: Test dashboard and Rust interoperability
+        env:
+          LIVETAIL_REQUIRE_RUST: '1'
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           npm test
