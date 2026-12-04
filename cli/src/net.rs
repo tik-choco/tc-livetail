@@ -1,6 +1,6 @@
 use crate::protocol::{encode, random, Wire, WireBody, MAX_WIRE};
 use anyhow::{ensure, Result};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     slice, str,
     sync::{
@@ -69,16 +69,25 @@ unsafe extern "C" fn event(
     }
 }
 
+fn signaling_config() -> Value {
+    json!({
+        "signaling": {
+            "mode": "nostr_auto",
+            "nostr": {
+                "discoveryKind": 25049,
+                "messageKind": 25050,
+                "ttlSeconds": 600,
+                "inviteSalt": "tik-choco-v1",
+                "inviteCode": "tik-choco-public-v1",
+            }
+        }
+    })
+}
+
 impl Node {
     pub fn new() -> Result<Self> {
         let id = encode(random::<18>());
-        let settings = json!({ "signaling": { "mode": "nostr", "nostr": {
-            "discoveryKind": 25049,
-            "messageKind": 25050,
-            "ttlSeconds": 600,
-            "inviteSalt": "tik-choco-v1",
-            "inviteCode": "tik-choco-public-v1",
-        }}});
+        let settings = signaling_config();
         ensure!(
             mistlib::init_with_config(id.clone(), &serde_json::to_vec(&settings)?),
             "Nostr configuration rejected"
@@ -106,5 +115,21 @@ impl Node {
             mistlib::DELIVERY_RELIABLE,
         )
         .map_err(|err| anyhow::anyhow!("{err}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::signaling_config;
+    use mistlib::config::{Config, SignalingMode};
+
+    #[test]
+    fn cli_uses_nostr_auto() {
+        let settings = signaling_config();
+        assert_eq!(settings["signaling"]["mode"], "nostr_auto");
+
+        let mut config = Config::default();
+        config.update_from_json(&settings.to_string()).unwrap();
+        assert_eq!(config.signaling.mode, SignalingMode::NostrAuto);
     }
 }
