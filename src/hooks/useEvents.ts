@@ -149,6 +149,8 @@ export function useEvents(demo: boolean) {
     const settings = settingsFrom(sample ? demoView : {})
     const parsed = jsonl(text)
     const rows = parsed.events.slice(-maxEvents)
+    // A blank or wholly invalid file must not replace the current log.
+    if (!rows.length) throw new UiError('demo.fileOpenFailed')
     const now = Date.now()
     let end = rows.reduce((latest, event) => Math.max(latest, eventTime(event, settings)), 0) || now
     if (sample) {

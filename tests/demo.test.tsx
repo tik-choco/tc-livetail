@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { App } from '../src/app'
@@ -131,6 +131,53 @@ test.each(['en', 'ja', 'zh'] as const)('keeps the imported log, Demo mode and in
     expect(location.search).not.toContain('demo')
     expect(document.querySelector('#finding')?.classList.contains('current')).toBe(true)
   })
+})
+
+test.each(['en', 'ja', 'zh'] as const)('keeps the current log when a replacement has no valid events (%s)', async (locale) => {
+  history.replaceState(null, '', '/tc-livetail/?demo')
+  localStorage.setItem('tc-livetail:locale', locale)
+  // Browsers expose ondrop, which Preact uses to pick the event name; the test DOM does not.
+  Object.defineProperty(HTMLElement.prototype, 'ondrop', { value: null, writable: true, configurable: true })
+  onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'ondrop') })
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
+  const notice = () => document.querySelector('#notice')?.textContent
+  await vi.waitFor(() => expect(notice()).toBe(translate(locale, 'demo.demoSample')))
+
+  const input = document.querySelector<HTMLInputElement>('#log-file')!
+  const transferOf = (content: string, name: string) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([content], name))
+    return transfer
+  }
+  const pick = (content: string, name: string) => {
+    input.files = transferOf(content, name).files
+    input.dispatchEvent(new Event('change'))
+  }
+  const drop = (content: string, name: string) => {
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: transferOf(content, name) })
+    document.querySelector('#drop-zone')!.dispatchEvent(event)
+  }
+  const valid = JSON.stringify({ timestamp: new Date().toISOString(), type: 'started', id: 'fixture-job', title: 'Imported fixture job' })
+  const latest = () => document.querySelector('.latest tbody')?.textContent
+
+  for (const replace of [pick, drop]) {
+    for (const content of ['', ' \n\n', '{broken\n[]\nnull']) {
+      // A file that mixes valid and invalid lines still loads its valid events.
+      replace(`not json\n${valid}`, 'mixed.jsonl')
+      await vi.waitFor(() => {
+        expect(notice()).toBe(translate(locale, 'demo.invalidLines', { source: 'mixed.jsonl', count: 1 }))
+        expect(latest()).toContain('Imported fixture job')
+      })
+      const row = document.querySelector('.latest tbody tr')
+
+      replace(content, 'wrong.jsonl')
+      await vi.waitFor(() => expect(notice()).toBe(translate(locale, 'demo.fileOpenFailed')))
+      expect(document.querySelector('.latest tbody tr')).toBe(row)
+      expect(latest()).toContain('Imported fixture job')
+    }
+  }
 })
 
 test('opens a retained demo job from the hash and an active row with linked history and safe links', async () => {
