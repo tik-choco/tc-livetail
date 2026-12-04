@@ -1,384 +1,69 @@
-{"timestamp":"2026-01-26T17:00:55.000Z","type":"queued","id":"job-001","service":"export"}
-{"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
-{"timestamp":"2026-01-26T17:00:57.850Z","type":"finished","id":"job-001","service":"export"}
-{"timestamp":"2026-01-26T17:01:26.000Z","type":"queued","id":"job-003","service":"render"}
-{"timestamp":"2026-01-26T17:01:27.250Z","type":"started","id":"job-003","service":"render"}
-{"timestamp":"2026-01-26T17:01:33.000Z","type":"queued","id":"job-002","service":"export"}
-{"timestamp":"2026-01-26T17:01:34.250Z","type":"started","id":"job-002","service":"export"}
-{"timestamp":"2026-01-26T17:01:38.650Z","type":"failed","id":"job-002","service":"export","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:01:42.000Z","type":"queued","id":"job-004","service":"index"}
-{"timestamp":"2026-01-26T17:01:43.250Z","type":"started","id":"job-004","service":"index"}
-{"timestamp":"2026-01-26T17:01:44.750Z","type":"finished","id":"job-003","service":"render"}
-{"timestamp":"2026-01-26T17:01:47.650Z","type":"finished","id":"job-004","service":"index"}
-{"timestamp":"2026-01-26T17:02:02.000Z","type":"queued","id":"job-006","service":"index"}
-{"timestamp":"2026-01-26T17:02:03.250Z","type":"started","id":"job-006","service":"index"}
-{"timestamp":"2026-01-26T17:02:08.250Z","type":"finished","id":"job-006","service":"index"}
-{"timestamp":"2026-01-26T17:02:11.000Z","type":"queued","id":"job-005","service":"render"}
-{"timestamp":"2026-01-26T17:02:12.250Z","type":"started","id":"job-005","service":"render"}
-{"timestamp":"2026-01-26T17:02:31.000Z","type":"queued","id":"job-007","service":"export"}
-{"timestamp":"2026-01-26T17:02:32.250Z","type":"started","id":"job-007","service":"export"}
-{"timestamp":"2026-01-26T17:02:33.000Z","type":"queued","id":"job-008","service":"render"}
-{"timestamp":"2026-01-26T17:02:34.250Z","type":"started","id":"job-008","service":"render"}
-{"timestamp":"2026-01-26T17:02:35.250Z","type":"finished","id":"job-005","service":"render"}
-{"timestamp":"2026-01-26T17:02:35.850Z","type":"finished","id":"job-008","service":"render"}
-{"timestamp":"2026-01-26T17:02:40.000Z","type":"queued","id":"job-009","service":"export"}
-{"timestamp":"2026-01-26T17:02:41.250Z","type":"started","id":"job-009","service":"export"}
-{"timestamp":"2026-01-26T17:02:49.750Z","type":"failed","id":"job-007","service":"export","error":{"category":"resource"}}
-{"timestamp":"2026-01-26T17:02:52.250Z","type":"finished","id":"job-009","service":"export"}
-{"timestamp":"2026-01-26T17:02:59.000Z","type":"queued","id":"job-010","service":"index"}
-{"timestamp":"2026-01-26T17:03:00.250Z","type":"started","id":"job-010","service":"index"}
-{"timestamp":"2026-01-26T17:03:11.250Z","type":"finished","id":"job-010","service":"index"}
-{"timestamp":"2026-01-26T17:03:19.000Z","type":"queued","id":"job-011","service":"convert"}
-{"timestamp":"2026-01-26T17:03:20.250Z","type":"started","id":"job-011","service":"convert"}
-{"timestamp":"2026-01-26T17:03:40.250Z","type":"finished","id":"job-011","service":"convert"}
-{"timestamp":"2026-01-26T17:03:46.000Z","type":"queued","id":"job-013","service":"render"}
-{"timestamp":"2026-01-26T17:03:47.250Z","type":"started","id":"job-013","service":"render"}
-{"timestamp":"2026-01-26T17:03:47.650Z","type":"finished","id":"job-013","service":"render"}
-{"timestamp":"2026-01-26T17:03:50.000Z","type":"queued","id":"job-012","service":"index"}
-{"timestamp":"2026-01-26T17:03:51.250Z","type":"started","id":"job-012","service":"index"}
-{"timestamp":"2026-01-26T17:03:56.250Z","type":"failed","id":"job-012","service":"index","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:04:03.000Z","type":"queued","id":"job-015","service":"index"}
-{"timestamp":"2026-01-26T17:04:04.250Z","type":"started","id":"job-015","service":"index"}
-{"timestamp":"2026-01-26T17:04:08.650Z","type":"finished","id":"job-015","service":"index"}
-{"timestamp":"2026-01-26T17:04:12.000Z","type":"queued","id":"job-014","service":"index"}
-{"timestamp":"2026-01-26T17:04:13.250Z","type":"started","id":"job-014","service":"index"}
-{"timestamp":"2026-01-26T17:04:24.250Z","type":"finished","id":"job-014","service":"index"}
-{"timestamp":"2026-01-26T17:04:27.000Z","type":"queued","id":"job-017","service":"export"}
-{"timestamp":"2026-01-26T17:04:28.250Z","type":"started","id":"job-017","service":"export"}
-{"timestamp":"2026-01-26T17:04:38.000Z","type":"queued","id":"job-016","service":"export"}
-{"timestamp":"2026-01-26T17:04:39.250Z","type":"started","id":"job-016","service":"export"}
-{"timestamp":"2026-01-26T17:04:39.650Z","type":"finished","id":"job-016","service":"export"}
-{"timestamp":"2026-01-26T17:04:44.000Z","type":"queued","id":"job-018","service":"export"}
-{"timestamp":"2026-01-26T17:04:45.250Z","type":"started","id":"job-018","service":"export"}
-{"timestamp":"2026-01-26T17:04:51.250Z","type":"failed","id":"job-017","service":"export","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:05:02.000Z","type":"queued","id":"job-019","service":"index"}
-{"timestamp":"2026-01-26T17:05:03.250Z","type":"started","id":"job-019","service":"index"}
-{"timestamp":"2026-01-26T17:05:13.250Z","type":"finished","id":"job-018","service":"export"}
-{"timestamp":"2026-01-26T17:05:14.250Z","type":"finished","id":"job-019","service":"index"}
-{"timestamp":"2026-01-26T17:05:19.000Z","type":"queued","id":"job-021","service":"convert"}
-{"timestamp":"2026-01-26T17:05:20.250Z","type":"started","id":"job-021","service":"convert"}
-{"timestamp":"2026-01-26T17:05:25.000Z","type":"queued","id":"job-020","service":"index"}
-{"timestamp":"2026-01-26T17:05:26.250Z","type":"started","id":"job-020","service":"index"}
-{"timestamp":"2026-01-26T17:05:31.250Z","type":"finished","id":"job-021","service":"convert"}
-{"timestamp":"2026-01-26T17:05:39.250Z","type":"finished","id":"job-020","service":"index"}
-{"timestamp":"2026-01-26T17:05:40.000Z","type":"queued","id":"job-022","service":"convert"}
-{"timestamp":"2026-01-26T17:05:41.250Z","type":"started","id":"job-022","service":"convert"}
-{"timestamp":"2026-01-26T17:05:59.000Z","type":"queued","id":"job-023","service":"convert"}
-{"timestamp":"2026-01-26T17:06:00.250Z","type":"started","id":"job-023","service":"convert"}
-{"timestamp":"2026-01-26T17:06:01.250Z","type":"failed","id":"job-022","service":"convert","error":{"category":"resource"}}
-{"timestamp":"2026-01-26T17:06:05.250Z","type":"finished","id":"job-023","service":"convert"}
-{"timestamp":"2026-01-26T17:06:20.000Z","type":"queued","id":"job-024","service":"render"}
-{"timestamp":"2026-01-26T17:06:21.250Z","type":"started","id":"job-024","service":"render"}
-{"timestamp":"2026-01-26T17:06:28.000Z","type":"queued","id":"job-026","service":"convert"}
-{"timestamp":"2026-01-26T17:06:29.250Z","type":"started","id":"job-026","service":"convert"}
-{"timestamp":"2026-01-26T17:06:30.850Z","type":"finished","id":"job-026","service":"convert"}
-{"timestamp":"2026-01-26T17:06:34.000Z","type":"queued","id":"job-025","service":"convert"}
-{"timestamp":"2026-01-26T17:06:35.250Z","type":"started","id":"job-025","service":"convert"}
-{"timestamp":"2026-01-26T17:06:41.000Z","type":"queued","id":"job-027","service":"index"}
-{"timestamp":"2026-01-26T17:06:42.250Z","type":"started","id":"job-027","service":"index"}
-{"timestamp":"2026-01-26T17:06:42.650Z","type":"failed","id":"job-027","service":"index","error":{"category":"dependency"}}
-{"timestamp":"2026-01-26T17:06:58.250Z","type":"finished","id":"job-024","service":"render"}
-{"timestamp":"2026-01-26T17:07:00.000Z","type":"queued","id":"job-028","service":"render"}
-{"timestamp":"2026-01-26T17:07:01.250Z","type":"started","id":"job-028","service":"render"}
-{"timestamp":"2026-01-26T17:07:14.000Z","type":"queued","id":"job-029","service":"convert"}
-{"timestamp":"2026-01-26T17:07:15.250Z","type":"started","id":"job-029","service":"convert"}
-{"timestamp":"2026-01-26T17:07:24.250Z","type":"finished","id":"job-028","service":"render"}
-{"timestamp":"2026-01-26T17:07:25.000Z","type":"queued","id":"job-030","service":"index"}
-{"timestamp":"2026-01-26T17:07:26.250Z","type":"started","id":"job-030","service":"index"}
-{"timestamp":"2026-01-26T17:07:27.850Z","type":"finished","id":"job-030","service":"index"}
-{"timestamp":"2026-01-26T17:07:43.000Z","type":"queued","id":"job-031","service":"index"}
-{"timestamp":"2026-01-26T17:07:44.250Z","type":"finished","id":"job-025","service":"convert"}
-{"timestamp":"2026-01-26T17:07:44.250Z","type":"started","id":"job-031","service":"index"}
-{"timestamp":"2026-01-26T17:07:52.000Z","type":"queued","id":"job-032","service":"export"}
-{"timestamp":"2026-01-26T17:07:53.250Z","type":"started","id":"job-032","service":"export"}
-{"timestamp":"2026-01-26T17:08:05.250Z","type":"failed","id":"job-032","service":"export","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:08:11.000Z","type":"queued","id":"job-034","service":"render"}
-{"timestamp":"2026-01-26T17:08:12.000Z","type":"queued","id":"job-033","service":"render"}
-{"timestamp":"2026-01-26T17:08:12.250Z","type":"started","id":"job-034","service":"render"}
-{"timestamp":"2026-01-26T17:08:13.250Z","type":"started","id":"job-033","service":"render"}
-{"timestamp":"2026-01-26T17:08:17.250Z","type":"finished","id":"job-034","service":"render"}
-{"timestamp":"2026-01-26T17:08:21.250Z","type":"finished","id":"job-031","service":"index"}
-{"timestamp":"2026-01-26T17:08:21.250Z","type":"finished","id":"job-033","service":"render"}
-{"timestamp":"2026-01-26T17:08:24.250Z","type":"finished","id":"job-029","service":"convert"}
-{"timestamp":"2026-01-26T17:08:27.000Z","type":"queued","id":"job-035","service":"convert"}
-{"timestamp":"2026-01-26T17:08:28.250Z","type":"started","id":"job-035","service":"convert"}
-{"timestamp":"2026-01-26T17:08:32.650Z","type":"finished","id":"job-035","service":"convert"}
-{"timestamp":"2026-01-26T17:08:48.000Z","type":"queued","id":"job-037","service":"export"}
-{"timestamp":"2026-01-26T17:08:49.250Z","type":"started","id":"job-037","service":"export"}
-{"timestamp":"2026-01-26T17:08:56.000Z","type":"queued","id":"job-036","service":"index"}
-{"timestamp":"2026-01-26T17:08:57.250Z","type":"started","id":"job-036","service":"index"}
-{"timestamp":"2026-01-26T17:09:08.000Z","type":"queued","id":"job-038","service":"convert"}
-{"timestamp":"2026-01-26T17:09:09.250Z","type":"failed","id":"job-037","service":"export","error":{"category":"dependency"}}
-{"timestamp":"2026-01-26T17:09:09.250Z","type":"started","id":"job-038","service":"convert"}
-{"timestamp":"2026-01-26T17:09:10.250Z","type":"finished","id":"job-036","service":"index"}
-{"timestamp":"2026-01-26T17:09:29.000Z","type":"queued","id":"job-039","service":"render"}
-{"timestamp":"2026-01-26T17:09:29.250Z","type":"finished","id":"job-038","service":"convert"}
-{"timestamp":"2026-01-26T17:09:30.000Z","type":"queued","id":"job-040","service":"export"}
-{"timestamp":"2026-01-26T17:09:30.250Z","type":"started","id":"job-039","service":"render"}
-{"timestamp":"2026-01-26T17:09:31.250Z","type":"started","id":"job-040","service":"export"}
-{"timestamp":"2026-01-26T17:09:35.650Z","type":"finished","id":"job-040","service":"export"}
-{"timestamp":"2026-01-26T17:10:05.000Z","type":"queued","id":"job-041","service":"export"}
-{"timestamp":"2026-01-26T17:10:06.250Z","type":"started","id":"job-041","service":"export"}
-{"timestamp":"2026-01-26T17:10:15.250Z","type":"finished","id":"job-039","service":"render"}
-{"timestamp":"2026-01-26T17:10:17.000Z","type":"queued","id":"job-042","service":"render"}
-{"timestamp":"2026-01-26T17:10:18.250Z","type":"started","id":"job-042","service":"render"}
-{"timestamp":"2026-01-26T17:10:26.000Z","type":"queued","id":"job-044","service":"render"}
-{"timestamp":"2026-01-26T17:10:26.250Z","type":"failed","id":"job-042","service":"render","error":{"category":"resource"}}
-{"timestamp":"2026-01-26T17:10:27.250Z","type":"started","id":"job-044","service":"render"}
-{"timestamp":"2026-01-26T17:10:28.850Z","type":"finished","id":"job-044","service":"render"}
-{"timestamp":"2026-01-26T17:10:30.000Z","type":"queued","id":"job-043","service":"export"}
-{"timestamp":"2026-01-26T17:10:31.250Z","type":"started","id":"job-043","service":"export"}
-{"timestamp":"2026-01-26T17:10:42.250Z","type":"finished","id":"job-043","service":"export"}
-{"timestamp":"2026-01-26T17:10:44.000Z","type":"queued","id":"job-045","service":"convert"}
-{"timestamp":"2026-01-26T17:10:45.250Z","type":"started","id":"job-045","service":"convert"}
-{"timestamp":"2026-01-26T17:10:50.000Z","type":"queued","id":"job-046","service":"render"}
-{"timestamp":"2026-01-26T17:10:51.250Z","type":"finished","id":"job-041","service":"export"}
-{"timestamp":"2026-01-26T17:10:51.250Z","type":"started","id":"job-046","service":"render"}
-{"timestamp":"2026-01-26T17:10:55.650Z","type":"finished","id":"job-046","service":"render"}
-{"timestamp":"2026-01-26T17:10:58.250Z","type":"finished","id":"job-045","service":"convert"}
-{"timestamp":"2026-01-26T17:11:01.000Z","type":"queued","id":"job-047","service":"render"}
-{"timestamp":"2026-01-26T17:11:02.250Z","type":"started","id":"job-047","service":"render"}
-{"timestamp":"2026-01-26T17:11:31.000Z","type":"queued","id":"job-049","service":"convert"}
-{"timestamp":"2026-01-26T17:11:32.250Z","type":"started","id":"job-049","service":"convert"}
-{"timestamp":"2026-01-26T17:11:39.000Z","type":"queued","id":"job-048","service":"index"}
-{"timestamp":"2026-01-26T17:11:40.250Z","type":"started","id":"job-048","service":"index"}
-{"timestamp":"2026-01-26T17:11:43.000Z","type":"queued","id":"job-050","service":"export"}
-{"timestamp":"2026-01-26T17:11:44.250Z","type":"started","id":"job-050","service":"export"}
-{"timestamp":"2026-01-26T17:12:00.250Z","type":"finished","id":"job-049","service":"convert"}
-{"timestamp":"2026-01-26T17:12:01.750Z","type":"finished","id":"job-050","service":"export"}
-{"timestamp":"2026-01-26T17:12:11.250Z","type":"failed","id":"job-047","service":"render","error":{"category":"dependency"}}
-{"timestamp":"2026-01-26T17:12:13.000Z","type":"queued","id":"job-051","service":"export"}
-{"timestamp":"2026-01-26T17:12:14.250Z","type":"started","id":"job-051","service":"export"}
-{"timestamp":"2026-01-26T17:12:17.250Z","type":"finished","id":"job-048","service":"index"}
-{"timestamp":"2026-01-26T17:12:19.250Z","type":"finished","id":"job-051","service":"export"}
-{"timestamp":"2026-01-26T17:12:20.000Z","type":"queued","id":"job-052","service":"index"}
-{"timestamp":"2026-01-26T17:12:21.250Z","type":"started","id":"job-052","service":"index"}
-{"timestamp":"2026-01-26T17:12:31.000Z","type":"queued","id":"job-053","service":"convert"}
-{"timestamp":"2026-01-26T17:12:32.250Z","type":"started","id":"job-053","service":"convert"}
-{"timestamp":"2026-01-26T17:12:47.000Z","type":"queued","id":"job-055","service":"convert"}
-{"timestamp":"2026-01-26T17:12:48.250Z","type":"started","id":"job-055","service":"convert"}
-{"timestamp":"2026-01-26T17:12:49.250Z","type":"failed","id":"job-052","service":"index","error":{"category":"dependency"}}
-{"timestamp":"2026-01-26T17:12:49.850Z","type":"finished","id":"job-055","service":"convert"}
-{"timestamp":"2026-01-26T17:12:56.000Z","type":"queued","id":"job-054","service":"export"}
-{"timestamp":"2026-01-26T17:12:57.250Z","type":"started","id":"job-054","service":"export"}
-{"timestamp":"2026-01-26T17:13:00.250Z","type":"finished","id":"job-053","service":"convert"}
-{"timestamp":"2026-01-26T17:13:08.250Z","type":"finished","id":"job-054","service":"export"}
-{"timestamp":"2026-01-26T17:13:12.000Z","type":"queued","id":"job-056","service":"convert"}
-{"timestamp":"2026-01-26T17:13:13.250Z","type":"started","id":"job-056","service":"convert"}
-{"timestamp":"2026-01-26T17:13:15.000Z","type":"queued","id":"job-057","service":"convert"}
-{"timestamp":"2026-01-26T17:13:16.250Z","type":"started","id":"job-057","service":"convert"}
-{"timestamp":"2026-01-26T17:13:41.000Z","type":"queued","id":"job-058","service":"index"}
-{"timestamp":"2026-01-26T17:13:41.250Z","type":"finished","id":"job-056","service":"convert"}
-{"timestamp":"2026-01-26T17:13:42.250Z","type":"started","id":"job-058","service":"index"}
-{"timestamp":"2026-01-26T17:13:42.650Z","type":"finished","id":"job-058","service":"index"}
-{"timestamp":"2026-01-26T17:13:44.250Z","type":"failed","id":"job-057","service":"convert","error":{"category":"resource"}}
-{"timestamp":"2026-01-26T17:14:02.000Z","type":"queued","id":"job-060","service":"index"}
-{"timestamp":"2026-01-26T17:14:03.000Z","type":"queued","id":"job-059","service":"render"}
-{"timestamp":"2026-01-26T17:14:03.250Z","type":"started","id":"job-060","service":"index"}
-{"timestamp":"2026-01-26T17:14:04.250Z","type":"started","id":"job-059","service":"render"}
-{"timestamp":"2026-01-26T17:14:07.650Z","type":"finished","id":"job-060","service":"index"}
-{"timestamp":"2026-01-26T17:14:09.000Z","type":"queued","id":"job-061","service":"export"}
-{"timestamp":"2026-01-26T17:14:10.250Z","type":"started","id":"job-061","service":"export"}
-{"timestamp":"2026-01-26T17:14:24.000Z","type":"queued","id":"job-062","service":"index"}
-{"timestamp":"2026-01-26T17:14:25.250Z","type":"started","id":"job-062","service":"index"}
-{"timestamp":"2026-01-26T17:14:32.250Z","type":"finished","id":"job-059","service":"render"}
-{"timestamp":"2026-01-26T17:14:37.250Z","type":"failed","id":"job-062","service":"index","error":{"category":"validation"}}
-{"timestamp":"2026-01-26T17:14:45.000Z","type":"queued","id":"job-063","service":"index"}
-{"timestamp":"2026-01-26T17:14:46.250Z","type":"started","id":"job-063","service":"index"}
-{"timestamp":"2026-01-26T17:15:05.000Z","type":"queued","id":"job-064","service":"convert"}
-{"timestamp":"2026-01-26T17:15:06.250Z","type":"started","id":"job-064","service":"convert"}
-{"timestamp":"2026-01-26T17:15:19.250Z","type":"finished","id":"job-061","service":"export"}
-{"timestamp":"2026-01-26T17:15:22.000Z","type":"queued","id":"job-066","service":"convert"}
-{"timestamp":"2026-01-26T17:15:23.250Z","type":"started","id":"job-066","service":"convert"}
-{"timestamp":"2026-01-26T17:15:24.000Z","type":"queued","id":"job-065","service":"render"}
-{"timestamp":"2026-01-26T17:15:25.250Z","type":"started","id":"job-065","service":"render"}
-{"timestamp":"2026-01-26T17:15:25.650Z","type":"finished","id":"job-065","service":"render"}
-{"timestamp":"2026-01-26T17:15:31.250Z","type":"finished","id":"job-066","service":"convert"}
-{"timestamp":"2026-01-26T17:15:34.250Z","type":"finished","id":"job-064","service":"convert"}
-{"timestamp":"2026-01-26T17:15:37.000Z","type":"queued","id":"job-067","service":"index"}
-{"timestamp":"2026-01-26T17:15:38.250Z","type":"started","id":"job-067","service":"index"}
-{"timestamp":"2026-01-26T17:15:40.000Z","type":"queued","id":"job-068","service":"export"}
-{"timestamp":"2026-01-26T17:15:41.250Z","type":"started","id":"job-068","service":"export"}
-{"timestamp":"2026-01-26T17:15:41.650Z","type":"finished","id":"job-068","service":"export"}
-{"timestamp":"2026-01-26T17:15:50.250Z","type":"failed","id":"job-067","service":"index","error":{"category":"validation"}}
-{"timestamp":"2026-01-26T17:15:55.250Z","type":"finished","id":"job-063","service":"index"}
-{"timestamp":"2026-01-26T17:16:13.000Z","type":"queued","id":"job-069","service":"export"}
-{"timestamp":"2026-01-26T17:16:14.250Z","type":"started","id":"job-069","service":"export"}
-{"timestamp":"2026-01-26T17:16:19.000Z","type":"queued","id":"job-071","service":"convert"}
-{"timestamp":"2026-01-26T17:16:20.250Z","type":"started","id":"job-071","service":"convert"}
-{"timestamp":"2026-01-26T17:16:22.000Z","type":"queued","id":"job-070","service":"index"}
-{"timestamp":"2026-01-26T17:16:23.250Z","type":"started","id":"job-070","service":"index"}
-{"timestamp":"2026-01-26T17:16:26.250Z","type":"finished","id":"job-069","service":"export"}
-{"timestamp":"2026-01-26T17:16:28.250Z","type":"finished","id":"job-070","service":"index"}
-{"timestamp":"2026-01-26T17:16:31.250Z","type":"finished","id":"job-071","service":"convert"}
-{"timestamp":"2026-01-26T17:16:35.000Z","type":"queued","id":"job-072","service":"convert"}
-{"timestamp":"2026-01-26T17:16:36.250Z","type":"started","id":"job-072","service":"convert"}
-{"timestamp":"2026-01-26T17:16:37.850Z","type":"failed","id":"job-072","service":"convert","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:16:41.000Z","type":"queued","id":"job-073","service":"index"}
-{"timestamp":"2026-01-26T17:16:42.250Z","type":"started","id":"job-073","service":"index"}
-{"timestamp":"2026-01-26T17:17:11.000Z","type":"queued","id":"job-074","service":"export"}
-{"timestamp":"2026-01-26T17:17:12.250Z","type":"started","id":"job-074","service":"export"}
-{"timestamp":"2026-01-26T17:17:20.000Z","type":"queued","id":"job-075","service":"export"}
-{"timestamp":"2026-01-26T17:17:21.250Z","type":"started","id":"job-075","service":"export"}
-{"timestamp":"2026-01-26T17:17:37.000Z","type":"queued","id":"job-077","service":"export"}
-{"timestamp":"2026-01-26T17:17:38.000Z","type":"queued","id":"job-076","service":"convert"}
-{"timestamp":"2026-01-26T17:17:38.250Z","type":"started","id":"job-077","service":"export"}
-{"timestamp":"2026-01-26T17:17:38.650Z","type":"failed","id":"job-077","service":"export","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:17:39.250Z","type":"started","id":"job-076","service":"convert"}
-{"timestamp":"2026-01-26T17:17:51.250Z","type":"finished","id":"job-073","service":"index"}
-{"timestamp":"2026-01-26T17:18:00.000Z","type":"queued","id":"job-078","service":"index"}
-{"timestamp":"2026-01-26T17:18:01.250Z","type":"started","id":"job-078","service":"index"}
-{"timestamp":"2026-01-26T17:18:02.250Z","type":"finished","id":"job-076","service":"convert"}
-{"timestamp":"2026-01-26T17:18:09.250Z","type":"finished","id":"job-078","service":"index"}
-{"timestamp":"2026-01-26T17:18:11.000Z","type":"queued","id":"job-080","service":"render"}
-{"timestamp":"2026-01-26T17:18:12.250Z","type":"started","id":"job-080","service":"render"}
-{"timestamp":"2026-01-26T17:18:20.250Z","type":"finished","id":"job-080","service":"render"}
-{"timestamp":"2026-01-26T17:18:21.250Z","type":"finished","id":"job-074","service":"export"}
-{"timestamp":"2026-01-26T17:18:23.000Z","type":"queued","id":"job-079","service":"export"}
-{"timestamp":"2026-01-26T17:18:24.250Z","type":"started","id":"job-079","service":"export"}
-{"timestamp":"2026-01-26T17:18:30.250Z","type":"finished","id":"job-075","service":"export"}
-{"timestamp":"2026-01-26T17:18:36.000Z","type":"queued","id":"job-081","service":"convert"}
-{"timestamp":"2026-01-26T17:18:37.250Z","type":"started","id":"job-081","service":"convert"}
-{"timestamp":"2026-01-26T17:18:46.000Z","type":"queued","id":"job-082","service":"convert"}
-{"timestamp":"2026-01-26T17:18:47.250Z","type":"started","id":"job-082","service":"convert"}
-{"timestamp":"2026-01-26T17:19:08.000Z","type":"queued","id":"job-083","service":"convert"}
-{"timestamp":"2026-01-26T17:19:09.250Z","type":"finished","id":"job-079","service":"export"}
-{"timestamp":"2026-01-26T17:19:09.250Z","type":"started","id":"job-083","service":"convert"}
-{"timestamp":"2026-01-26T17:19:14.250Z","type":"finished","id":"job-081","service":"convert"}
-{"timestamp":"2026-01-26T17:19:21.250Z","type":"finished","id":"job-083","service":"convert"}
-{"timestamp":"2026-01-26T17:19:31.000Z","type":"queued","id":"job-084","service":"index"}
-{"timestamp":"2026-01-26T17:19:32.250Z","type":"started","id":"job-084","service":"index"}
-{"timestamp":"2026-01-26T17:19:35.000Z","type":"queued","id":"job-085","service":"index"}
-{"timestamp":"2026-01-26T17:19:36.250Z","type":"started","id":"job-085","service":"index"}
-{"timestamp":"2026-01-26T17:19:37.250Z","type":"finished","id":"job-084","service":"index"}
-{"timestamp":"2026-01-26T17:19:46.000Z","type":"queued","id":"job-087","service":"index"}
-{"timestamp":"2026-01-26T17:19:47.250Z","type":"started","id":"job-087","service":"index"}
-{"timestamp":"2026-01-26T17:19:47.650Z","type":"failed","id":"job-087","service":"index","error":{"category":"validation"}}
-{"timestamp":"2026-01-26T17:19:50.000Z","type":"queued","id":"job-086","service":"convert"}
-{"timestamp":"2026-01-26T17:19:51.250Z","type":"started","id":"job-086","service":"convert"}
-{"timestamp":"2026-01-26T17:19:56.250Z","type":"failed","id":"job-082","service":"convert","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:20:21.250Z","type":"finished","id":"job-085","service":"index"}
-{"timestamp":"2026-01-26T17:20:25.000Z","type":"queued","id":"job-088","service":"export"}
-{"timestamp":"2026-01-26T17:20:26.250Z","type":"started","id":"job-088","service":"export"}
-{"timestamp":"2026-01-26T17:20:30.000Z","type":"queued","id":"job-089","service":"export"}
-{"timestamp":"2026-01-26T17:20:31.250Z","type":"started","id":"job-089","service":"export"}
-{"timestamp":"2026-01-26T17:20:34.250Z","type":"finished","id":"job-088","service":"export"}
-{"timestamp":"2026-01-26T17:20:36.250Z","type":"finished","id":"job-086","service":"convert"}
-{"timestamp":"2026-01-26T17:20:48.750Z","type":"finished","id":"job-089","service":"export"}
-{"timestamp":"2026-01-26T17:20:52.000Z","type":"queued","id":"job-090","service":"convert"}
-{"timestamp":"2026-01-26T17:20:53.250Z","type":"started","id":"job-090","service":"convert"}
-{"timestamp":"2026-01-26T17:21:00.000Z","type":"queued","id":"job-091","service":"export"}
-{"timestamp":"2026-01-26T17:21:01.250Z","type":"finished","id":"job-090","service":"convert"}
-{"timestamp":"2026-01-26T17:21:01.250Z","type":"started","id":"job-091","service":"export"}
-{"timestamp":"2026-01-26T17:21:09.000Z","type":"queued","id":"job-092","service":"index"}
-{"timestamp":"2026-01-26T17:21:10.250Z","type":"started","id":"job-092","service":"index"}
-{"timestamp":"2026-01-26T17:21:13.250Z","type":"finished","id":"job-091","service":"export"}
-{"timestamp":"2026-01-26T17:21:25.000Z","type":"queued","id":"job-093","service":"export"}
-{"timestamp":"2026-01-26T17:21:26.250Z","type":"started","id":"job-093","service":"export"}
-{"timestamp":"2026-01-26T17:21:26.650Z","type":"finished","id":"job-093","service":"export"}
-{"timestamp":"2026-01-26T17:21:27.750Z","type":"failed","id":"job-092","service":"index","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:21:34.000Z","type":"queued","id":"job-095","service":"render"}
-{"timestamp":"2026-01-26T17:21:35.250Z","type":"started","id":"job-095","service":"render"}
-{"timestamp":"2026-01-26T17:21:40.000Z","type":"queued","id":"job-094","service":"index"}
-{"timestamp":"2026-01-26T17:21:41.250Z","type":"started","id":"job-094","service":"index"}
-{"timestamp":"2026-01-26T17:22:09.250Z","type":"finished","id":"job-094","service":"index"}
-{"timestamp":"2026-01-26T17:22:11.000Z","type":"queued","id":"job-096","service":"export"}
-{"timestamp":"2026-01-26T17:22:12.250Z","type":"started","id":"job-096","service":"export"}
-{"timestamp":"2026-01-26T17:22:20.250Z","type":"finished","id":"job-095","service":"render"}
-{"timestamp":"2026-01-26T17:22:23.000Z","type":"queued","id":"job-097","service":"convert"}
-{"timestamp":"2026-01-26T17:22:24.250Z","type":"started","id":"job-097","service":"convert"}
-{"timestamp":"2026-01-26T17:22:27.000Z","type":"queued","id":"job-099","service":"export"}
-{"timestamp":"2026-01-26T17:22:28.250Z","type":"started","id":"job-099","service":"export"}
-{"timestamp":"2026-01-26T17:22:32.000Z","type":"queued","id":"job-098","service":"render"}
-{"timestamp":"2026-01-26T17:22:32.250Z","type":"failed","id":"job-097","service":"convert","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:22:33.250Z","type":"started","id":"job-098","service":"render"}
-{"timestamp":"2026-01-26T17:22:35.250Z","type":"finished","id":"job-096","service":"export"}
-{"timestamp":"2026-01-26T17:22:44.250Z","type":"finished","id":"job-098","service":"render"}
-{"timestamp":"2026-01-26T17:22:46.000Z","type":"queued","id":"job-100","service":"index"}
-{"timestamp":"2026-01-26T17:22:47.000Z","type":"queued","id":"job-101","service":"convert"}
-{"timestamp":"2026-01-26T17:22:47.250Z","type":"started","id":"job-100","service":"index"}
-{"timestamp":"2026-01-26T17:22:48.250Z","type":"started","id":"job-101","service":"convert"}
-{"timestamp":"2026-01-26T17:22:59.250Z","type":"finished","id":"job-101","service":"convert"}
-{"timestamp":"2026-01-26T17:23:05.250Z","type":"finished","id":"job-099","service":"export"}
-{"timestamp":"2026-01-26T17:23:19.000Z","type":"queued","id":"job-103","service":"export"}
-{"timestamp":"2026-01-26T17:23:20.250Z","type":"started","id":"job-103","service":"export"}
-{"timestamp":"2026-01-26T17:23:24.000Z","type":"queued","id":"job-102","service":"render"}
-{"timestamp":"2026-01-26T17:23:24.250Z","type":"finished","id":"job-100","service":"index"}
-{"timestamp":"2026-01-26T17:23:25.250Z","type":"started","id":"job-102","service":"render"}
-{"timestamp":"2026-01-26T17:23:29.000Z","type":"queued","id":"job-104","service":"render"}
-{"timestamp":"2026-01-26T17:23:30.250Z","type":"started","id":"job-104","service":"render"}
-{"timestamp":"2026-01-26T17:23:30.650Z","type":"finished","id":"job-104","service":"render"}
-{"timestamp":"2026-01-26T17:23:37.750Z","type":"finished","id":"job-103","service":"export"}
-{"timestamp":"2026-01-26T17:23:54.000Z","type":"queued","id":"job-105","service":"export"}
-{"timestamp":"2026-01-26T17:23:55.250Z","type":"started","id":"job-105","service":"export"}
-{"timestamp":"2026-01-26T17:24:00.000Z","type":"queued","id":"job-106","service":"export"}
-{"timestamp":"2026-01-26T17:24:01.250Z","type":"started","id":"job-106","service":"export"}
-{"timestamp":"2026-01-26T17:24:08.250Z","type":"finished","id":"job-105","service":"export"}
-{"timestamp":"2026-01-26T17:24:20.000Z","type":"queued","id":"job-107","service":"render"}
-{"timestamp":"2026-01-26T17:24:21.250Z","type":"started","id":"job-107","service":"render"}
-{"timestamp":"2026-01-26T17:24:25.000Z","type":"queued","id":"job-108","service":"index"}
-{"timestamp":"2026-01-26T17:24:26.250Z","type":"started","id":"job-108","service":"index"}
-{"timestamp":"2026-01-26T17:24:27.850Z","type":"finished","id":"job-108","service":"index"}
-{"timestamp":"2026-01-26T17:24:34.250Z","type":"failed","id":"job-102","service":"render","error":{"category":"resource"}}
-{"timestamp":"2026-01-26T17:24:38.250Z","type":"finished","id":"job-106","service":"export"}
-{"timestamp":"2026-01-26T17:24:45.000Z","type":"queued","id":"job-109","service":"convert"}
-{"timestamp":"2026-01-26T17:24:46.250Z","type":"started","id":"job-109","service":"convert"}
-{"timestamp":"2026-01-26T17:24:46.650Z","type":"finished","id":"job-109","service":"convert"}
-{"timestamp":"2026-01-26T17:25:13.000Z","type":"queued","id":"job-110","service":"export"}
-{"timestamp":"2026-01-26T17:25:14.250Z","type":"started","id":"job-110","service":"export"}
-{"timestamp":"2026-01-26T17:25:22.000Z","type":"queued","id":"job-112","service":"index"}
-{"timestamp":"2026-01-26T17:25:23.250Z","type":"started","id":"job-112","service":"index"}
-{"timestamp":"2026-01-26T17:25:24.000Z","type":"queued","id":"job-111","service":"convert"}
-{"timestamp":"2026-01-26T17:25:25.250Z","type":"started","id":"job-111","service":"convert"}
-{"timestamp":"2026-01-26T17:25:30.250Z","type":"failed","id":"job-107","service":"render","error":{"category":"validation"}}
-{"timestamp":"2026-01-26T17:25:35.250Z","type":"failed","id":"job-112","service":"index","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:25:45.250Z","type":"finished","id":"job-111","service":"convert"}
-{"timestamp":"2026-01-26T17:25:53.000Z","type":"queued","id":"job-113","service":"render"}
-{"timestamp":"2026-01-26T17:25:54.250Z","type":"started","id":"job-113","service":"render"}
-{"timestamp":"2026-01-26T17:26:03.000Z","type":"queued","id":"job-114","service":"export"}
-{"timestamp":"2026-01-26T17:26:04.250Z","type":"started","id":"job-114","service":"export"}
-{"timestamp":"2026-01-26T17:26:04.650Z","type":"finished","id":"job-114","service":"export"}
-{"timestamp":"2026-01-26T17:26:17.250Z","type":"finished","id":"job-113","service":"render"}
-{"timestamp":"2026-01-26T17:26:18.000Z","type":"queued","id":"job-115","service":"export"}
-{"timestamp":"2026-01-26T17:26:19.250Z","type":"started","id":"job-115","service":"export"}
-{"timestamp":"2026-01-26T17:26:23.250Z","type":"finished","id":"job-110","service":"export"}
-{"timestamp":"2026-01-26T17:26:27.000Z","type":"queued","id":"job-116","service":"export"}
-{"timestamp":"2026-01-26T17:26:28.250Z","type":"started","id":"job-116","service":"export"}
-{"timestamp":"2026-01-26T17:26:32.250Z","type":"finished","id":"job-115","service":"export"}
-{"timestamp":"2026-01-26T17:26:32.650Z","type":"finished","id":"job-116","service":"export"}
-{"timestamp":"2026-01-26T17:26:42.000Z","type":"queued","id":"job-117","service":"convert"}
-{"timestamp":"2026-01-26T17:26:43.250Z","type":"started","id":"job-117","service":"convert"}
-{"timestamp":"2026-01-26T17:26:44.000Z","type":"queued","id":"job-119","service":"export"}
-{"timestamp":"2026-01-26T17:26:45.250Z","type":"started","id":"job-119","service":"export"}
-{"timestamp":"2026-01-26T17:26:45.650Z","type":"finished","id":"job-119","service":"export"}
-{"timestamp":"2026-01-26T17:26:46.000Z","type":"queued","id":"job-118","service":"convert"}
-{"timestamp":"2026-01-26T17:26:47.250Z","type":"started","id":"job-118","service":"convert"}
-{"timestamp":"2026-01-26T17:26:55.250Z","type":"failed","id":"job-117","service":"convert","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:26:59.000Z","type":"queued","id":"job-120","service":"convert"}
-{"timestamp":"2026-01-26T17:27:00.250Z","type":"started","id":"job-120","service":"convert"}
-{"timestamp":"2026-01-26T17:27:24.250Z","type":"finished","id":"job-118","service":"convert"}
-{"timestamp":"2026-01-26T17:27:30.000Z","type":"queued","id":"job-121","service":"index"}
-{"timestamp":"2026-01-26T17:27:31.250Z","type":"started","id":"job-121","service":"index"}
-{"timestamp":"2026-01-26T17:27:35.650Z","type":"finished","id":"job-121","service":"index"}
-{"timestamp":"2026-01-26T17:27:41.000Z","type":"queued","id":"job-122","service":"export"}
-{"timestamp":"2026-01-26T17:27:42.000Z","type":"queued","id":"job-123","service":"convert"}
-{"timestamp":"2026-01-26T17:27:42.250Z","type":"started","id":"job-122","service":"export"}
-{"timestamp":"2026-01-26T17:27:43.250Z","type":"started","id":"job-123","service":"convert"}
-{"timestamp":"2026-01-26T17:27:45.250Z","type":"finished","id":"job-120","service":"convert"}
-{"timestamp":"2026-01-26T17:27:54.250Z","type":"finished","id":"job-123","service":"convert"}
-{"timestamp":"2026-01-26T17:27:55.250Z","type":"failed","id":"job-122","service":"export","error":{"category":"timeout"}}
-{"timestamp":"2026-01-26T17:28:11.000Z","type":"queued","id":"job-125","service":"convert"}
-{"timestamp":"2026-01-26T17:28:12.250Z","type":"started","id":"job-125","service":"convert"}
-{"timestamp":"2026-01-26T17:28:18.000Z","type":"queued","id":"job-124","service":"export"}
-{"timestamp":"2026-01-26T17:28:19.250Z","type":"started","id":"job-124","service":"export"}
-{"timestamp":"2026-01-26T17:28:28.000Z","type":"queued","id":"job-126","service":"export"}
-{"timestamp":"2026-01-26T17:28:29.000Z","type":"queued","id":"job-127","service":"index"}
-{"timestamp":"2026-01-26T17:28:29.250Z","type":"started","id":"job-126","service":"export"}
-{"timestamp":"2026-01-26T17:28:30.250Z","type":"started","id":"job-127","service":"index"}
-{"timestamp":"2026-01-26T17:28:47.000Z","type":"queued","id":"job-128","service":"convert"}
-{"timestamp":"2026-01-26T17:28:48.250Z","type":"started","id":"job-128","service":"convert"}
-{"timestamp":"2026-01-26T17:28:56.250Z","type":"finished","id":"job-124","service":"export"}
-{"timestamp":"2026-01-26T17:29:21.000Z","type":"queued","id":"job-129","service":"index"}
-{"timestamp":"2026-01-26T17:29:30.000Z","type":"queued","id":"job-130","service":"render"}
-{"timestamp":"2026-01-26T17:29:44.000Z","type":"queued","id":"job-131","service":"convert"}
-{"timestamp":"2026-01-26T17:29:53.000Z","type":"queued","id":"job-132","service":"export"}
+{"timestamp":"2026-01-26T11:10:00Z","file":"sample","type":"version_note","version":"91ab0cd4","subject":"Cache build artifacts between stages"}
+{"timestamp":"2026-01-26T11:12:00Z","type":"enqueued","repo":"toolkit","title":"Package archives","jobId":"job-001","pipeline":"build","file":"sample","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:13:00Z","type":"started","repo":"toolkit","title":"Package archives","jobId":"job-001","runId":"run-001","file":"sample","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:17:00Z","type":"review_ready","repo":"toolkit","title":"Package archives","runId":"run-001","file":"sample","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:18:00Z","file":"sample","type":"usage","version":"91ab0cd4","total":1260000,"tool":"build","runId":"run-001"}
+{"timestamp":"2026-01-26T11:19:00Z","type":"merge_started","repo":"toolkit","title":"Package archives","runId":"run-001","file":"sample","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:20:00Z","type":"merged","repo":"toolkit","title":"Package archives","runId":"run-001","file":"sample","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:26:00Z","file":"sample","type":"enqueued","repo":"toolkit","title":"Rebuild package index","jobId":"job-015","pipeline":"build","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:27:00Z","file":"sample","type":"started","repo":"toolkit","title":"Rebuild package index","jobId":"job-015","runId":"run-015","version":"91ab0cd4"}
+{"timestamp":"2026-01-26T11:28:00Z","file":"sample","type":"usage","runId":"run-015","version":"91ab0cd4","total":430000,"tool":"build"}
+{"timestamp":"2026-01-26T11:29:00Z","file":"sample","type":"version_note","version":"d27f4e16a4b83c37a2f2171524e18b7c020b9a06","subject":"Run integration checks in parallel"}
+{"timestamp":"2026-01-26T11:31:00Z","type":"enqueued","repo":"docs","title":"Publish preview","jobId":"job-002","pipeline":"deploy","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:34:00Z","type":"started","repo":"docs","title":"Publish preview","jobId":"job-002","runId":"run-002","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:36:00Z","type":"enqueued","repo":"web","title":"Check rendering","jobId":"job-003","pipeline":"checks","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:37:00Z","type":"enqueued","repo":"toolkit","title":"Check imports","jobId":"job-004","pipeline":"checks","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:38:00Z","type":"started","repo":"web","title":"Check rendering","jobId":"job-003","runId":"run-003","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:38:00Z","type":"started","repo":"toolkit","title":"Check imports","jobId":"job-004","runId":"run-004","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:39:00Z","type":"review_ready","repo":"docs","title":"Publish preview","runId":"run-002","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:39:00Z","type":"enqueued","repo":"web","title":"Compile styles","jobId":"job-005","pipeline":"build","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:40:00Z","type":"enqueued","repo":"toolkit","title":"Verify artifact","jobId":"job-006","pipeline":"checks","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:41:00Z","type":"started","repo":"web","title":"Compile styles","jobId":"job-005","runId":"run-005","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:41:00Z","type":"enqueued","repo":"web","title":"Deploy preview","jobId":"job-007","pipeline":"deploy","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:41:00Z","file":"sample","type":"usage","version":"d27f4e1","total":1780000,"tool":"checks","jobId":"job-004"}
+{"timestamp":"2026-01-26T11:42:00Z","type":"failed","repo":"toolkit","title":"Check imports","runId":"run-004","error":{"category":"test.assertion"},"file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:42:00Z","type":"started","repo":"toolkit","title":"Verify artifact","jobId":"job-006","runId":"run-006","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:43:00Z","type":"review_ready","repo":"web","title":"Check rendering","runId":"run-003","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:43:00Z","type":"started","repo":"web","title":"Deploy preview","jobId":"job-007","runId":"run-007","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:43:00Z","file":"sample","type":"usage","version":"d27f4e1","total":2850000,"tool":"deploy","jobId":"job-002"}
+{"timestamp":"2026-01-26T11:44:00Z","file":"sample","type":"usage","version":"d27f4e1","total":950000,"tool":"checks","runId":"run-003"}
+{"timestamp":"2026-01-26T11:45:00Z","type":"merge_started","repo":"web","title":"Check rendering","runId":"run-003","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:45:00Z","type":"review_ready","repo":"toolkit","title":"Verify artifact","runId":"run-006","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:46:00Z","type":"merge_started","repo":"docs","title":"Publish preview","runId":"run-002","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:46:00Z","file":"sample","type":"usage","version":"d27f4e1","total":2270000,"tool":"build","runId":"run-005"}
+{"timestamp":"2026-01-26T11:47:00Z","type":"merged","repo":"web","title":"Check rendering","runId":"run-003","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:47:00Z","type":"failed","repo":"web","title":"Compile styles","runId":"run-005","error":{"category":"build.timeout"},"file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:47:00Z","type":"enqueued","repo":"docs","title":"Review help updates","jobId":"job-008","pipeline":"checks","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:48:00Z","type":"merged","repo":"docs","title":"Publish preview","runId":"run-002","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:48:00Z","type":"enqueued","repo":"web","title":"Check navigation","jobId":"job-009","pipeline":"checks","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:48:00Z","file":"sample","type":"version_note","version":"e65a38b2","subject":"Reuse dependency snapshots and isolate flaky checks"}
+{"timestamp":"2026-01-26T11:48:00Z","file":"sample","type":"usage","version":"d27f4e1","total":710000,"tool":"checks","jobId":"job-006"}
+{"timestamp":"2026-01-26T11:48:00Z","file":"sample","type":"usage","version":"d27f4e1","total":1890000,"tool":"deploy","runId":"run-007"}
+{"timestamp":"2026-01-26T11:49:00Z","type":"merge_started","repo":"toolkit","title":"Verify artifact","runId":"run-006","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:49:00Z","type":"enqueued","repo":"toolkit","title":"Review package update","jobId":"job-010","pipeline":"build","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:50:00Z","type":"started","repo":"docs","title":"Review help updates","jobId":"job-008","runId":"run-008","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:50:00Z","type":"started","repo":"web","title":"Check navigation","jobId":"job-009","runId":"run-009","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:51:00Z","type":"started","repo":"toolkit","title":"Review package update","jobId":"job-010","runId":"run-010","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:51:00Z","file":"sample","type":"usage","version":"d27f4e1","total":830000,"tool":"checks","runId":"run-009"}
+{"timestamp":"2026-01-26T11:52:00Z","type":"merged","repo":"toolkit","title":"Verify artifact","runId":"run-006","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:52:00Z","type":"review_ready","repo":"docs","title":"Review help updates","runId":"run-008","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:52:00Z","type":"failed","repo":"web","title":"Check navigation","runId":"run-009","error":{"category":"test.assertion"},"file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:52:00Z","type":"enqueued","repo":"docs","title":"Publish reference","jobId":"job-011","pipeline":"deploy","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:54:00Z","type":"review_ready","repo":"toolkit","title":"Review package update","runId":"run-010","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:54:00Z","type":"started","repo":"docs","title":"Publish reference","jobId":"job-011","runId":"run-011","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:54:00Z","type":"enqueued","repo":"web","title":"Review accessibility report","jobId":"job-012","pipeline":"checks","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:55:00Z","type":"started","repo":"web","title":"Review accessibility report","jobId":"job-012","runId":"run-012","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:55:00Z","file":"sample","type":"usage","version":"e65a38b2","total":330000,"tool":"checks","jobId":"job-008"}
+{"timestamp":"2026-01-26T11:56:00Z","type":"merge_started","repo":"docs","title":"Review help updates","runId":"run-008","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:56:00Z","type":"review_ready","repo":"docs","title":"Publish reference","runId":"run-011","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:56:00Z","type":"enqueued","repo":"toolkit","title":"Run packaging checks","jobId":"job-013","pipeline":"checks","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:56:00Z","file":"sample","type":"usage","version":"e65a38b2","total":560000,"tool":"build","jobId":"job-010"}
+{"timestamp":"2026-01-26T11:57:00Z","type":"review_ready","repo":"web","title":"Review accessibility report","runId":"run-012","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:57:00Z","type":"started","repo":"toolkit","title":"Run packaging checks","jobId":"job-013","runId":"run-013","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:57:00Z","file":"sample","type":"usage","version":"e65a38b2","total":880000,"tool":"deploy","runId":"run-011"}
+{"timestamp":"2026-01-26T11:58:00Z","type":"merged","repo":"docs","title":"Review help updates","runId":"run-008","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:58:00Z","type":"merge_started","repo":"docs","title":"Publish reference","runId":"run-011","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:58:00Z","type":"enqueued","repo":"docs","title":"Build documentation","jobId":"job-014","pipeline":"build","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:58:00Z","file":"sample","type":"usage","version":"e65a38b2","total":210000,"tool":"checks","jobId":"job-012"}
+{"timestamp":"2026-01-26T11:59:00Z","file":"sample","type":"parked","runId":"run-010","version":"e65a38b2"}
+{"timestamp":"2026-01-26T12:00:00Z","type":"merged","repo":"docs","title":"Publish reference","runId":"run-011","file":"sample","version":"e65a38b2"}

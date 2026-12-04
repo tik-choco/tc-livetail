@@ -133,6 +133,22 @@ async function live() {
       const event = { timestamp: new Date().toISOString(), type: 'finished', id: marker, service: 'import' }
       await appendFile(log, JSON.stringify(event) + '\n')
       await page.locator('#panels .latest tbody').getByText(JSON.stringify(event), { exact: true }).waitFor()
+      await page.getByRole('heading', { name: 'Latest events', exact: true }).waitFor()
+
+      begin('Reload the view while connected and keep streaming')
+      const config = join(configHome, 'livetail', 'config.toml')
+      const configure = (view) => writeFile(config, `view = '${JSON.stringify(view)}'\n`)
+      await configure({ panels: [{ kind: 'latest', title: 'Recent pipeline events', columns: ['type', 'id'] }] })
+      await page.getByRole('heading', { name: 'Recent pipeline events', exact: true }).waitFor()
+      const recent = page.locator('#panels .latest tbody')
+      await recent.getByText(marker, { exact: true }).waitFor()
+      await configure({ panels: true })
+      await readUntil(server, /View reload ignored/, 8_000)
+      await page.getByRole('heading', { name: 'Recent pipeline events', exact: true }).waitFor()
+      const nextId = 'sample-import-02'
+      await appendFile(log, JSON.stringify({ ...event, timestamp: new Date().toISOString(), id: nextId }) + '\n')
+      await recent.getByText(nextId, { exact: true }).waitFor()
+      await page.locator('#status').filter({ hasText: /^Connected$/ }).waitFor()
     })
   } catch (error) {
     for (const process of [server, pair]) {
@@ -150,22 +166,56 @@ async function demo() {
   const url = new URL(dashboard)
   url.searchParams.set('demo', '')
   await withBrowser(async (page, errors) => {
-    begin('Open demo mode and check the sample in all six panels')
+    begin('Open demo mode and check the sample panels')
     await page.goto(url.href)
     await page.locator('#status').filter({ hasText: /^Demo mode$/ }).waitFor()
     await page.locator('#notice').filter({ hasText: /Fictional sample/ }).waitFor()
     const panels = [
-      ['Event activity', '[role="img"]'],
-      ['Events by type', '.legend li'],
-      ['In progress', '.stats dd'],
-      ['Duration distribution', '[role="img"]'],
-      ['Failure categories', '.failure-list .meter'],
+      ['Now running', 'tbody .possibly-stuck'],
+      ['Where time goes', 'tbody .bottleneck'],
+      ['Job timeline', '.segment'],
+      ['Outcomes', 'tbody .lost-outcome'],
+      ['Versions', '.version-marks'],
+      ['Event rate', '[role="img"]'],
+      ['Breakdown', '.breakdown .meter'],
+      ['Tokens by tool', '.breakdown .meter'],
+      ['Token usage over time', '[role="img"]'],
       ['Latest events', 'tbody tr td code'],
     ]
     for (const [heading, content] of panels) {
       const panel = page.locator('#panels .panel').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
       await panel.locator(content).first().waitFor({ state: 'visible' })
     }
+    const revisions = page.locator('.versions-panel tbody th code')
+    assert.deepEqual(await revisions.allTextContents(), ['e65a38b', 'd27f4e1', '91ab0cd'])
+    assert.equal((await revisions.nth(1).getAttribute('title')).length, 40)
+    assert.equal(await page.locator('.outcomes-panel tbody tr').count(), 3)
+    begin('Check keyboard scrolling in the tables at a narrow viewport')
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (const name of ['Latest events', 'Now running']) {
+      const region = page.getByRole('region', { name, exact: true })
+      await region.focus()
+      assert.ok(await region.evaluate((element) => element.scrollWidth > element.clientWidth))
+      await page.keyboard.press('ArrowRight')
+      await page.waitForFunction((label) => {
+        const element = globalThis.document.activeElement
+        return element?.getAttribute('aria-label') === label && element.scrollLeft > 0
+      }, name)
+    }
+    const badge = page.locator('.latest tbody .type').first()
+    assert.equal(await badge.evaluate((element) => globalThis.getComputedStyle(element).whiteSpace), 'nowrap')
+    assert.ok(await page.locator('.latest tbody code[title]').first().getAttribute('title'))
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    begin('Focus a timeline segment and check its details')
+    const segment = page.locator('.timeline-panel .segment').first()
+    await segment.focus()
+    await page.locator('.timeline-detail').filter({ hasText: await segment.getAttribute('aria-label') }).waitFor()
+    const marker = page.locator('.timeline-marker button').first()
+    await marker.focus()
+    await page.locator('.timeline-detail').filter({ hasText: await marker.getAttribute('aria-label') }).waitFor()
+    const rollback = page.locator('.versions-panel .has-mark-note').first()
+    await rollback.focus()
+    await rollback.locator('.version-mark-note').waitFor({ state: 'visible' })
     const screenshot = resolve(image ?? join(tmpdir(), 'livetail-demo.png'))
     await mkdir(dirname(screenshot), { recursive: true })
     await page.screenshot({ path: screenshot, fullPage: true })
@@ -178,6 +228,7 @@ async function demo() {
     await settings.getByLabel('Language').selectOption('ja')
     await page.locator('html[lang="ja"]').waitFor()
     await page.getByRole('button', { name: '閉じる' }).click()
+    await page.getByRole('heading', { name: 'バージョンの歴史', exact: true }).waitFor()
     assert.deepEqual(errors, [], 'Browser console errors')
     console.log(`Screenshot saved to ${screenshot}`)
   })

@@ -85,17 +85,41 @@ export function useLocale() {
   return context ?? { locale: SOURCE_LOCALE, setLocale: () => {} }
 }
 
+export function formatsFor(locale: Locale) {
+  const tag = LOCALE_TAGS[locale]
+  const zone = locale === 'ja' ? { timeZone: 'Asia/Tokyo' } : {}
+  const unit = (value: 'millisecond' | 'second' | 'minute' | 'hour') => new Intl.NumberFormat(tag, { style: 'unit', unit: value, unitDisplay: 'narrow' })
+  const milliseconds = unit('millisecond')
+  const seconds = unit('second')
+  const minutes = unit('minute')
+  const hours = unit('hour')
+  const full = new Intl.DateTimeFormat(tag, {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    ...zone, timeZoneName: 'short',
+  })
+  return {
+    number: new Intl.NumberFormat(tag),
+    compact: new Intl.NumberFormat(tag, { notation: 'compact' }),
+    percent: new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }),
+    time: new Intl.DateTimeFormat(tag, { ...zone, hour: '2-digit', minute: '2-digit' }),
+    dateTime: {
+      format: (at: number) => locale === 'ja'
+        ? full.formatToParts(at).map((part) => part.type === 'timeZoneName' ? 'JST' : part.value).join('')
+        : full.format(at),
+    },
+    duration: (ms: number) => {
+      if (ms < 1_000) return milliseconds.format(Math.max(0, Math.round(ms)))
+      const elapsed = Math.floor(ms / 1_000)
+      const h = Math.floor(elapsed / 3_600)
+      const m = Math.floor(elapsed / 60) % 60
+      const s = elapsed % 60
+      if (h) return [hours.format(h), minutes.format(m), seconds.format(s)].join(' ')
+      return m ? [minutes.format(m), seconds.format(s)].join(' ') : seconds.format(s)
+    },
+  }
+}
+
 export function useFormats() {
   const { locale } = useLocale()
-  return useMemo(() => {
-    const tag = LOCALE_TAGS[locale]
-    return {
-      number: new Intl.NumberFormat(tag),
-      time: new Intl.DateTimeFormat(tag, { hour: '2-digit', minute: '2-digit' }),
-      dateTime: new Intl.DateTimeFormat(tag, {
-        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-        timeZone: 'UTC', timeZoneName: 'short',
-      }),
-    }
-  }, [locale])
+  return useMemo(() => formatsFor(locale), [locale])
 }

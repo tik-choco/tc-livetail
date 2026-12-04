@@ -5,7 +5,7 @@ import { errorKey, UiError, type Key } from './lib/i18n/errors'
 import {
   type Bytes, type Cursor, type Event, type Signer, type Wire, type Channel,
   ClientHello, decode, did, encode, fingerprint, integer, maxWire, object, pairPsk,
-  parseWire, roomFor, string, validId, wireBytes,
+  parseWire, roomFor, streamView, string, validId, wireBytes,
 } from './protocol'
 import { identity, savePair, type Pair } from './store'
 
@@ -20,8 +20,8 @@ interface Callbacks {
   status: (key: Key, reason?: Key) => void
   check: (peer: PeerCheck, decide: (allow: boolean) => void) => void
   paired: (peer: Pair) => void
-  view: (settings: unknown, cursor: Cursor, gap: boolean) => void
-  events: (events: Event[], cursor: Cursor) => void
+  view: (settings: unknown, cursor: Cursor, gap: boolean, replaying?: boolean) => void
+  events: (events: Event[], cursor: Cursor, replayDone: boolean) => void
   removed: (did: string) => void
 }
 
@@ -55,6 +55,7 @@ class Attempt {
   private channel?: Channel
   private timer?: ReturnType<typeof setTimeout>
   private cursor?: Cursor
+  private replayUntil?: number
   private approved = false
   private remoteApproved = false
 
@@ -210,12 +211,15 @@ class Attempt {
   }
 
   private async privateRecord(record: Record<string, unknown>) {
-    if (record.t === 'view') {
-      const stream = string(record.stream)
-      if (!validId(stream) || typeof record.gap !== 'boolean') throw new Error('Invalid stream metadata')
-      this.cursor = { stream, cursor: integer(record.cursor) }
-      this.input.callbacks.view(record.settings, this.cursor, record.gap)
-      this.input.callbacks.status('status.connected')
+    const view = streamView(record, this.cursor)
+    if (view) {
+      this.cursor = view.cursor
+      if (view.initial) {
+        const { replayUntil } = view
+        this.replayUntil = replayUntil !== undefined && replayUntil > view.cursor.cursor ? replayUntil : undefined
+      }
+      this.input.callbacks.view(view.settings, view.cursor, view.gap, view.initial ? this.replayUntil !== undefined : undefined)
+      if (view.initial) this.input.callbacks.status('status.connected')
       return
     }
     if (record.t === 'ping' && this.cursor) {
@@ -236,7 +240,9 @@ class Attempt {
       return { at, data: object(event.data) }
     })
     this.cursor = { stream: this.cursor.stream, cursor }
-    this.input.callbacks.events(events, this.cursor)
+    const replayDone = this.replayUntil !== undefined && cursor >= this.replayUntil
+    if (replayDone) this.replayUntil = undefined
+    this.input.callbacks.events(events, this.cursor, replayDone)
     await this.send({ t: 'ack', cursor })
   }
 

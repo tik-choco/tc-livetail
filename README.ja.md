@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail はローカルの JSONL イベントログを追尾し、ペアリング済みのブラウザーに端から端まで暗号化して送ります。Rust CLI がファイルを読み、TypeScript ダッシュボードがイベントの推移、種類別の件数、進行中のジョブ、所要時間、失敗の内訳、最近のイベントを表示します。通信には mistlib の Nostr シグナリングを使い、ダッシュボードは静的サイトとして配信できます。
+Livetail はローカルの JSONL イベントログを追尾し、ペアリング済みのブラウザーに端から端まで暗号化して送ります。Rust CLI がファイルを読み、TypeScript ダッシュボードが進行中のジョブと現在のステージ、所要時間、イベントの発生数、最近のイベントを表示します。通信には mistlib の Nostr シグナリングを使い、ダッシュボードは静的サイトとして配信できます。
 
 ## インストールとビルド
 
@@ -28,6 +28,8 @@ npm run build
 ```sh
 livetail serve --file events.jsonl
 ```
+
+`livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl` のように、複数ファイルを 1 つのストリームで追尾できます。複数入力の場合、拡張子を除いたファイル名を `file` に追加します。元のイベントに `file` がある場合は、入力元を `_file` に入れます。この情報は `--fields` の適用後に追加されます。初回履歴はイベント時刻順に統合され、履歴の上限は全入力に適用されます。
 
 イベントの例です。
 
@@ -74,14 +76,53 @@ string_chars = 512
 view = '''
 {
   "typeField": "type",
-  "groupBy": ["service"],
-  "duration": {"start":"started","end":["finished","failed"],"idField":"id"},
-  "failures": {"type":"failed","path":"error.category"}
+  "time": "timestamp",
+  "window": "6h",
+  "entity": {
+    "id": ["jobId", "runId"],
+    "label": "title",
+    "fields": ["repo", "pipeline"],
+    "stages": [
+      {"name": "queued", "on": ["enqueued"]},
+      {"name": "running", "on": ["started"]},
+      {"name": "review", "on": ["review_ready"]},
+      {"name": "merging", "on": ["merge_started"]}
+    ],
+    "done": {"succeeded": ["merged"], "failed": ["failed"], "parked": ["parked"]},
+    "staleAfterMinutes": 30
+  },
+  "panels": [
+    {"kind": "active", "columns": ["label", "stage", "repo", "elapsed", "total"], "sort": "elapsed"},
+    {"kind": "stages"},
+    {"kind": "timeline", "laneBy": "repo", "hours": 6},
+    {"kind": "rate", "by": "type", "bucketMinutes": 5},
+    {"kind": "breakdown", "by": "error.category", "filter": {"type": ["failed"]}, "top": 10},
+    {"kind": "latest", "columns": ["at", "type", "repo", "title"]}
+  ]
 }
 '''
 ```
 
-設定はフラットな TOML で、`view` は JSON を含む文字列です。ビューのフィールドにはドット区切りでイベント内のパスを書けます。`groupBy` はイベント種類別の集計と、ジョブの開始・終了を対応付けるグループに使います。`history_hours` は初回接続と再接続の両方で、送信する履歴の範囲を制限します。`history_hours = 0` にすると、初回読み込みで既存のファイル内容をスキップします。
+### ダッシュボードのビュー（スキーマ v2）
+
+`view` は TOML の文字列に入れた JSON オブジェクトです。パネルは配列の順番で表示されます。`title` は文字列か `en`、`ja`、`zh` をキーにしたオブジェクトで指定できます。現在の言語、英語、指定済みの他の言語の順に選び、省略時は既定タイトルを表示します。有効なパネル指定がなければ標準レイアウトを使います。旧形式の `groupBy`、`duration`、`failures` は既定値に反映されます。
+
+- `typeField` はイベント種類のフィールドで、既定は `type` です。`["type", "action"]` のような配列では、最初に存在する値を使います。`time` には RFC 3339 または Unix 時刻のフィールドを指定できます。値がないか無効な場合は CLI が付けた時刻を使います。
+- `window` はダッシュボードの初期表示期間です。`5m`、`30m`、`1h`、`6h`、`24h` を指定でき、省略時は `30m` です。ブラウザーに保存されたユーザーの選択が優先されます。
+- `entity.id` は ID フィールドを優先順に並べたものです。最初に見つかった ID が新規ジョブの識別子になります。複数の ID が同じイベントに含まれていれば、以前に別々に観測されたジョブでも関連付けられます。ID の名前空間はフィールドごとに独立しています。`label` と `fields` には空でない最新の値を使います。
+- `stages` にステージと対応するイベント種類を指定します。同じステージの連続イベントでは開始時刻を維持します。`done` は終了結果ごとにイベント種類を指定し、ステージの定義より優先します。別々の実行には固有の ID を使ってください。イベント時刻順で処理し、同時刻の場合は受信順を使います。
+- `active` は保持している履歴中の進行中ジョブを表示します。`columns` と `sort` を指定できます。組み込み列は `id`、`label`、`stage`、`elapsed`（現在のステージ）、`total`（最初のステージから）、`entered` です。現在のステージが `staleAfterMinutes` に達したジョブには停滞の可能性を表示します。
+- `stages` はステージごとの進行中件数と最長経過時間、および選択期間内に終了したステージの訪問数・中央値・90 パーセンタイルを表示します。進行中件数と最長経過時間の積が最大のステージをボトルネックとして強調します。
+- `timeline` は `hours` で指定した期間に、ジョブのバーを `laneBy` の値ごとにまとめます。各区間にフォーカスするかポインターを合わせると詳細が表示されます。
+- `rate` は `by` で分類したイベント数を `bucketMinutes` 分ごとに計測します。`breakdown` は `by` の上位 `top` 件を表示します。`latest` は検索と `columns` に対応します。`at` は適用された時刻、`type` はイベント種類、`data` は転送イベントの全体です。
+- イベントを扱う 3 種類のパネルは選択期間に従います。`filter` は `{フィールド: [許可する値]}` とし、フィールド間は AND、同じフィールド内は型も含めた値の一致で判定します。イベントフィールドにはドット区切りのパスを使えます。`type` は `typeField` の参照として使えます。
+- `entity.measures` に `{"tokens":"total"}` のように指定すると、関連付けられた全イベントから数値を合計します。`active` の列や `timeline` の詳細に指標を表示できます。`rate` と `breakdown` の `sum` には合計対象の数値フィールドを指定します。
+- `entity.expireAfterMinutes` の間、関連イベントが届かないジョブは `lost` になります。`stages` の集計には件数がある結果を表示します。`outcomes` は `by` で指定したグループを 1 行ずつ表示し、全グループで 0 件の結果列を省きます。分類値がないグループは最後に表示します。各指標には総量、成功したジョブの平均、失敗・保留・終了記録なしのジョブの合計を表示します。
+- `versions` は初回観測が新しい順に、観測時刻、変更、メモ、件数、成功率、所要時間、成功 1 件あたりの指標と主な失敗原因を表示します。7 文字以上の接頭辞で長い ID を一意に特定できる場合は同じバージョンにまとめます。メモは注釈として扱い、変更イベントは観測時刻に含めます。`timeline` で `versionMarks: true` を指定すると、初回観測と変更の目印が表示されます。設定例は [英語版](README.md#configuration) を参照してください。
+
+稼働中の CLI は約 2 秒ごとに `config.toml` を確認します。有効なビューに変更すると、接続中のブラウザーが保持済みのイベントを再処理します。無効な変更はログに記録し、最後に有効だったビューを使い続けます。他の CLI 設定は再起動時に反映されます。
+
+`--fields` を指定する場合は ID、種類、時刻、ラベル、表示やフィルターで使うフィールドの最上位キーを含めてください。上の例では `--fields timestamp,type,jobId,runId,title,repo,pipeline,error` です。`history_hours` は初回接続と再接続時の履歴の範囲を制限します。`history_hours = 0` にすると、初回読み込み時に既存の内容をスキップします。
 
 検出には mistlib の既定の Nostr リレーを使います。両端で使う公開の発見設定は `tik-choco-v1` と `tik-choco-public-v1` です。
 
@@ -93,8 +134,6 @@ npm run dev
 ```
 
 `http://localhost:5173/tc-livetail/?demo` を開くと、同梱の架空イベントを使って UI を調整できます。デモでは **Load JSONL** やドラッグ＆ドロップでローカルの JSONL も読み込めます。UI の変更は開発中に Vite が反映します。ライブ接続には `http://localhost:5173/tc-livetail/` を開きます。**設定** で英語、日本語、簡体字中国語と、ライトまたはダークのテーマを選べます。設定は保存され、動きの軽減には OS の設定が適用されます。
-
-パネルを追加するには、[src/panels/](src/panels/) に `../view` の `PanelFrame` を受け取る Preact コンポーネントを作り、デフォルトエクスポートします。既存のパネルの後に自動で表示されます。共通の `Panel` と、翻訳用の `useT()` を使います。実装例は [by-type.tsx](src/panels/by-type.tsx) を参照してください。
 
 ## テスト
 

@@ -255,6 +255,11 @@ pub enum Record {
         stream: String,
         cursor: u64,
         gap: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_until: Option<u64>,
+    },
+    ViewUpdate {
+        settings: Value,
     },
     Events {
         cursor: u64,

@@ -6,14 +6,16 @@ import { useEvents } from './hooks/useEvents'
 import { useLivetail } from './hooks/useLivetail'
 import { useTheme } from './hooks/useTheme'
 import { useFormats, useT } from './lib/i18n'
+import type { Key } from './lib/i18n/types'
+import { timeWindows, type TimeWindow } from './view'
 
-const windows = [
-  [300_000, 'app.last5Minutes'],
-  [1_800_000, 'app.last30Minutes'],
-  [3_600_000, 'app.lastHour'],
-  [21_600_000, 'app.last6Hours'],
-  [86_400_000, 'app.last24Hours'],
-] as const
+const windowLabels: Record<TimeWindow, Key> = {
+  '5m': 'app.last5Minutes',
+  '30m': 'app.last30Minutes',
+  '1h': 'app.lastHour',
+  '6h': 'app.last6Hours',
+  '24h': 'app.last24Hours',
+}
 
 export function App() {
   const t = useT()
@@ -25,7 +27,12 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const events = useEvents(demo)
   const closePaired = useCallback(() => setPairOpen(false), [])
-  const live = useLivetail({ append: events.append, updateView: events.updateView, onPaired: closePaired })
+  const live = useLivetail({
+    append: events.append,
+    updateView: events.updateView,
+    finishReplay: events.finishReplay,
+    onPaired: closePaired,
+  })
   const { key, reason } = live.status
   const status = demo && key === 'status.disconnected' ? t('app.demoMode') : t(key, reason ? { reason: t(reason) } : undefined)
   const connecting = key === 'status.connectingHost' || key === 'status.reconnecting'
@@ -100,8 +107,9 @@ export function App() {
             </div>
             <div class="toolbar">
               <label for="window">{t('app.timeWindow')}</label>
-              <select id="window" value={events.windowMs} onChange={(event) => events.setWindowMs(Number(event.currentTarget.value))}>
-                {windows.map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
+              <select id="window" value={String(events.windowMs)} onChange={(event) => events.setWindowMs(Number(event.currentTarget.value))}>
+                {(Object.keys(timeWindows) as TimeWindow[]).map((name) =>
+                  <option key={name} value={String(timeWindows[name])}>{t(windowLabels[name])}</option>)}
               </select>
               {demo && <label id="load" class="button file-button" for="log-file">
                 <span>{t('demo.loadJsonl')}</span>
@@ -115,6 +123,8 @@ export function App() {
             </div>
           </div>
           <p id="notice" role="status" hidden={!noticeText}>{noticeText}</p>
+          <p id="replay-progress" role="status">{events.replayCount === undefined ? ''
+            : t('status.loadingHistory', { count: number.format(events.replayCount) })}</p>
           <Dashboard {...events.frame} />
         </div>
         <section id="connection" class={showConnection ? 'phase current connection' : 'phase connection'}

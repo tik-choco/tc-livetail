@@ -1,11 +1,7 @@
 a, button, .button, .status {
   transition: color 220ms var(--ease), background-color 220ms var(--ease);
 }
-.current .in-viewport :is(.bars span, .meter span) { transition: transform var(--motion) var(--ease-out); }
-.current .in-viewport .donut {
-  transition: --slice-1 var(--motion) var(--ease-out), --slice-2 var(--motion) var(--ease-out),
-    --slice-3 var(--motion) var(--ease-out), --slice-4 var(--motion) var(--ease-out), --slice-5 var(--motion) var(--ease-out);
-}
+.current .in-viewport .meter span { transition: transform var(--motion) var(--ease-out); }
 .phase-stack { position: relative; isolation: isolate; }
 .phase {
   opacity: 0;
@@ -38,7 +34,7 @@ dialog[open]::backdrop { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .status.pending::before { animation: connection-fade 1.6s var(--ease) infinite; }
-  .current .in-viewport :is(.bars span, .meter span, .donut) { transition: none; }
+  .current .in-viewport .meter span { transition: none; }
 }
 @keyframes connection-fade {
   50% { opacity: 0.45; }

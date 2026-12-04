@@ -4,6 +4,7 @@ import { App } from '../src/app'
 import { LocaleProvider } from '../src/lib/i18n'
 import { jsonl } from '../src/demo'
 import sample from '../src/sample.jsonl?raw'
+import changes from '../src/changes.jsonl?raw'
 
 afterEach(() => {
   const app = document.getElementById('app')
@@ -14,17 +15,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('renders the demo in three languages and keeps chart and event nodes across window changes', async () => {
+test('renders the demo in three languages and keeps recent event rows across window changes', async () => {
   history.replaceState(null, '', '/tc-livetail/?demo')
   localStorage.setItem('livetail-language', 'zh')
   document.body.innerHTML = '<div id="app"></div>'
   render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
 
-  const { events } = jsonl(sample)
+  const { events } = jsonl(`${sample}\n${changes}`)
+  const total = () => document.querySelector('.rate-panel .panel-top .muted')?.textContent
+  const end = Math.max(...events.map(({ at }) => at))
+  const countInWindow = (ms: number) => events.filter(({ at }) => at >= end - ms).length
+  await vi.waitFor(() => expect(total()).toBe(`事件数：${countInWindow(3_600_000)}`))
   const recent = document.querySelector('.latest tbody')!
-  const bar = document.querySelector('.bars span')!
-  const total = document.querySelector('.panel-top .muted')!
-  await vi.waitFor(() => expect(total.textContent).toBe(`事件数：${events.length}`))
+  expect(document.querySelector('.possibly-stuck')).not.toBeNull()
+  expect(document.querySelector('.stages-panel .bottleneck')).not.toBeNull()
+  expect(document.querySelector('.breakdown')?.textContent).toContain('test.assertion')
+  expect(document.querySelector('.outcomes-panel .lost-outcome')?.textContent).toBe('1')
+  expect(document.querySelector('.outcomes-panel thead')?.textContent).toContain('结束记录缺失')
+  expect(document.querySelectorAll('.outcomes-panel tbody tr')).toHaveLength(3)
+  expect(document.querySelector('.versions-panel')?.textContent).toContain('Run integration checks in parallel')
+  const versions = [...document.querySelectorAll('.versions-panel tbody th code')]
+  expect(versions.map((version) => version.textContent)).toEqual(['e65a38b', 'd27f4e1', '91ab0cd'])
+  expect(versions[1].getAttribute('title')).toHaveLength(40)
+  expect(document.querySelector('.versions-panel .version-marks')?.textContent).toContain('promote')
+  const segment = document.querySelector<HTMLButtonElement>('.segment')!
+  segment.focus()
+  await vi.waitFor(() => expect(document.querySelector('.timeline-detail')?.textContent).toBe(segment.getAttribute('aria-label')))
+  const marker = document.querySelector<HTMLButtonElement>('.timeline-marker button')!
+  marker.focus()
+  await vi.waitFor(() => expect(document.querySelector('.timeline-detail')?.textContent).toBe(marker.getAttribute('aria-label')))
   await vi.waitFor(() => expect(document.documentElement.lang).toBe('zh-Hans'))
   expect(localStorage.getItem('tc-livetail:locale')).toBe('zh')
   expect(localStorage.getItem('livetail-language')).toBeNull()
@@ -42,22 +61,40 @@ test('renders the demo in three languages and keeps chart and event nodes across
       expect(document.querySelector('#notice')?.textContent).toContain(hint)
       expect(localStorage.getItem('tc-livetail:locale')).toBe(locale)
       expect(document.documentElement.lang).toBe(locale)
+      expect(document.querySelector('.versions-panel h2')?.textContent).toBe(locale === 'ja' ? 'バージョンの歴史' : 'Versions')
     })
   }
 
   const windowSelect = document.querySelector<HTMLSelectElement>('#window')!
   windowSelect.value = '300000'
   windowSelect.dispatchEvent(new Event('change'))
-  const end = Math.max(...events.map(({ at }) => at))
-  const count = events.filter(({ at }) => at >= end - 300_000).length
-  await vi.waitFor(() => expect(total.textContent).toBe(`Events: ${count}`))
-  expect(document.querySelector('.bars span')).toBe(bar)
+  await vi.waitFor(() => expect(total()).toBe(`Events: ${countInWindow(300_000)}`))
   expect(recent.firstElementChild).toBe(row)
   const theme = document.querySelector<HTMLSelectElement>('#theme')!
   theme.value = 'dark'
   theme.dispatchEvent(new Event('change'))
   await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
   expect(localStorage.getItem('tc-livetail:theme')).toBe('dark')
+})
+
+test('defaults to the configured window until a stored user choice takes precedence', async () => {
+  history.replaceState(null, '', '/tc-livetail/?demo')
+  localStorage.setItem('tc-livetail:window', 'invalid')
+  document.body.innerHTML = '<div id="app"></div>'
+  const root = document.getElementById('app')!
+  const mount = () => render(<LocaleProvider><App /></LocaleProvider>, root)
+  const select = () => document.querySelector<HTMLSelectElement>('#window')!
+  mount()
+  await vi.waitFor(() => expect(select().value).toBe('3600000'))
+  select().value = '86400000'
+  select().dispatchEvent(new Event('change'))
+  expect(localStorage.getItem('tc-livetail:window')).toBe('86400000')
+  render(null, root)
+  mount()
+  await vi.waitFor(() => {
+    expect(document.querySelector('.versions-panel')).not.toBeNull()
+    expect(select().value).toBe('86400000')
+  })
 })
 
 test('eases a visible counter and snaps immediately when reduced motion is requested', async () => {
@@ -107,4 +144,106 @@ test('moves an existing Livetail mistseed key to the current storage name', asyn
   expect((await identity()).did).toBe(previous.did)
   expect(JSON.parse(localStorage.getItem('tc-livetail:did-identity-v1') ?? '{}')).toEqual(previous)
   expect(localStorage.getItem('tc-livetail-did-identity-v1')).toBeNull()
+})
+
+test('reprojects retained and buffered live events on view updates and clears them only on a gap', async () => {
+  const { Dashboard } = await import('../src/components/Dashboard')
+  const { useEvents } = await import('../src/hooks/useEvents')
+  const controls: { current?: ReturnType<typeof useEvents> } = {}
+  function TestView() {
+    controls.current = useEvents(false)
+    return <Dashboard {...controls.current.frame} />
+  }
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<TestView />, document.getElementById('app')!)
+  const first = { at: Date.now() - 2_000, data: { type: 'enqueued', request: 'job-123', title: 'Build docs' } }
+  const next = { at: first.at + 1_000, data: { type: 'started', request: 'job-123', run: 'run-123' } }
+  controls.current!.append([first])
+  await vi.waitFor(() => expect(document.querySelector('.latest tbody')?.textContent).toContain('Build docs'))
+
+  const view = {
+    entity: { id: ['request', 'run'], stages: [{ name: 'building', on: ['started'] }] },
+    panels: [
+      { kind: 'active', title: 'Open builds', columns: ['label', 'stage'] },
+      { kind: 'latest', title: 'Queue events', columns: ['title'], filter: { type: ['enqueued'] } },
+    ],
+  }
+  controls.current!.append([next])
+  controls.current!.updateView(view, false)
+  await vi.waitFor(() => {
+    expect(document.querySelector('.active-panel h2')?.textContent).toBe('Open builds')
+    expect(document.querySelector('.active-panel tbody')?.textContent).toContain('Build docsbuilding')
+    expect(document.querySelector('.latest tbody')?.textContent).toBe('Build docs')
+  })
+
+  controls.current!.updateView(view, true)
+  await vi.waitFor(() => {
+    expect(document.querySelector('.active-panel tbody')?.textContent).toBe('No jobs in progress.')
+    expect(document.querySelector('.latest tbody')?.textContent).toBe('No matching events.')
+  })
+})
+
+test('publishes replay progress without projecting partial history and completes on an empty batch', async () => {
+  const { useEvents } = await import('../src/hooks/useEvents')
+  const controls: { current?: ReturnType<typeof useEvents> } = {}
+  function TestView() {
+    controls.current = useEvents(false)
+    return null
+  }
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<TestView />, document.getElementById('app')!)
+  const current = () => controls.current!
+  const input = (id: string) => ({ at: Date.now() - 1_000, data: { type: 'started', id } })
+  current().updateView({}, false, true)
+  current().append([input('one'), input('two')])
+  await vi.waitFor(() => expect(current().replayCount).toBe(2))
+  expect(current().frame.visible).toHaveLength(0)
+  current().updateView({ window: '24h' }, false)
+  await vi.waitFor(() => expect(current().windowMs).toBe(86_400_000))
+  expect(current().replayCount).toBe(2)
+  current().append([], true)
+  await vi.waitFor(() => {
+    expect(current().replayCount).toBeUndefined()
+    expect(current().frame.visible).toHaveLength(2)
+    expect(current().frame.open).toHaveLength(2)
+    expect(current().frame.incoming.size).toBe(0)
+  })
+  current().append([input('live')])
+  await vi.waitFor(() => expect(current().frame.visible).toHaveLength(3))
+
+  current().updateView({}, true, true)
+  current().append([input('old-gap')])
+  current().updateView({}, true, true)
+  current().append([input('retained')])
+  current().finishReplay()
+  await vi.waitFor(() => {
+    expect(current().replayCount).toBeUndefined()
+    expect(current().frame.visible.map(({ event }) => event.data.id)).toEqual(['retained'])
+  })
+})
+
+test('the stages outcome summary omits outcomes with no entities', async () => {
+  const { Dashboard } = await import('../src/components/Dashboard')
+  const { useEvents } = await import('../src/hooks/useEvents')
+  const controls: { current?: ReturnType<typeof useEvents> } = {}
+  function TestView() {
+    controls.current = useEvents(false)
+    return <Dashboard {...controls.current.frame} />
+  }
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><TestView /></LocaleProvider>, document.getElementById('app')!)
+  const at = Date.now() - 1_000
+  controls.current!.updateView({ panels: [{ kind: 'stages' }, { kind: 'outcomes', by: 'group' }] }, false)
+  controls.current!.append([
+    { at, data: { id: 'one', type: 'started' } },
+    { at: at + 1, data: { id: 'one', type: 'finished' } },
+  ])
+  await vi.waitFor(() => {
+    const summary = document.querySelector('.stages-panel .outcome-table tbody')!
+    expect(summary.querySelectorAll('tr')).toHaveLength(1)
+    expect(summary.textContent).toBe('Succeeded1')
+    const outcomes = document.querySelector('.outcomes-panel .outcome-table table')!
+    expect(outcomes.querySelector('thead')?.textContent).toBe('groupSucceeded')
+    expect(outcomes.querySelector('tbody')?.textContent).toBe('Unspecified1')
+  })
 })

@@ -1,6 +1,11 @@
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Value};
-use std::{fs, io::ErrorKind, path::Path};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::Path,
+    time::{Duration, Instant, SystemTime},
+};
 
 pub struct Config {
     pub allow_roots: Vec<String>,
@@ -74,10 +79,7 @@ impl Config {
                 .all(|root| crate::protocol::did_key(root).is_some()),
             "allow_roots must contain Ed25519 did:key values"
         );
-        ensure!(
-            serde_json::to_vec(&config.view)?.len() <= 8192,
-            "view exceeds 8 KiB"
-        );
+        validate_view(&config.view)?;
         ensure!(
             config.history_hours <= 24 * 365
                 && (1..=100_000).contains(&config.history_events)
@@ -88,6 +90,262 @@ impl Config {
         );
         Ok(config)
     }
+}
+
+const VIEW_POLL: Duration = Duration::from_secs(2);
+
+pub struct ViewReload {
+    next: Instant,
+    observed: Option<(SystemTime, u64)>,
+}
+
+impl ViewReload {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            next: now + VIEW_POLL,
+            observed: None,
+        }
+    }
+
+    pub fn poll(&mut self, dir: &Path, current: &mut Value, now: Instant) -> Result<bool> {
+        if now < self.next {
+            return Ok(false);
+        }
+        self.next = now + VIEW_POLL;
+        let metadata = match fs::metadata(dir.join("config.toml")) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                ensure!(self.observed.take().is_none(), "config.toml was removed");
+                return Ok(false);
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let stamp = (metadata.modified()?, metadata.len());
+        if self.observed.replace(stamp) == Some(stamp) {
+            return Ok(false);
+        }
+        // Record attempted revisions too, so a malformed edit is reported once.
+        let new = Config::parse(&fs::read_to_string(dir.join("config.toml"))?)?.view;
+        if new == *current {
+            return Ok(false);
+        }
+        *current = new;
+        Ok(true)
+    }
+}
+
+fn view_text(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|text| !text.trim().is_empty() && text.encode_utf16().count() <= 160)
+}
+
+fn view_path(value: &Value) -> bool {
+    view_text(value)
+        && value
+            .as_str()
+            .unwrap()
+            .split('.')
+            .all(|part| !part.trim().is_empty())
+}
+
+fn view_list(value: &Value, max: usize, valid: fn(&Value) -> bool) -> bool {
+    value
+        .as_array()
+        .is_some_and(|items| items.len() <= max && items.iter().all(valid))
+}
+
+fn view_number(value: &Value, max: u64) -> bool {
+    value
+        .as_f64()
+        .is_some_and(|number| number >= 1.0 && number <= max as f64 && number.fract() == 0.0)
+}
+
+fn view_title(value: &Value) -> bool {
+    view_text(value)
+        || value.as_object().is_some_and(|title| {
+            !title.is_empty()
+                && title.iter().all(|(locale, text)| {
+                    matches!(locale.as_str(), "en" | "ja" | "zh") && view_text(text)
+                })
+        })
+}
+
+fn view_filter(value: &Value) -> bool {
+    value.as_object().is_some_and(|filter| {
+        filter.len() <= 32
+            && filter.iter().all(|(key, values)| {
+                view_path(&Value::String(key.clone()))
+                    && view_list(values, 128, |value| !value.is_array() && !value.is_object())
+            })
+    })
+}
+
+fn validate_view(view: &Value) -> Result<()> {
+    ensure!(
+        serde_json::to_vec(view)?.len() <= 8192,
+        "view exceeds 8 KiB"
+    );
+    let view = view.as_object().context("view must be a JSON object")?;
+    ensure!(
+        view.get("typeField").is_none_or(|value| view_path(value)
+            || (view_list(value, 16, view_path) && !value.as_array().unwrap().is_empty())),
+        "Invalid view.typeField"
+    );
+    ensure!(view.get("time").is_none_or(view_path), "Invalid view.time");
+    ensure!(
+        view.get("window")
+            .is_none_or(|value| matches!(value.as_str(), Some("5m" | "30m" | "1h" | "6h" | "24h"))),
+        "Invalid view.window"
+    );
+    if let Some(entity) = view.get("entity") {
+        let entity = entity
+            .as_object()
+            .context("view.entity must be an object")?;
+        ensure!(
+            entity
+                .get("id")
+                .is_none_or(|value| view_list(value, 16, view_path)
+                    && !value.as_array().unwrap().is_empty()),
+            "Invalid view.entity.id"
+        );
+        ensure!(
+            entity.get("label").is_none_or(view_path),
+            "Invalid view.entity.label"
+        );
+        ensure!(
+            entity
+                .get("fields")
+                .is_none_or(|value| view_list(value, 32, view_path)),
+            "Invalid view.entity.fields"
+        );
+        for field in ["staleAfterMinutes", "expireAfterMinutes"] {
+            ensure!(
+                entity
+                    .get(field)
+                    .is_none_or(|value| view_number(value, 10_080)),
+                "Invalid view.entity.{field}"
+            );
+        }
+        ensure!(
+            entity
+                .get("measures")
+                .is_none_or(|value| value.as_object().is_some_and(|measures| {
+                    measures.len() <= 16
+                        && measures.iter().all(|(name, path)| {
+                            view_path(&Value::String(name.clone())) && view_path(path)
+                        })
+                })),
+            "Invalid view.entity.measures"
+        );
+        if let Some(stages) = entity.get("stages") {
+            let stages = stages
+                .as_array()
+                .context("view.entity.stages must be an array")?;
+            ensure!(
+                !stages.is_empty() && stages.len() <= 24,
+                "Invalid view.entity.stages"
+            );
+            for stage in stages {
+                ensure!(
+                    stage.get("name").is_some_and(view_text)
+                        && stage
+                            .get("on")
+                            .is_some_and(|on| view_list(on, 128, view_text)
+                                && !on.as_array().unwrap().is_empty()),
+                    "Each view stage needs a name and event types"
+                );
+            }
+        }
+        if let Some(done) = entity.get("done") {
+            let done = done
+                .as_object()
+                .context("view.entity.done must be an object")?;
+            ensure!(
+                done.len() <= 24
+                    && done.iter().all(|(key, types)| {
+                        !key.trim().is_empty()
+                            && key.encode_utf16().count() <= 160
+                            && view_list(types, 128, view_text)
+                    }),
+                "Invalid view.entity.done"
+            );
+        }
+    }
+    if let Some(panels) = view.get("panels") {
+        let panels = panels.as_array().context("view.panels must be an array")?;
+        ensure!(panels.len() <= 16, "view.panels allows up to 16 panels");
+        for panel in panels {
+            let panel = panel
+                .as_object()
+                .context("Each view panel must be an object")?;
+            ensure!(
+                panel.get("kind").is_some_and(view_text),
+                "Each view panel needs a kind"
+            );
+            ensure!(
+                panel.get("title").is_none_or(view_title),
+                "Invalid view panel title"
+            );
+            for field in [
+                "by",
+                "laneBy",
+                "sort",
+                "sum",
+                "field",
+                "measure",
+                "failureBy",
+            ] {
+                ensure!(
+                    panel.get(field).is_none_or(view_path),
+                    "Invalid view panel {field}"
+                );
+            }
+            for (field, max) in [
+                ("hours", 168),
+                ("bucketMinutes", 1440),
+                ("top", 50),
+                ("short", 160),
+            ] {
+                ensure!(
+                    panel.get(field).is_none_or(|value| view_number(value, max)),
+                    "Invalid view panel {field}"
+                );
+            }
+            for field in ["columns", "measures"] {
+                ensure!(
+                    panel
+                        .get(field)
+                        .is_none_or(|value| view_list(value, 16, view_path)),
+                    "Invalid view panel {field}"
+                );
+            }
+            ensure!(
+                panel.get("filter").is_none_or(view_filter),
+                "Invalid view panel filter"
+            );
+            ensure!(
+                panel.get("versionMarks").is_none_or(Value::is_boolean),
+                "Invalid view panel versionMarks"
+            );
+            if let Some(marks) = panel.get("marks") {
+                ensure!(
+                    marks.get("by").is_some_and(view_path)
+                        && marks.get("filter").is_none_or(view_filter)
+                        && marks.get("note").is_none_or(view_path),
+                    "Invalid view panel marks"
+                );
+            }
+            if let Some(notes) = panel.get("notes") {
+                ensure!(
+                    notes.get("text").is_some_and(view_path)
+                        && notes.get("filter").is_none_or(view_filter),
+                    "Invalid view panel notes"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 fn skip_space<'a>(input: &mut &'a str) -> &'a str {
@@ -174,6 +432,120 @@ mod tests {
         assert_eq!(config.view, json!({"layout": [1, false]}));
         assert_eq!(config.history_hours, 12);
         assert!(Config::parse("history_hours = 1\nhistory_hours = 2").is_err());
+    }
+
+    #[test]
+    fn validates_view_options_and_encrypted_record_size() {
+        for invalid in [
+            json!([]),
+            json!({"typeField": "event..type"}),
+            json!({"entity": {"id": [], "stages": []}}),
+            json!({"entity": {"stages": [{"name": "test", "on": [5]}]}}),
+            json!({"entity": {"staleAfterMinutes": 0}}),
+            json!({"panels": [{"kind": "rate", "bucketMinutes": 0}]}),
+            json!({"panels": [{"kind": "latest", "filter": {"type": [{}]}}]}),
+            json!({"extra": "x".repeat(8192)}),
+        ] {
+            assert!(validate_view(&invalid).is_err(), "Accepted {invalid}");
+        }
+        assert!(validate_view(&json!({
+            "entity": {"id": ["job", "run"], "done": {"succeeded": ["finished"]}},
+            "panels": [{"kind": "latest", "filter": {"test.ok": [true, null]}}],
+            "extension": {"anything": true}
+        }))
+        .is_ok());
+    }
+
+    #[test]
+    fn validates_the_view_time_window() {
+        assert!(validate_view(&json!({})).is_ok());
+        for window in ["5m", "30m", "1h", "6h", "24h"] {
+            assert!(validate_view(&json!({"window": window})).is_ok());
+        }
+        for window in [json!(null), json!(60), json!(true), json!("15m")] {
+            assert!(validate_view(&json!({"window": window})).is_err());
+        }
+    }
+
+    #[test]
+    fn validates_measure_expiry_version_and_title_options() {
+        assert!(validate_view(&json!({
+            "typeField": ["type", "action"],
+            "entity": {"measures": {"tokens": "usage.total"}, "expireAfterMinutes": 180},
+            "panels": [
+                {"kind": "timeline", "versionMarks": true, "measures": ["tokens"]},
+                {"kind": "breakdown", "sum": "usage.total", "by": "model"},
+                {"kind": "outcomes", "by": "family", "measure": "tokens"},
+                {"kind": "versions", "title": {"en": "Versions", "ja": "バージョンの歴史"}, "field": "version", "short": 7,
+                 "marks": {"filter": {"file": ["changes"]}, "by": "action", "note": "reason"},
+                 "notes": {"filter": {"type": ["version_note"]}, "text": "subject"}, "failureBy": "error.category"}
+            ]
+        })).is_ok());
+        for invalid in [
+            json!({"typeField": []}),
+            json!({"entity": {"measures": {"tokens": false}}}),
+            json!({"entity": {"expireAfterMinutes": 0}}),
+            json!({"panels": [{"kind": "versions", "marks": {"by": "action", "filter": {"file": "changes"}}}]}),
+            json!({"panels": [{"kind": "versions", "notes": {"text": " "}}]}),
+            json!({"panels": [{"kind": "outcomes", "title": {"ja": 7}}]}),
+            json!({"panels": [{"kind": "timeline", "versionMarks": "true"}]}),
+        ] {
+            assert!(validate_view(&invalid).is_err(), "Accepted {invalid}");
+        }
+    }
+
+    #[test]
+    fn reloads_changed_views_at_the_poll_interval_and_preserves_the_last_valid_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let start = Instant::now();
+        let mut reload = ViewReload::new(start);
+        let mut config = Config::default();
+        let poll = |reload: &mut ViewReload, config: &mut Config, interval: u32| {
+            reload.poll(dir.path(), &mut config.view, start + VIEW_POLL * interval)
+        };
+
+        fs::write(&path, "view = '{}'").unwrap();
+        assert!(!poll(&mut reload, &mut config, 0).unwrap());
+        assert!(!poll(&mut reload, &mut config, 1).unwrap());
+
+        fs::write(
+            &path,
+            "history_hours = 12\nview = '{\"panels\":[{\"kind\":\"latest\"}]}'",
+        )
+        .unwrap();
+        assert!(poll(&mut reload, &mut config, 2).unwrap());
+        let previous = config.view.clone();
+        assert_eq!(previous, json!({"panels": [{"kind": "latest"}]}));
+        assert_eq!(config.history_hours, 6);
+
+        fs::write(&path, "view = '{\"entity\":{\"id\":[false]}}'").unwrap();
+        assert!(poll(&mut reload, &mut config, 3).is_err());
+        assert!(!poll(&mut reload, &mut config, 4).unwrap());
+        assert_eq!(config.view, previous);
+
+        fs::write(&path, "view = '''").unwrap();
+        assert!(poll(&mut reload, &mut config, 5).is_err());
+        assert_eq!(config.view, previous);
+
+        // Detect an equal-length edit by modification time alone.
+        fs::write(&path, "view = '{\"typeField\":\"kind\"}'").unwrap();
+        assert!(poll(&mut reload, &mut config, 6).unwrap());
+        let stamp = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, "view = '{\"typeField\":\"name\"}'").unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(stamp + VIEW_POLL)
+            .unwrap();
+        assert!(poll(&mut reload, &mut config, 7).unwrap());
+        assert_eq!(config.view, json!({"typeField": "name"}));
+        fs::remove_file(&path).unwrap();
+        assert!(poll(&mut reload, &mut config, 8).is_err());
+        assert_eq!(config.view, json!({"typeField": "name"}));
+        assert!(!poll(&mut reload, &mut config, 9).unwrap());
+        fs::write(&path, "history_hours = 3").unwrap();
+        assert!(poll(&mut reload, &mut config, 10).unwrap());
+        assert_eq!(config.view, json!({}));
     }
 
     #[test]

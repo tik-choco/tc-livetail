@@ -15,7 +15,7 @@ const active = new Map<HTMLElement, Counter>()
 let frame = 0
 
 function paint(node: HTMLElement, value: number, format: Counter['format']) {
-  const next = format(Math.round(value))
+  const next = format(value)
   if (node.textContent !== next) node.textContent = next
 }
 
@@ -32,7 +32,7 @@ function tick(now: number) {
   if (active.size) frame = requestAnimationFrame(tick)
 }
 
-const plain = (value: number) => String(value)
+const plain = (value: number) => String(Math.round(value))
 
 export function countTo(node: HTMLElement, target: number, format = plain, reset = false) {
   let counter = counters.get(node)
@@ -74,4 +74,52 @@ export function stopCounter(node: HTMLElement) {
     cancelAnimationFrame(frame)
     frame = 0
   }
+}
+
+export function motionTiming(element: Element): KeyframeAnimationOptions {
+  const style = getComputedStyle(element)
+  const token = style.getPropertyValue('--motion').trim()
+  const ms = parseFloat(token) * (token.endsWith('ms') ? 1 : 1_000)
+  return { duration: Number.isFinite(ms) ? ms : duration, easing: style.getPropertyValue('--ease-out').trim() || 'ease-out' }
+}
+
+interface RowPosition { node: HTMLTableRowElement; top: number; height: number }
+
+export function animateRows(body: HTMLTableSectionElement, previous: ReadonlyMap<string, RowPosition>) {
+  const next = new Map<string, RowPosition>()
+  const clip = body.closest<HTMLElement>('.table-scroll')
+  const canAnimate = clip && !reducedMotion() && visiblePanel(body) && typeof body.animate === 'function'
+  const timing = canAnimate ? motionTiming(body) : undefined
+  for (const node of body.querySelectorAll<HTMLTableRowElement>('[data-entity]')) {
+    const key = node.dataset.entity
+    if (!key) continue
+    const { offsetTop: top, offsetHeight: height } = node
+    next.set(key, { node, top, height })
+    if (!canAnimate || top + height < clip.scrollTop || top > clip.scrollTop + clip.clientHeight) continue
+    const old = previous.get(key)
+    if (!old) node.animate([{ opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' }], timing)
+    else if (old.top !== top) {
+      const visual = node.getBoundingClientRect().top
+      for (const animation of node.getAnimations()) animation.cancel()
+      const shift = old.top - top + visual - node.getBoundingClientRect().top
+      node.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], timing)
+    }
+  }
+  if (canAnimate) {
+    for (const [key, { node, top, height }] of previous) {
+      if (next.has(key) || top + height < clip.scrollTop || top > clip.scrollTop + clip.clientHeight) continue
+      const overlay = document.createElement('table')
+      overlay.className = 'exiting-row'
+      overlay.setAttribute('aria-hidden', 'true')
+      overlay.inert = true
+      overlay.style.top = `${top}px`
+      overlay.style.width = `${body.closest('table')?.offsetWidth ?? clip.clientWidth}px`
+      const clone = node.cloneNode(true) as HTMLTableRowElement
+      overlay.createTBody().append(clone)
+      clip.append(overlay)
+      const animation = overlay.animate([{ opacity: 0.85, transform: 'none' }, { opacity: 0, transform: 'translateY(5px)' }], timing)
+      void animation.finished.then(() => overlay.remove(), () => overlay.remove())
+    }
+  }
+  return next
 }

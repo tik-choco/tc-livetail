@@ -9,7 +9,7 @@ import { x25519 } from '@noble/curves/ed25519.js'
 import { createDidIdentity, didSignerFromCryptoKey, signDelegation } from '@tik-choco/mistseed/identity/core'
 import {
   Channel, ClientHello, decode, did, encode, fingerprint, object, pairPsk, parseWire, roomFor, transcript,
-  utf8, wireBytes, type Wire,
+  streamView, utf8, wireBytes, type Frame, type Wire,
 } from '../src/protocol'
 
 interface Vector {
@@ -17,6 +17,7 @@ interface Vector {
   pairSecret: string; privateRoom: string; proof: Record<string, string>; psk: string; room: string; sas: string
   sealed: { seq: number; ciphertext: string }; serverDid: string; serverId: string; serverPublic: string; shared: string
   timeMs: number
+  stream: Frame[]
 }
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '../cli')
@@ -82,6 +83,27 @@ describe('Livetail protocol v1', () => {
     await expect(session.open(vector.sealed)).rejects.toThrow('counter')
     const wrong = await Channel.derive(dh, await pairPsk('1123-4567-89AB-CDEF'), hash, 'client')
     await expect(wrong.open(vector.sealed)).rejects.toThrow()
+  })
+
+  test('reads the Rust replay boundary across a view update and an empty final batch', async () => {
+    const client = await Channel.derive(decode(vector.shared), decode(vector.psk), decode(vector.hash), 'client')
+    await client.open(vector.sealed)
+    const raw = object(await client.open(vector.stream[0]))
+    const initial = streamView(raw)!
+    expect(initial.cursor).toEqual({ stream: 'fixture-stream', cursor: 3 })
+    expect(initial.replayUntil).toBe(5)
+    expect(streamView({ ...raw, replay_until: undefined })?.replayUntil).toBeUndefined()
+    expect(streamView({ ...raw, replay_until: 3 })?.replayUntil).toBe(3)
+    expect(() => streamView({ ...raw, replay_until: 2 })).toThrow('Invalid replay cursor')
+    const batch = object(await client.open(vector.stream[1]))
+    const cursor = { ...initial.cursor, cursor: Number(batch.cursor) }
+    const update = object(await client.open(vector.stream[2]))
+    expect(() => streamView(update)).toThrow('before stream initialization')
+    expect(streamView({ ...update, stream: 'other', cursor: 99, gap: true }, cursor)).toEqual({
+      settings: { panels: [{ kind: 'latest', title: 'Recent jobs' }] },
+      cursor, gap: false, initial: false,
+    })
+    expect(await client.open(vector.stream[3])).toEqual({ t: 'events', cursor: initial.replayUntil, events: [] })
   })
 
   test.each(['leaf only', 'valid', 'clock skew', 'expired', 'future', 'wrong leaf', 'tampered'] as const)(

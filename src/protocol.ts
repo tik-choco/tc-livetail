@@ -42,6 +42,20 @@ export const integer = (value: unknown): number => {
   return value
 }
 export const validId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value)
+
+export function streamView(record: Record<string, unknown>, current?: Cursor) {
+  if (record.t === 'view_update') {
+    if (!current) throw new Error('View update before stream initialization')
+    return { settings: record.settings, cursor: current, gap: false, initial: false }
+  }
+  if (record.t !== 'view') return
+  const stream = string(record.stream)
+  if (!validId(stream) || typeof record.gap !== 'boolean') throw new Error('Invalid stream metadata')
+  const cursor = integer(record.cursor)
+  const replayUntil = record.replay_until === undefined ? undefined : integer(record.replay_until)
+  if (replayUntil !== undefined && replayUntil < cursor) throw new Error('Invalid replay cursor')
+  return { settings: record.settings, cursor: { stream, cursor }, gap: record.gap, initial: true, replayUntil }
+}
 export const unsupported = (error: unknown) => error instanceof DOMException && error.name === 'NotSupportedError'
 
 export function encode(bytes: Uint8Array): string {

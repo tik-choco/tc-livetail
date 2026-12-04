@@ -32,3 +32,18 @@ test('selects languages from region tags and falls back to English for missing m
     catalogs.ja.app.connect = existing
   }
 })
+
+test('formats Japanese times in Tokyo and includes JST in full timestamps', async () => {
+  const { formatsFor } = await import('../src/lib/i18n')
+  const date = Date.parse('2026-01-26T17:05:42Z')
+  const ja = formatsFor('ja')
+  expect(ja.time.format(date)).toBe('02:05')
+  expect(ja.dateTime.format(date)).toContain('2026/01/27')
+  expect(ja.dateTime.format(date)).toContain('02:05:42')
+  expect(ja.dateTime.format(date)).toContain('JST')
+  for (const [locale, tag] of [['en', 'en'], ['zh', 'zh-Hans']] as const) {
+    expect(formatsFor(locale).time.format(date)).toBe(new Intl.DateTimeFormat(tag, {
+      hour: '2-digit', minute: '2-digit',
+    }).format(date))
+  }
+})

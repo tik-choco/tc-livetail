@@ -1,5 +1,5 @@
 use crate::{
-    config::Config,
+    config::{Config, ViewReload},
     ipc::{self, Command, Reply},
     net::{Incoming, Node},
     protocol::{
@@ -7,7 +7,7 @@ use crate::{
         Ephemeral, Record, Role, Wire, WireBody,
     },
     state::{self, now, now_millis, Peer, Peers},
-    tail::{History, Tail},
+    tail::{History, Tails},
 };
 use anyhow::{ensure, Context, Result};
 use ed25519_dalek::SigningKey;
@@ -15,10 +15,10 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, SyncSender, TryRecvError},
-    thread,
     time::{Duration, Instant},
 };
 
+const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const HANDSHAKE: Duration = Duration::from_secs(12);
 const RESPONSE: Duration = Duration::from_secs(18);
 const IDLE: Duration = Duration::from_secs(8);
@@ -95,8 +95,9 @@ impl Active {
     ) -> Result<()> {
         let cutoff = now_millis().saturating_sub(config.history_hours * 3_600_000);
         let (cursor, gap) = history.start(stream, cursor, cutoff);
+        let replay_until = history.head();
         self.cursor = Some(cursor);
-        self.cutoff = Some((cutoff, history.head()));
+        self.cutoff = Some((cutoff, replay_until));
         self.link.send(
             node,
             room,
@@ -105,6 +106,7 @@ impl Active {
                 stream: history.stream.clone(),
                 cursor,
                 gap,
+                replay_until: Some(replay_until),
             },
         )
     }
@@ -195,6 +197,7 @@ impl Limit {
 struct Service {
     dir: PathBuf,
     config: Config,
+    view_reload: ViewReload,
     node: Node,
     key: SigningKey,
     peers: Peers,
@@ -207,7 +210,7 @@ struct Service {
     history: History,
 }
 
-pub fn run(dir: &Path, config: Config, mut tail: Tail) -> Result<()> {
+pub fn run(dir: &Path, config: Config, mut tails: Tails) -> Result<()> {
     let _lock = state::lock(dir)?;
     let key = state::identity(dir)?;
     let peers = Peers::load(dir)?;
@@ -215,6 +218,7 @@ pub fn run(dir: &Path, config: Config, mut tail: Tail) -> Result<()> {
     let inbox = ipc::listen(dir)?;
     let mut service = Service {
         dir: dir.into(),
+        view_reload: ViewReload::new(Instant::now()),
         node,
         key,
         peers,
@@ -227,6 +231,7 @@ pub fn run(dir: &Path, config: Config, mut tail: Tail) -> Result<()> {
         history: History::new(config.history_events),
         config,
     };
+    tails.replay(&mut service.history);
     for (did, peer) in service
         .peers
         .iter()
@@ -237,7 +242,7 @@ pub fn run(dir: &Path, config: Config, mut tail: Tail) -> Result<()> {
         service.rooms.insert(room, did.clone());
     }
     state::announce(&service.key);
-    let mut tail_error = None;
+    let mut next_poll = Instant::now();
     loop {
         for cmd in inbox.try_iter().take(16) {
             service.command(cmd);
@@ -248,18 +253,19 @@ pub fn run(dir: &Path, config: Config, mut tail: Tail) -> Result<()> {
             };
             service.event(event);
         }
-        let error = tail
-            .poll(|event| service.history.push(event))
-            .err()
-            .map(|err| err.to_string());
-        if let Some(error) = &error {
-            if tail_error.as_ref() != Some(error) {
-                eprintln!("Log read error: {error}");
-            }
+        if Instant::now() >= next_poll {
+            tails.poll(&mut service.history);
+            next_poll = Instant::now() + POLL_INTERVAL;
         }
-        tail_error = error;
         service.tick();
-        thread::sleep(Duration::from_millis(25));
+        // Wake on acknowledgments so replay batches do not wait for the file poll.
+        if let Ok(event) = service
+            .node
+            .inbox
+            .recv_timeout(next_poll.saturating_duration_since(Instant::now()))
+        {
+            service.event(event);
+        }
     }
 }
 
@@ -652,6 +658,26 @@ impl Service {
             false
         });
         self.tick_pair();
+        match self
+            .view_reload
+            .poll(&self.dir, &mut self.config.view, Instant::now())
+        {
+            Ok(true) => self.active.retain(|room, active| {
+                active.cursor.is_none()
+                    || active
+                        .link
+                        .send(
+                            &self.node,
+                            room,
+                            Record::ViewUpdate {
+                                settings: self.config.view.clone(),
+                            },
+                        )
+                        .is_ok()
+            }),
+            Ok(false) => {}
+            Err(error) => eprintln!("View reload ignored: {error}"),
+        }
         self.active.retain(|room, active| {
             active
                 .tick(&self.node, room, &self.config, &self.history)
@@ -793,6 +819,7 @@ mod tests {
             let mut service = Service {
                 dir: dir.path().into(),
                 config: Config::default(),
+                view_reload: ViewReload::new(Instant::now()),
                 node: Node {
                     id: "host".into(),
                     inbox: mpsc::channel().1,

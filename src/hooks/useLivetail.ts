@@ -8,12 +8,13 @@ interface Status { key: Key; reason?: Key }
 type Pairing = { phase: 'finding' } | { phase: 'verify'; peer: PeerCheck; decide: (allow: boolean) => void }
 
 interface Options {
-  append: (batch: Event[]) => void
-  updateView: (settings: unknown, gap: boolean) => void
+  append: (batch: Event[], replayDone: boolean) => void
+  updateView: (settings: unknown, gap: boolean, replaying?: boolean) => void
+  finishReplay: () => void
   onPaired: () => void
 }
 
-export function useLivetail({ append, updateView, onPaired }: Options) {
+export function useLivetail({ append, updateView, finishReplay, onPaired }: Options) {
   const [status, setStatus] = useState<Status>({ key: 'status.disconnected' })
   const [pairing, setPairing] = useState<Pairing>()
   const [pairs, setPairs] = useState<Pair[]>([])
@@ -43,6 +44,7 @@ export function useLivetail({ append, updateView, onPaired }: Options) {
 
   const [live] = useState(() => new LiveClient({
     status(key, reason) {
+      if (key !== 'status.connected') finishReplay()
       setStatus({ key, reason })
       if (pairingActive.current && key !== 'status.findingHost' && key !== 'status.waitingApprovals') endPairing()
     },
@@ -57,10 +59,12 @@ export function useLivetail({ append, updateView, onPaired }: Options) {
       void refreshPairs()
       onPaired()
     },
-    view(settings, _, gap) {
-      updateView(settings, gap)
+    view(settings, _, gap, replaying) {
+      updateView(settings, gap, replaying)
     },
-    events: append,
+    events(batch, _, replayDone) {
+      append(batch, replayDone)
+    },
     removed(did) {
       void removePair(did).then(refreshPairs).catch(showError)
     },

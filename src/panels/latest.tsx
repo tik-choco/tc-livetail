@@ -1,15 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Panel } from '../components/Panel'
+import type { PanelFrame } from '../components/Dashboard'
+import type { TimedEvent } from '../entities'
 import { useFormats, useT } from '../lib/i18n'
-import { reducedMotion } from '../motion'
+import { motionTiming, reducedMotion } from '../motion'
 import type { Event } from '../protocol'
-import { eventType, type PanelFrame } from '../view'
-
-export function matches(event: Event, type: string, query: string): boolean {
-  const term = query.trim().toLowerCase()
-  if (term.startsWith('type:')) return type.toLowerCase() === term.slice(5).trim()
-  return !term || type.toLowerCase().includes(term) || JSON.stringify(event.data).toLowerCase().includes(term)
-}
+import { eventValue, matchesFilter, valueLabel, type PanelSpec, type Settings } from '../view'
+import { columnName, usePanelTitle } from './shared'
 
 const eventKeys = new WeakMap<Event, number>()
 let lastKey = 0
@@ -23,20 +20,21 @@ function eventKey(event: Event) {
   return key
 }
 
-function EventRow({ event, type, failure, incoming }: {
-  event: Event
+function EventRow({ item: { event, at }, type, settings, columns, incoming }: {
+  item: TimedEvent
   type: string
-  failure: boolean
+  settings: Settings
+  columns: string[]
   incoming: boolean
 }) {
   const ref = useRef<HTMLTableRowElement>(null)
   const animateOnMount = useRef(incoming)
   const { dateTime } = useFormats()
-  const data = useMemo(() => JSON.stringify(event.data), [event])
+  const data = useMemo(() => columns.includes('data') ? JSON.stringify(event.data) : undefined, [event, columns])
 
   useLayoutEffect(() => {
     const row = ref.current
-    if (!row?.animate || !animateOnMount.current || document.hidden) return
+    if (!row?.animate || !animateOnMount.current || document.hidden || reducedMotion()) return
     const scroll = row.closest('.table-scroll')
     const clip = scroll?.getBoundingClientRect()
     const rect = row.getBoundingClientRect()
@@ -44,44 +42,55 @@ function EventRow({ event, type, failure, incoming }: {
     if (!clip || rect.bottom <= Math.max(clip.top + header, 0)
       || rect.top >= Math.min(clip.bottom, document.documentElement.clientHeight)) return
     const animation = row.animate([
-      reducedMotion() ? { opacity: 0 } : { opacity: 0, transform: 'translateY(-5px)' },
-      { opacity: 1, transform: 'none' },
-    ], { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' })
+      { opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' },
+    ], motionTiming(row))
     return () => animation.cancel()
   }, [])
 
-  return <tr ref={ref}>
-    <td><time dateTime={new Date(event.at).toISOString()}>{dateTime.format(event.at)}</time></td>
-    <td><span class={failure ? 'type failure' : 'type'}>{type}</span></td>
-    <td><code>{data}</code></td>
-  </tr>
+  return <tr ref={ref}>{columns.map((field) => {
+    if (field === 'at') return <td key={field}><time dateTime={new Date(at).toISOString()}>{dateTime.format(at)}</time></td>
+    if (field === 'type') return <td key={field} class="event-type">
+      <span class={settings.entity.done.get(type) === 'failed' ? 'type failure' : 'type'} title={type}>{type}</span>
+    </td>
+    if (field === 'data') return <td key={field}><code class="cell-text event-data" title={data}>{data}</code></td>
+    const value = valueLabel(eventValue(event, field, settings))
+    return <td key={field}><span class="cell-text" title={value}>{value ?? '—'}</span></td>
+  })}</tr>
 }
 
-export default function Latest({ visible, settings, incoming }: PanelFrame) {
+export default function Latest({ frame, spec }: { frame: PanelFrame; spec: PanelSpec<'latest'> }) {
+  const { settings, visible, incoming } = frame
   const t = useT()
+  const title = usePanelTitle(spec, 'panels.latestEvents')
   const [query, setQuery] = useState('')
-  const events = useMemo(() => [...visible].sort((a, b) => b.at - a.at), [visible])
-  const rows = []
   const fallback = t('panels.unspecified')
-  for (const event of events) {
-    const type = eventType(event, settings, fallback)
-    if (matches(event, type, query)) rows.push(
-      <EventRow key={eventKey(event)} event={event} type={type} failure={type === settings.failures.type} incoming={incoming.has(event)} />,
-    )
-    if (rows.length === 75) break
-  }
+  const rows = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    const result: { item: TimedEvent; type: string }[] = []
+    for (let i = visible.length - 1; i >= 0 && result.length < 75; i--) {
+      const item = visible[i]
+      if (!matchesFilter(item.event, spec.filter, settings)) continue
+      const type = valueLabel(eventValue(item.event, 'type', settings)) ?? fallback
+      if (term.startsWith('type:') ? type.toLowerCase() === term.slice(5).trim()
+        : !term || type.toLowerCase().includes(term) || JSON.stringify(item.event.data).toLowerCase().includes(term)) {
+        result.push({ item, type })
+      }
+    }
+    return result
+  }, [visible, settings, spec.filter, query, fallback])
+
   return <Panel wide className="latest">
     <div class="panel-top">
-      <h2>{t('panels.latestEvents')}</h2>
+      <h2>{title}</h2>
       <input type="search" value={query} aria-label={t('panels.filterEvents')} placeholder={t('panels.filterExample')}
         onInput={(event) => setQuery(event.currentTarget.value)} />
     </div>
-    <div class="table-scroll">
+    <div class="table-scroll" role="region" aria-label={title} tabIndex={0}>
       <table>
-        <thead><tr>
-          <th scope="col">{t('panels.time')}</th><th scope="col">{t('panels.type')}</th><th scope="col">{t('panels.event')}</th>
-        </tr></thead>
-        <tbody>{rows.length > 0 ? rows : <tr><td colSpan={3}>{t('panels.noMatchingEvents')}</td></tr>}</tbody>
+        <thead><tr>{spec.columns.map((field) => <th key={field} scope="col">{columnName(field, t)}</th>)}</tr></thead>
+        <tbody>{rows.length ? rows.map(({ item, type }) =>
+          <EventRow key={eventKey(item.event)} item={item} type={type} settings={settings} columns={spec.columns} incoming={incoming.has(item.event)} />,
+        ) : <tr><td colSpan={spec.columns.length}>{t('panels.noMatchingEvents')}</td></tr>}</tbody>
       </table>
     </div>
   </Panel>

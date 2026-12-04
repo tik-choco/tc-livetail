@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail follows a local JSONL event log and sends events to paired browsers with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows activity, event types, jobs in progress, durations, failure categories and recent events. Livetail uses mistlib in Nostr signaling mode and serves the dashboard as a static site.
+Livetail follows a local JSONL event log and sends events to paired browsers with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib in Nostr signaling mode and serves the dashboard as a static site.
 
 ## Install and build
 
@@ -28,6 +28,14 @@ Start the CLI with a regular file containing one JSON object per line.
 ```sh
 livetail serve --file events.jsonl
 ```
+
+Repeat `--file` to follow multiple inputs in a single stream.
+
+```sh
+livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl
+```
+
+With multiple inputs, each forwarded event carries a top-level `file` source tag containing the input's basename without its final extension, such as `changes`. If the original event contains `file`, that field follows the normal forwarding rules and the source tag uses `_file`. In that case `_file` is reserved for the source tag. These tags are added after `--fields` selection. A single input keeps its original payload format. Initial history is merged by the configured event time, and the history limits apply to the combined stream.
 
 For example, a file can contain this event.
 
@@ -73,15 +81,65 @@ string_chars = 512
 
 view = '''
 {
-  "typeField": "type",
-  "groupBy": ["service"],
-  "duration": {"start":"started","end":["finished","failed"],"idField":"id"},
-  "failures": {"type":"failed","path":"error.category"}
+  "typeField": ["type", "action"],
+  "time": "timestamp",
+  "window": "6h",
+  "entity": {
+    "id": ["jobId", "runId"],
+    "label": "title",
+    "fields": ["repo", "pipeline"],
+    "stages": [
+      {"name": "queued", "on": ["enqueued"]},
+      {"name": "running", "on": ["started"]},
+      {"name": "review", "on": ["review_ready"]},
+      {"name": "merging", "on": ["merge_started"]}
+    ],
+    "done": {"succeeded": ["merged"], "failed": ["failed"], "parked": ["parked"]},
+    "measures": {"tokens": "total"},
+    "staleAfterMinutes": 30,
+    "expireAfterMinutes": 180
+  },
+  "panels": [
+    {"kind": "active", "columns": ["label", "stage", "repo", "elapsed", "total", "tokens"], "sort": "elapsed"},
+    {"kind": "stages"},
+    {"kind": "timeline", "laneBy": "repo", "hours": 6, "versionMarks": true},
+    {"kind": "outcomes", "by": "pipeline", "measure": "tokens"},
+    {"kind": "versions", "title": {"en": "Versions", "ja": "バージョンの歴史", "zh": "版本历史"},
+     "field": "version", "short": 7, "measure": "tokens", "failureBy": "error.category",
+     "marks": {"filter": {"file": ["changes"]}, "by": "action", "note": "reason"},
+     "notes": {"filter": {"type": ["version_note"]}, "text": "subject"}},
+    {"kind": "rate", "by": "type", "bucketMinutes": 5},
+    {"kind": "breakdown", "by": "error.category", "filter": {"type": ["failed"]}, "top": 10},
+    {"kind": "breakdown", "by": "tool", "filter": {"type": ["usage"]}, "sum": "total"},
+    {"kind": "latest", "columns": ["at", "type", "repo", "title"]}
+  ]
 }
 '''
 ```
 
-The file uses a flat TOML schema with `view` as a string containing JSON. View fields can use dotted paths into event objects. `groupBy` adds fields to event-type groups and to the grouping used to match job starts and ends. `history_hours` limits replay on both initial connections and reconnects. Set `history_hours = 0` to skip existing file contents on the initial read.
+### Dashboard view (schema v2)
+
+`view` is a JSON object in a TOML string. The panels appear in array order. Each panel accepts a string `title` or a locale map with `en`, `ja` and `zh` entries. A locale map uses the current language, then English, then any supplied translation. Omitted titles use translated defaults. The standard layout is used when no supported panels are configured. Legacy `groupBy`, `duration` and `failures` still supply defaults.
+
+- `typeField` selects the event type and defaults to `type`. Give it a path or an ordered list of paths, such as `["type", "action"]`. The first present value wins, including an explicit JSON `null`. `time` optionally selects an RFC 3339 or Unix timestamp field. Missing or invalid values use the CLI's event timestamp.
+- `window` sets the default dashboard time range. It accepts `5m`, `30m`, `1h`, `6h` or `24h` and defaults to `30m`. The browser remembers the user's selection and gives it priority over the view default.
+- `entity.id` lists ID paths in priority order. The first present ID identifies a new job. A record with multiple IDs links those aliases, even when each previously identified a different job. IDs are scoped to their fields. An entity appears after its first stage entry. Its label and configured fields keep the latest non-empty scalar values.
+- `stages` maps event types to visits. A repeat of the current stage keeps its original entry time. `done` maps outcomes to terminal types and closes the current visit. A terminal type takes precedence over a stage match. Use unique IDs for separate runs. Transitions and metadata use event-time order, with arrival order breaking ties.
+- `entity.measures` maps names to numeric event paths. For example, `{"tokens":"total"}` sums `total` across all records linked through an ID alias, including usage before and after the terminal event. Numeric strings and missing values are skipped.
+- `entity.expireAfterMinutes` closes an open entity as `lost` at its inactivity deadline. Every linked event can refresh the deadline. If a terminal event subsequently arrives, it supplies the final outcome and end time. `staleAfterMinutes` controls the possibly-stuck highlight based on time spent in the current stage.
+- `active` shows open jobs across retained history. Configure `columns` and the initial `sort` field. Built-ins include `id`, `label`, `stage`, `elapsed` (current stage), `total` (since the first stage) and `entered`. Measure names can also be columns and sort keys.
+- `stages` shows current in-progress counts and oldest current-stage ages. Stage exits, the median and p90 use visits that ended in the selected window. The bottleneck is the stage with the largest in-progress count multiplied by its oldest current-stage age. The outcome summary shows entity counts and measure totals for outcomes that occur among open entities and entities closed in the window.
+- `timeline` uses its own `hours` window and groups bars by the entity field `laneBy`. Focus or hover on a segment for its timestamps, duration and measures. Set `measures` to a list of names to choose which totals appear. With `versionMarks: true`, the timeline marks first sightings and configured actions using the first Versions panel's settings, or the `version` field by default.
+- `outcomes` uses one row per populated group and shows outcome columns only when they have a count somewhere in the table. It includes all open entities and entities closed in the selected window. Set `by` to group by an entity field. Entities missing that field appear in the last row. Each measure shows its total, the average among succeeded entities, and the sum for failed, parked and lost entities. Set `measure` to pick one measure or omit it to show all configured measures.
+- `versions` shows retained versions newest-first by first sighting. It merges identifiers when a prefix of at least seven characters identifies a single longer version, including for marks, notes and entity counts. `short` controls the displayed prefix. Notes annotate versions, and marks can contribute a first or last sighting. Focus or hover over a mark to read its truncated note. Entities are assigned using the version on their earliest linked event. Success rate divides succeeded entities by all closed entities, including lost. Median and p90 use closed entity durations. Measure per success averages the selected measure over succeeded entities, and `failureBy` ranks values captured at failed exits. Metrics compare with the next older version.
+- `rate` shows event counts grouped by `by` in `bucketMinutes` buckets. `breakdown` ranks the `top` values of `by`. Both accept a numeric dotted `sum` path and use the current locale's compact number format for sums. `latest` provides event search and configured `columns`, including `at` for the effective timestamp, `type` for the configured event type and `data` for the full forwarded event.
+- All three event panels use the selected window and accept `filter` as `{field: [allowed values]}`. Fields are ANDed. A field matches any of its listed values exactly, including their JSON types. Dotted paths work in event fields. Use `type` in an event panel to refer to `typeField`.
+
+While serving, the CLI checks `config.toml` about every two seconds. A valid view change updates connected browsers, which reprocess their retained events. Invalid edits are logged and leave the last valid view in place. Other CLI settings take effect at restart.
+
+Include the top-level keys for every ID, event type, timestamp, label, measure and displayed or filtered field when using `--fields`. For the view above, use `--fields timestamp,type,action,jobId,runId,title,repo,pipeline,error,total,tool,version,reason,subject`. `history_hours` limits replay on initial connections and reconnects. Set it to `0` to skip existing file contents on the initial read.
+
+The dashboard displays a running event count during history replay with an updated CLI and applies the replayed events when the snapshot is complete.
 
 Discovery uses mistlib’s default Nostr relays. Both endpoints use the public discovery values `tik-choco-v1` and `tik-choco-public-v1`.
 
@@ -92,9 +150,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173/tc-livetail/?demo` to work on the UI with the bundled fictional events. Demo mode also accepts a local JSONL file via **Load JSONL** or drag and drop. Edits to the UI are served by Vite as you work. Open `http://localhost:5173/tc-livetail/` for a live connection. In **Settings**, choose English, Japanese or Simplified Chinese and a light or dark theme. The dashboard saves these choices and respects the system’s reduced-motion preference.
-
-Add a Preact component with a default export under [src/panels/](src/panels/) that accepts `PanelFrame` from `../view`. The dashboard loads it automatically after the built-in panels. Use the shared `Panel` wrapper and `useT()` for text. See [by-type.tsx](src/panels/by-type.tsx) for an example.
+Open `http://localhost:5173/tc-livetail/?demo` to see fictional CI jobs, token usage and deployment changes. Demo mode also accepts a local JSONL file via **Load JSONL** or drag and drop. Edits to the UI are served by Vite as you work. Open `http://localhost:5173/tc-livetail/` for a live connection. In **Settings**, choose English, Japanese or Simplified Chinese and a light or dark theme. The dashboard saves these choices and respects the system’s reduced-motion preference.
 
 ## Tests
 

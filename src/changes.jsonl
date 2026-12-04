@@ -1,0 +1,4 @@
+{"timestamp":"2026-01-26T11:11:00Z","file":"changes","version":"91ab0cd4","action":"promote"}
+{"timestamp":"2026-01-26T11:32:00Z","file":"changes","version":"d27f4e16a4b83c37a2f2171524e18b7c020b9a06","action":"promote"}
+{"timestamp":"2026-01-26T11:46:00Z","file":"changes","version":"d27f4e16a4b83c37a2f2171524e18b7c020b9a06","action":"rollback","reason":"Integration checks timed out after the build cache filled. Returning to the prior deployment while the cache is rebuilt."}
+{"timestamp":"2026-01-26T11:49:00Z","file":"changes","version":"e65a38b2","action":"promote"}

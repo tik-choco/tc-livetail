@@ -33,6 +33,29 @@ fn print_vectors() -> Result<()> {
     let mut channel = Channel::derive(&shared, &psk, hash, Role::Server);
     let proof = channel.proof(&key);
     let sealed = channel.seal(&proof)?;
+    let stream = [
+        Record::View {
+            settings: json!({}),
+            stream: "fixture-stream".into(),
+            cursor: 3,
+            gap: false,
+            replay_until: Some(5),
+        },
+        Record::Events {
+            events: vec![],
+            cursor: 4,
+        },
+        Record::ViewUpdate {
+            settings: json!({"panels": [{"kind": "latest", "title": "Recent jobs"}]}),
+        },
+        Record::Events {
+            events: vec![],
+            cursor: 5,
+        },
+    ]
+    .iter()
+    .map(|record| channel.seal(record))
+    .collect::<Result<Vec<_>>>()?;
     println!(
         "{}",
         serde_json::to_string_pretty(&json!({
@@ -42,7 +65,7 @@ fn print_vectors() -> Result<()> {
             "serverPublic": encode(server_public), "shared": encode(shared),
             "psk": encode(psk), "room": room_id, "hash": encode(hash),
             "serverDid": did(&key.verifying_key()), "fingerprint": fingerprint(&key.verifying_key().to_bytes()),
-            "proof": proof, "sealed": sealed, "sas": channel.sas(),
+            "proof": proof, "sealed": sealed, "stream": stream, "sas": channel.sas(),
             "pairSecret": encode(channel.pair_secret()), "privateRoom": room(&channel.pair_secret(), false)
         }))?
     );

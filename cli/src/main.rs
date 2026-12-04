@@ -8,7 +8,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use livetail::{
     config::{self, Config},
     protocol, state,
-    tail::{self, Filter, Tail},
+    tail::{self, Filter, Tails},
 };
 use std::{collections::HashSet, path::PathBuf};
 
@@ -24,10 +24,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Follow a JSONL file and serve paired browsers.
+    /// Follow JSONL files and serve paired browsers.
     Serve {
-        #[arg(long, allow_hyphen_values = true)]
-        file: PathBuf,
+        /// JSONL file to follow. Repeat for multiple sources.
+        #[arg(long, required = true, allow_hyphen_values = true)]
+        file: Vec<PathBuf>,
         /// Comma-separated fields to forward.
         #[arg(long, allow_hyphen_values = true)]
         fields: Option<String>,
@@ -79,7 +80,7 @@ fn main() -> Result<()> {
                     Ok(allowed)
                 })
                 .transpose()?;
-            let tail = Tail::new(
+            let tails = Tails::new(
                 file,
                 Filter {
                     fields,
@@ -88,7 +89,7 @@ fn main() -> Result<()> {
                 },
                 config.history_hours,
             )?;
-            service::run(&dir, config, tail)?;
+            service::run(&dir, config, tails)?;
         }
         Some(Command::Pair) => ipc::pair(&state::config_dir()?)?,
         Some(Command::Peers {
@@ -128,6 +129,8 @@ mod tests {
             "serve",
             "--file",
             "-events.jsonl",
+            "--file",
+            "changes.jsonl",
             "--fields",
             "type,id",
             "--max-string-chars",
@@ -142,7 +145,13 @@ mod tests {
         else {
             panic!("expected serve");
         };
-        assert_eq!(file, PathBuf::from("-events.jsonl"));
+        assert_eq!(
+            file,
+            [
+                PathBuf::from("-events.jsonl"),
+                PathBuf::from("changes.jsonl")
+            ]
+        );
         assert_eq!(fields.as_deref(), Some("type,id"));
         assert_eq!(max_string_chars, Some(8192));
         assert!(Cli::try_parse_from(["livetail", "pair"]).is_ok());

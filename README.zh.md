@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail 持续读取本地 JSONL 事件日志，并通过端到端加密将事件发送到已配对的浏览器。Rust CLI 读取文件，基于 Preact 和 TypeScript 的仪表板显示事件趋势、类型分布、进行中的任务、耗时、失败类别和最新事件。Livetail 使用 mistlib 的 Nostr 信令模式，仪表板可作为静态网站部署。
+Livetail 持续读取本地 JSONL 事件日志，并通过端到端加密将事件发送到已配对的浏览器。Rust CLI 读取文件，基于 Preact 和 TypeScript 的仪表板显示进行中的作业及其当前阶段、耗时、事件频率和最新事件。Livetail 使用 mistlib 的 Nostr 信令模式，仪表板可作为静态网站部署。
 
 ## 安装与构建
 
@@ -28,6 +28,8 @@ npm run build
 ```sh
 livetail serve --file events.jsonl
 ```
+
+可以重复指定 `--file`，例如 `livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl`。多个文件共用同一事件流。CLI 将文件名去掉最后一个扩展名后写入 `file`，原事件已有 `file` 时使用 `_file`。来源字段在应用 `--fields` 后添加。初始历史按事件时间合并，历史限制适用于整个流。
 
 ```jsonl
 {"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
@@ -72,14 +74,53 @@ string_chars = 512
 view = '''
 {
   "typeField": "type",
-  "groupBy": ["service"],
-  "duration": {"start":"started","end":["finished","failed"],"idField":"id"},
-  "failures": {"type":"failed","path":"error.category"}
+  "time": "timestamp",
+  "window": "6h",
+  "entity": {
+    "id": ["jobId", "runId"],
+    "label": "title",
+    "fields": ["repo", "pipeline"],
+    "stages": [
+      {"name": "queued", "on": ["enqueued"]},
+      {"name": "running", "on": ["started"]},
+      {"name": "review", "on": ["review_ready"]},
+      {"name": "merging", "on": ["merge_started"]}
+    ],
+    "done": {"succeeded": ["merged"], "failed": ["failed"], "parked": ["parked"]},
+    "staleAfterMinutes": 30
+  },
+  "panels": [
+    {"kind": "active", "columns": ["label", "stage", "repo", "elapsed", "total"], "sort": "elapsed"},
+    {"kind": "stages"},
+    {"kind": "timeline", "laneBy": "repo", "hours": 6},
+    {"kind": "rate", "by": "type", "bucketMinutes": 5},
+    {"kind": "breakdown", "by": "error.category", "filter": {"type": ["failed"]}, "top": 10},
+    {"kind": "latest", "columns": ["at", "type", "repo", "title"]}
+  ]
 }
 '''
 ```
 
-配置使用扁平 TOML，`view` 是包含 JSON 的字符串。事件字段支持用点号访问嵌套路径。`groupBy` 用于划分事件类型统计及匹配任务的开始和结束。`history_hours` 限制初次连接和重连时回放的历史范围。设为 `0` 可跳过初次读取时文件中的现有内容。
+### 仪表板视图（架构 v2）
+
+`view` 是存放在 TOML 字符串中的 JSON 对象。面板按数组顺序显示。`title` 可以是字符串，也可以按 `en`、`ja`、`zh` 提供翻译，依次使用当前语言、英语和任一可用翻译。省略时使用默认标题。没有可用的面板配置时使用标准布局。旧版 `groupBy`、`duration` 和 `failures` 仍可为默认布局提供设置。
+
+- `typeField` 指定事件类型字段，默认为 `type`。也可以给出 `["type", "action"]` 这样的数组，使用第一个存在的值。`time` 可指定 RFC 3339 或 Unix 时间戳字段。缺失或无效时使用 CLI 附带的时间戳。
+- `window` 设置仪表板的初始时间范围，可选 `5m`、`30m`、`1h`、`6h` 或 `24h`，默认值为 `30m`。浏览器优先使用用户已保存的选择。
+- `entity.id` 按优先顺序列出标识字段，首个存在的标识用于新作业。一个事件携带多个标识时，这些标识会被关联，即使它们已分别指向两个作业。标识按字段区分。`label` 和 `fields` 保留最新的非空标量值。
+- `stages` 为每个阶段指定进入事件。同一阶段的重复事件保留原进入时间。`done` 按结果指定结束事件，优先于阶段匹配。不同运行应使用唯一标识。按事件时间处理，时间相同则按接收顺序。
+- `active` 显示保留历史中的进行中作业。`columns` 和 `sort` 可配置。内置列有 `id`、`label`、`stage`、`elapsed`（当前阶段用时）、`total`（首次进入阶段以来的用时）和 `entered`。当前阶段用时达到 `staleAfterMinutes` 时标记为可能卡住。
+- `stages` 显示各阶段的当前作业数、最老作业的阶段用时，以及所选时间范围内结束的阶段访问次数、耗时中位数和第 90 百分位。当前作业数乘以最老作业的阶段用时，乘积最大的阶段标记为瓶颈。
+- `timeline` 使用 `hours` 指定的时间范围，按 `laneBy` 字段分组。聚焦或悬停在阶段上可查看详情。
+- `rate` 按 `by` 分组统计每个 `bucketMinutes` 分钟时间桶中的事件数。`breakdown` 显示 `by` 中频率最高的 `top` 项。`latest` 支持搜索和自定义 `columns`。`at` 是实际采用的时间戳，`type` 是事件类型，`data` 是完整转发事件。
+- 以上三个事件面板使用所选时间范围，支持 `filter`，格式为 `{字段: [允许值]}`。所有字段都必须匹配。同一字段只需精确匹配一个值，包括 JSON 类型。事件字段支持点号路径，可用 `type` 引用 `typeField`。
+- `entity.measures` 可用 `{"tokens":"total"}` 这样的配置汇总实体所关联事件中的数值。`active` 的列和 `timeline` 的详情可以显示这些指标。`rate` 和 `breakdown` 可用 `sum` 指定要汇总的数值字段。
+- 在 `entity.expireAfterMinutes` 内未收到关联事件的进行中作业会标为 `lost`。`stages` 仅汇总有实体的结果。`outcomes` 按 `by` 分组，每组一行，省略所有组均为零的结果列，缺少分组值的实体列在最后一组。每项指标显示总量、成功实体的平均值，以及失败、搁置和缺失结束记录的实体用量总和。
+- `versions` 按首次观测时间从新到旧排列，显示观测时间、变更、备注、实体数、成功率、耗时、每次成功的平均用量和主要失败原因。长度至少为七个字符的前缀能唯一匹配较长 ID 时，会合并为同一个版本。备注仅作说明，变更事件可计为观测。将 `timeline` 的 `versionMarks` 设为 `true` 可以显示首次观测和变更标记。配置示例见[英文文档](README.md#configuration)。
+
+CLI 运行时约每两秒检查一次 `config.toml`。视图更新有效时，已连接的浏览器会用其重新处理已有事件。无效更新会记入日志，并保留上一次有效视图。其他 CLI 设置在重启后生效。
+
+使用 `--fields` 时，请包含标识、事件类型、时间、标签以及显示或筛选所需的所有顶层字段。上例可使用 `--fields timestamp,type,jobId,runId,title,repo,pipeline,error`。`history_hours` 限制初次连接及重连时回放的历史范围。设为 `0` 可在初次读取时跳过文件中的现有内容。
 
 发现过程使用 mistlib 的默认 Nostr 中继。两端公开的发现配置为 `tik-choco-v1` 和 `tik-choco-public-v1`。
 
@@ -91,8 +132,6 @@ npm run dev
 ```
 
 打开 `http://localhost:5173/tc-livetail/?demo` 查看内置示例。也可点击 **加载 JSONL** 或将文件拖入页面，在本地查看数据。去掉 `?demo` 即可使用实时连接。在 **设置** 中可切换英语、日语或简体中文，以及浅色或深色主题。界面会保存选择，并遵循系统的减少动态效果设置。
-
-要添加面板，请在 [src/panels/](src/panels/) 默认导出一个接收 `../view` 中 `PanelFrame` 的 Preact 组件。仪表板会自动将其放在已有面板之后。使用公共的 `Panel` 组件和 `useT()` 翻译文本。可参考 [by-type.tsx](src/panels/by-type.tsx)。
 
 ## 测试
 
