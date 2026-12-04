@@ -39,6 +39,7 @@ export function App() {
   const connecting = key === 'status.connectingHost' || key === 'status.reconnecting'
   const pending = connecting || key === 'status.findingHost' || key === 'status.waitingApprovals'
   const showConnection = !demo && connecting && !events.hasEvents
+  // The waiting screen shows this status, so the header keeps only the live region for announcements.
   const url = new URL(location.href)
   if (demo) url.searchParams.delete('demo')
   else url.searchParams.set('demo', '')
@@ -72,7 +73,7 @@ export function App() {
           events.reset()
           changeMode(!demo)
         }}>{t(demo ? 'app.liveMode' : 'app.demoMode')}</a>
-        <span id="status" class={`status ${pending ? 'pending' : ''} ${key === 'status.connected' ? 'online' : ''}`}
+        <span id="status" class={showConnection ? 'visually-hidden' : `status ${pending ? 'pending' : ''} ${key === 'status.connected' ? 'online' : ''}`}
           role="status" aria-live="polite">{status}</span>
         <button id="connect" class="primary" type="button" onClick={() => {
           void live.refreshPairs()

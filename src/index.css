@@ -69,6 +69,8 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* Hides text visually but keeps it in the accessibility tree for live regions. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 body { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 a { color: var(--accent); text-decoration: none; }
