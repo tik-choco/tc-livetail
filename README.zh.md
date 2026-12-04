@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail 持续读取本地 JSONL 事件日志，并通过端到端加密将事件发送到已配对的浏览器。Rust CLI 读取文件，基于 Preact 和 TypeScript 的仪表板显示进行中的作业及其当前阶段、耗时、事件频率和最新事件。Livetail 使用 mistlib 的 Nostr 信令模式，仪表板可作为静态网站部署。
+Livetail 持续读取本地 JSONL 事件日志，并通过端到端加密将事件发送到已配对的浏览器。Rust CLI 读取文件，基于 Preact 和 TypeScript 的仪表板显示进行中的作业及其当前阶段、耗时、事件频率和最新事件。Livetail 使用 mistlib 的 `nostr_auto` 信令模式，仪表板可作为静态网站部署。
 
 ## 安装与构建
 
@@ -126,7 +126,7 @@ CLI 运行时约每两秒检查一次 `config.toml`。视图更新有效时，�
 
 使用 `--fields` 时，请包含标识、事件类型、时间、标签以及显示或筛选所需的所有顶层字段。上例可使用 `--fields timestamp,type,jobId,runId,title,repo,pipeline,error`。`history_hours` 限制初次连接及重连时回放的历史范围。设为 `0` 可在初次读取时跳过文件中的现有内容。
 
-发现过程使用 mistlib 的默认 Nostr 中继。两端公开的发现配置为 `tik-choco-v1` 和 `tik-choco-public-v1`。
+CLI 和浏览器会优先尝试配置或中继列表中的 localhost 中继。没有可用的 localhost 中继时，两端会改用公共中继。两端公开的发现配置为 `tik-choco-v1` 和 `tik-choco-public-v1`。
 
 ## 仪表板开发
 

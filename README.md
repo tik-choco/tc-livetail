@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail follows a local JSONL event log and sends events to paired browsers with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib in Nostr signaling mode and serves the dashboard as a static site.
+Livetail follows a local JSONL event log and sends events to paired browsers with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib’s `nostr_auto` signaling and serves the dashboard as a static site.
 
 ## Install and build
 
@@ -160,7 +160,7 @@ Include the top-level keys for every ID, event type, timestamp, label, measure a
 
 The dashboard displays a running event count during history replay with an updated CLI and applies the replayed events when the snapshot is complete.
 
-Discovery uses mistlib’s default Nostr relays. Both endpoints use the public discovery values `tik-choco-v1` and `tik-choco-public-v1`.
+The CLI and browser try any localhost relays in their configuration or relay list first. They fall back to public relays when no localhost relay is listed or reachable. Both endpoints use the public discovery values `tik-choco-v1` and `tik-choco-public-v1`.
 
 ## Dashboard development
 

@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail はローカルの JSONL イベントログを追尾し、ペアリング済みのブラウザーに端から端まで暗号化して送ります。Rust CLI がファイルを読み、TypeScript ダッシュボードが進行中のジョブと現在のステージ、所要時間、イベントの発生数、最近のイベントを表示します。通信には mistlib の Nostr シグナリングを使い、ダッシュボードは静的サイトとして配信できます。
+Livetail はローカルの JSONL イベントログを追尾し、ペアリング済みのブラウザーに端から端まで暗号化して送ります。Rust CLI がファイルを読み、TypeScript ダッシュボードが進行中のジョブと現在のステージ、所要時間、イベントの発生数、最近のイベントを表示します。通信には mistlib の `nostr_auto` シグナリングを使い、ダッシュボードは静的サイトとして配信できます。
 
 ## インストールとビルド
 
@@ -128,7 +128,7 @@ view = '''
 
 `--fields` を指定する場合は ID、種類、時刻、ラベル、表示やフィルターで使うフィールドの最上位キーを含めてください。上の例では `--fields timestamp,type,jobId,runId,title,repo,pipeline,error` です。`history_hours` は初回接続と再接続時の履歴の範囲を制限します。`history_hours = 0` にすると、初回読み込み時に既存の内容をスキップします。
 
-検出には mistlib の既定の Nostr リレーを使います。両端で使う公開の発見設定は `tik-choco-v1` と `tik-choco-public-v1` です。
+CLI とブラウザーは、設定やリレー一覧にある localhost のリレーを先に試します。localhost のリレーがない場合や接続できない場合は、公開リレーを使います。両端で使う公開の発見設定は `tik-choco-v1` と `tik-choco-public-v1` です。
 
 ## ダッシュボードの開発
 

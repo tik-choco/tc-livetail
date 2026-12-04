@@ -1,10 +1,10 @@
 # Livetail protocol v1
 
-The browser is the client and `livetail serve` is the server. Both use mistlib in Nostr mode with the public discovery namespace `inviteSalt = "tik-choco-v1"` and `inviteCode = "tik-choco-public-v1"`. The discovery kind is 25049, the message kind is 25050, and the TTL is 600 seconds. The namespace scopes signaling traffic. Livetail derives private room IDs, authenticates peers and encrypts the messages it sends with reliable delivery to a specific peer and room. Mistlib selects the data path.
+The browser is the client and `livetail serve` is the server. Both use mistlib’s `nostr_auto` mode with the public discovery namespace `inviteSalt = "tik-choco-v1"` and `inviteCode = "tik-choco-public-v1"`. The discovery kind is 25049, the message kind is 25050, and the TTL is 600 seconds. The namespace scopes signaling traffic. Livetail derives private room IDs, authenticates peers and encrypts the messages it sends with reliable delivery to a specific peer and room. Mistlib selects the data path.
 
 Upgrade both endpoints together. Older releases used a different discovery namespace, so mixed versions cannot discover each other. The room derivation and wire version are unchanged.
 
-Discovery uses mistlib’s default Nostr relays.
+Mistlib tries configured loopback relays first, then loopback relays in the fetched relay list when it needs that list. It uses public relays when no loopback relay is listed or reachable.
 
 ## Identity and encoding
 
