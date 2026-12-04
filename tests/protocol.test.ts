@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { closeSync, createReadStream, createWriteStream, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -25,7 +25,13 @@ const fixture = ['run', '--quiet', '--locked', '--example', 'protocol_fixture']
 let scratch: string
 let vector: Vector
 
+// The interop cases build the Rust fixture. CI always installs cargo, so only
+// local runs without a Rust toolchain skip them instead of failing.
+const hasCargo = spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0
+const skipRust = !hasCargo && !process.env.CI
+
 beforeAll(() => {
+  if (skipRust) return
   scratch = mkdtempSync(join(tmpdir(), 'livetail-protocol-'))
   const path = join(scratch, 'vectors.json')
   const stdout = openSync(path, 'w')
@@ -51,7 +57,7 @@ function openFifo(name: string) {
   }
 }
 
-describe('Livetail protocol v1', () => {
+describe.skipIf(skipRust)('Livetail protocol v1', () => {
   test('normalizes pairing separators and rejects vertical tabs', async () => {
     expect(encode(await pairPsk('0123\t4567\n89ab\r\f -cdef'))).toBe(vector.psk)
     expect(() => pairPsk('0123\v4567-89AB-CDEF')).toThrow('pairing code')
