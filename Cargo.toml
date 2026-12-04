@@ -1,6 +1,0 @@
-[workspace]
-members = ["crates/livetail-cli"]
-resolver = "2"
-
-[patch.crates-io]
-webrtc-sctp = { git = "https://github.com/tik-choco-lab/mistlib", rev = "1ec92952ca7b674ef78fd3241bb151017876e747" }

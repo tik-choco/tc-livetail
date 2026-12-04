@@ -9,12 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const [mode, dashboard = 'http://localhost:5173/tc-livetail/', image] = process.argv.slice(2)
-const bin = process.env.LIVETAIL_BIN ?? fileURLToPath(new URL('../target/debug/livetail', import.meta.url))
-const relays = process.env.LIVETAIL_RELAY === undefined ? [
-  'wss://nostr.fediverse.jp',
-  'wss://relay-jp.nostr.wirednet.jp',
-  'wss://relay.primal.net',
-] : [process.env.LIVETAIL_RELAY]
+const bin = process.env.LIVETAIL_BIN ?? fileURLToPath(new URL('../cli/target/debug/livetail', import.meta.url))
 const started = performance.now()
 let stage = 'Setup'
 
@@ -82,7 +77,7 @@ async function withBrowser(check) {
     timeout: 15_000,
   })
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 1000 } })
     page.setDefaultTimeout(15_000)
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
@@ -101,9 +96,6 @@ async function live() {
   let pair
   try {
     const log = join(configHome, 'events.jsonl')
-    const config = join(configHome, 'livetail')
-    await mkdir(config, { mode: 0o700 })
-    await writeFile(join(config, 'config.toml'), `relays = ${JSON.stringify(relays)}\n`)
     await writeFile(log, '')
 
     begin('Start livetail serve')
@@ -114,8 +106,6 @@ async function live() {
       begin('Open the dashboard')
       await page.goto(dashboard)
       await page.locator('#connect').click()
-      await page.locator('#pair-form summary').click()
-      await page.locator('#relays').fill(relays.join(', '))
 
       begin('Find the host and compare the pairing details')
       pair = cli(['pair'], configHome)
@@ -126,7 +116,7 @@ async function live() {
         /Browser fingerprint: ([a-f0-9]{64})\r?\nHost fingerprint: ([a-f0-9]{64})\r?\nConfirmation: (\d{6})\r?\n/,
         125_000)
       await page.locator('#verification').waitFor({ state: 'visible' })
-      await page.waitForFunction(() => /^[a-f0-9]{64}$/.test(document.querySelector('#browser-fingerprint')?.textContent ?? ''))
+      await page.locator('#browser-fingerprint').filter({ hasText: /^[a-f0-9]{64}$/ }).waitFor()
       assert.equal(await page.locator('#browser-fingerprint').textContent(), browserFingerprint)
       assert.equal(await page.locator('#fingerprint').textContent(), hostFingerprint)
       assert.equal(await page.locator('#sas').textContent(), confirmation)
@@ -169,7 +159,7 @@ async function demo() {
       ['Events by type', '.legend li'],
       ['In progress', '.stats dd'],
       ['Duration distribution', '[role="img"]'],
-      ['Failure categories', '.failure-list progress'],
+      ['Failure categories', '.failure-list .meter'],
       ['Latest events', 'tbody tr td code'],
     ]
     for (const [heading, content] of panels) {
@@ -179,6 +169,15 @@ async function demo() {
     const screenshot = resolve(image ?? join(tmpdir(), 'livetail-demo.png'))
     await mkdir(dirname(screenshot), { recursive: true })
     await page.screenshot({ path: screenshot, fullPage: true })
+    begin('Check the theme, language and mistl pairing controls')
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('heading', { name: 'Pair with mistl' }).waitFor()
+    await settings.getByLabel('Theme').selectOption('dark')
+    await page.locator('html[data-theme="dark"]').waitFor()
+    await settings.getByLabel('Language').selectOption('ja')
+    await page.locator('html[lang="ja"]').waitFor()
+    await page.getByRole('button', { name: '閉じる' }).click()
     assert.deepEqual(errors, [], 'Browser console errors')
     console.log(`Screenshot saved to ${screenshot}`)
   })

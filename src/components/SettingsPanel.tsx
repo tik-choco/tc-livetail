@@ -1,0 +1,28 @@
+import type { Theme } from '../hooks/useTheme'
+import { LOCALES, LOCALE_LABELS, LOCALE_TAGS, useLocale, useT, type Locale } from '../lib/i18n'
+import { Dialog } from './Dialog'
+import { MistlPairing } from './MistlPairing'
+
+export function SettingsPanel({ open, close, theme, setTheme }: {
+  open: boolean
+  close: () => void
+  theme: Theme
+  setTheme: (theme: Theme) => void
+}) {
+  const t = useT()
+  const { locale, setLocale } = useLocale()
+  return <Dialog id="settings-dialog" open={open} close={close} title={t('settings.title')}>
+    <div class="preferences">
+      <label for="language">{t('settings.language')}</label>
+      <select id="language" value={locale} onChange={(event) => setLocale(event.currentTarget.value as Locale)}>
+        {LOCALES.map((option) => <option key={option} value={option} lang={LOCALE_TAGS[option]}>{LOCALE_LABELS[option]}</option>)}
+      </select>
+      <label for="theme">{t('settings.theme')}</label>
+      <select id="theme" value={theme} onChange={(event) => setTheme(event.currentTarget.value as Theme)}>
+        <option value="light">{t('settings.light')}</option>
+        <option value="dark">{t('settings.dark')}</option>
+      </select>
+    </div>
+    <MistlPairing active={open} />
+  </Dialog>
+}

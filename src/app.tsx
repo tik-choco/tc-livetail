@@ -1,0 +1,140 @@
+import { useCallback, useState } from 'preact/hooks'
+import { Dashboard } from './components/Dashboard'
+import { PairDialog } from './components/PairDialog'
+import { SettingsPanel } from './components/SettingsPanel'
+import { useEvents } from './hooks/useEvents'
+import { useLivetail } from './hooks/useLivetail'
+import { useTheme } from './hooks/useTheme'
+import { useFormats, useT } from './lib/i18n'
+
+const windows = [
+  [300_000, 'app.last5Minutes'],
+  [1_800_000, 'app.last30Minutes'],
+  [3_600_000, 'app.lastHour'],
+  [21_600_000, 'app.last6Hours'],
+  [86_400_000, 'app.last24Hours'],
+] as const
+
+export function App() {
+  const t = useT()
+  const { number } = useFormats()
+  const { theme, setTheme } = useTheme()
+  const [demo, setDemo] = useState(() => new URLSearchParams(location.search).has('demo'))
+  const [dragging, setDragging] = useState(false)
+  const [pairOpen, setPairOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const events = useEvents(demo)
+  const closePaired = useCallback(() => setPairOpen(false), [])
+  const live = useLivetail({ append: events.append, updateView: events.updateView, onPaired: closePaired })
+  const { key, reason } = live.status
+  const status = demo && key === 'status.disconnected' ? t('app.demoMode') : t(key, reason ? { reason: t(reason) } : undefined)
+  const connecting = key === 'status.connectingHost' || key === 'status.reconnecting'
+  const pending = connecting || key === 'status.findingHost' || key === 'status.waitingApprovals'
+  const showConnection = !demo && connecting && !events.hasEvents
+  const url = new URL(location.href)
+  if (demo) url.searchParams.delete('demo')
+  else url.searchParams.set('demo', '')
+  const destination = url.pathname + url.search + url.hash
+
+  function changeMode(value: boolean) {
+    setDragging(false)
+    setDemo(value)
+    const next = new URL(location.href)
+    if (value) next.searchParams.set('demo', '')
+    else next.searchParams.delete('demo')
+    history.replaceState(null, '', next)
+  }
+
+  const { notice } = events
+  let noticeText = ''
+  if (notice && 'key' in notice) noticeText = t(notice.key)
+  else if (notice) {
+    const source = notice.sample ? t('demo.demoSample') : notice.source
+    noticeText = notice.skipped ? t('demo.invalidLines', { source, count: number.format(notice.skipped) }) : source
+  }
+
+  return <>
+    <header class="top">
+      <a class="wordmark" href="./"><span class="mark" aria-hidden="true">∿</span> {t('app.brand')}</a>
+      <div class="top-actions">
+        <a id="mode-link" href={destination} onClick={(event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          live.stop()
+          events.reset()
+          changeMode(!demo)
+        }}>{t(demo ? 'app.liveMode' : 'app.demoMode')}</a>
+        <span id="status" class={`status ${pending ? 'pending' : ''} ${key === 'status.connected' ? 'online' : ''}`}
+          role="status" aria-live="polite">{status}</span>
+        <button id="connect" class="primary" type="button" onClick={() => {
+          void live.refreshPairs()
+          setPairOpen(true)
+        }}>{t('app.connect')}</button>
+        <button id="settings" type="button" onClick={() => setSettingsOpen(true)}>{t('settings.title')}</button>
+      </div>
+    </header>
+    <main id="drop-zone" class={dragging ? 'dragging' : undefined}
+      onDragOver={(event) => {
+        if (demo && event.dataTransfer?.types.includes('Files')) {
+          event.preventDefault()
+          setDragging(true)
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false)
+      }}
+      onDrop={(event) => {
+        if (!demo) return
+        event.preventDefault()
+        setDragging(false)
+        const file = event.dataTransfer?.files[0]
+        if (file) void events.loadFile(file)
+      }}>
+      <div class="phase-stack">
+        <div id="dashboard" class={showConnection ? 'phase' : 'phase current'}
+          inert={showConnection} aria-hidden={showConnection ? true : undefined}>
+          <div class="intro">
+            <div>
+              <h1>{t('app.eventStream')}</h1>
+              <p>{t('app.intro')}</p>
+            </div>
+            <div class="toolbar">
+              <label for="window">{t('app.timeWindow')}</label>
+              <select id="window" value={events.windowMs} onChange={(event) => events.setWindowMs(Number(event.currentTarget.value))}>
+                {windows.map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
+              </select>
+              {demo && <label id="load" class="button file-button" for="log-file">
+                <span>{t('demo.loadJsonl')}</span>
+                <input id="log-file" type="file" accept=".jsonl,.ndjson,application/x-ndjson,text/plain"
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0]
+                    if (file) void events.loadFile(file)
+                    event.currentTarget.value = ''
+                  }} />
+              </label>}
+            </div>
+          </div>
+          <p id="notice" role="status" hidden={!noticeText}>{noticeText}</p>
+          <Dashboard {...events.frame} />
+        </div>
+        <section id="connection" class={showConnection ? 'phase current connection' : 'phase connection'}
+          inert={!showConnection} aria-hidden={showConnection ? undefined : true}>
+          <h1 id="connection-heading">{status}</h1>
+        </section>
+      </div>
+    </main>
+    <PairDialog open={pairOpen} status={status} live={live} close={() => {
+      live.cancelPairing()
+      setPairOpen(false)
+    }} onPair={(code) => live.startPairing(code, () => {
+      events.reset()
+      changeMode(false)
+    })} onConnect={(pair) => {
+      events.reset()
+      changeMode(false)
+      live.connect(pair)
+      setPairOpen(false)
+    }} onRemove={(pair) => { void live.remove(pair, events.reset) }} />
+    <SettingsPanel open={settingsOpen} close={() => setSettingsOpen(false)} theme={theme} setTheme={setTheme} />
+  </>
+}
