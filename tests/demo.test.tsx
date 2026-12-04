@@ -1,7 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { render } from 'preact'
+import { act } from 'preact/test-utils'
 import { App } from '../src/app'
 import { LocaleProvider } from '../src/lib/i18n'
+import { translate } from '../src/lib/i18n/messages'
+import { LiveClient } from '../src/live'
 import { jsonl } from '../src/demo'
 import sample from '../src/sample.jsonl?raw'
 import changes from '../src/changes.jsonl?raw'
@@ -77,6 +80,57 @@ test('renders the demo in three languages and keeps recent event rows across win
   theme.dispatchEvent(new Event('change'))
   await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
   expect(localStorage.getItem('tc-livetail:theme')).toBe('dark')
+})
+
+test.each(['en', 'ja', 'zh'] as const)('keeps the imported log, Demo mode and input after a malformed pairing code (%s)', async (locale) => {
+  history.replaceState(null, '', '/tc-livetail/?demo')
+  localStorage.setItem('tc-livetail:locale', locale)
+  const pair = vi.spyOn(LiveClient.prototype, 'pair').mockImplementation(() => {})
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
+
+  await vi.waitFor(() => expect(document.querySelector('#notice')?.textContent)
+    .toBe(translate(locale, 'demo.demoSample')))
+  const file = document.querySelector<HTMLInputElement>('#log-file')!
+  const event = { timestamp: new Date().toISOString(), type: 'started', id: 'fixture-job', title: 'Imported fixture job' }
+  const transfer = new DataTransfer()
+  transfer.items.add(new File([JSON.stringify(event)], 'fixture.jsonl'))
+  file.files = transfer.files
+  file.dispatchEvent(new Event('change'))
+  const latest = () => document.querySelector('.latest tbody')?.textContent
+  await vi.waitFor(() => {
+    expect(document.querySelector('#notice')?.textContent).toBe('fixture.jsonl')
+    expect(latest()).toContain('Imported fixture job')
+  })
+
+  document.querySelector<HTMLButtonElement>('#connect')!.click()
+  const dialog = document.querySelector<HTMLDialogElement>('#pair-dialog')!
+  await vi.waitFor(() => expect(dialog.open).toBe(true))
+  const input = dialog.querySelector<HTMLInputElement>('#code')!
+  const submit = (code: string) => {
+    act(() => {
+      input.value = code
+      input.dispatchEvent(new Event('input'))
+    })
+    dialog.querySelector<HTMLFormElement>('#pair-form')!.requestSubmit()
+  }
+  submit('abc')
+  await vi.waitFor(() => expect(dialog.querySelector('#connection-note')?.textContent)
+    .toBe(translate(locale, 'status.pairingCodeError')))
+  expect(input.value).toBe('abc')
+  expect(location.search).toContain('demo')
+  expect(document.querySelector('#log-file')).not.toBeNull()
+  expect(document.querySelector('#notice')?.textContent).toBe('fixture.jsonl')
+  expect(latest()).toContain('Imported fixture job')
+  expect(pair).not.toHaveBeenCalled()
+
+  submit('0123-4567-89ab-cdef')
+  expect(pair).toHaveBeenCalledExactlyOnceWith('0123-4567-89ab-cdef')
+  await vi.waitFor(() => {
+    expect(input.value).toBe('')
+    expect(location.search).not.toContain('demo')
+    expect(document.querySelector('#finding')?.classList.contains('current')).toBe(true)
+  })
 })
 
 test('opens a retained demo job from the hash and an active row with linked history and safe links', async () => {

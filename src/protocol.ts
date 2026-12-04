@@ -98,10 +98,14 @@ async function expand(ikm: Bytes, label: string, extra: Bytes = new Uint8Array()
   }, key, 256))
 }
 
-export function pairPsk(input: string): Promise<Bytes> {
+export function parsePairingCode(input: string): string {
   const code = input.replace(/[\t\n\f\r -]/g, '')
   if (!/^[0-9A-HJKMNP-TV-Z]{16}$/i.test(code)) throw new UiError('status.pairingCodeError')
-  return expand(utf8.encode(code.toUpperCase()), 'pair psk')
+  return code.toUpperCase()
+}
+
+export function pairPsk(input: string): Promise<Bytes> {
+  return expand(utf8.encode(parsePairingCode(input)), 'pair psk')
 }
 
 export async function roomFor(psk: Bytes, pairing: boolean): Promise<string> {

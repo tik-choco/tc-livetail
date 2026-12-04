@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { LiveClient, type PeerCheck } from '../live'
 import { errorKey, type Key } from '../lib/i18n/errors'
-import type { Event } from '../protocol'
+import { parsePairingCode, type Event } from '../protocol'
 import { listPairs, removePair, type Pair } from '../store'
 
 interface Status { key: Key; reason?: Key }
@@ -77,6 +77,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired }: Opti
 
   function startPairing(code: string, prepare: () => void) {
     try {
+      parsePairingCode(code)
       prepare()
       selected.current = undefined
       pairingActive.current = true
