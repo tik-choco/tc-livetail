@@ -1,12 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Panel } from '../components/Panel'
+import { JsonText, Value } from '../components/Value'
 import type { PanelFrame } from '../components/Dashboard'
-import type { TimedEvent } from '../entities'
+import type { Entity, TimedEvent } from '../entities'
 import { useFormats, useT } from '../lib/i18n'
 import { motionTiming, reducedMotion } from '../motion'
 import type { Event } from '../protocol'
 import { eventValue, matchesFilter, valueLabel, type PanelSpec, type Settings } from '../view'
-import { columnName, usePanelTitle } from './shared'
+import { httpLink } from '../links'
+import { columnName, EntityButton, inspectRow, usePanelTitle, type InspectEntity } from './shared'
 
 const eventKeys = new WeakMap<Event, number>()
 let lastKey = 0
@@ -20,12 +22,14 @@ function eventKey(event: Event) {
   return key
 }
 
-function EventRow({ item: { event, at }, type, settings, columns, incoming }: {
+function EventRow({ item: { event, at }, type, settings, columns, incoming, entity, inspect }: {
   item: TimedEvent
   type: string
   settings: Settings
   columns: string[]
   incoming: boolean
+  entity?: Entity
+  inspect: InspectEntity
 }) {
   const ref = useRef<HTMLTableRowElement>(null)
   const animateOnMount = useRef(incoming)
@@ -47,19 +51,24 @@ function EventRow({ item: { event, at }, type, settings, columns, incoming }: {
     return () => animation.cancel()
   }, [])
 
-  return <tr ref={ref}>{columns.map((field) => {
-    if (field === 'at') return <td key={field}><time dateTime={new Date(at).toISOString()}>{dateTime.format(at)}</time></td>
-    if (field === 'type') return <td key={field} class="event-type">
-      <span class={settings.entity.done.get(type) === 'failed' ? 'type failure' : 'type'} title={type}>{type}</span>
-    </td>
-    if (field === 'data') return <td key={field}><code class="cell-text event-data" title={data}>{data}</code></td>
-    const value = valueLabel(eventValue(event, field, settings))
-    return <td key={field}><span class="cell-text" title={value}>{value ?? '—'}</span></td>
+  const primary = columns.includes('type') ? 'type' : columns[0]
+  return <tr ref={ref} class={entity ? 'linked-event' : undefined} onClick={entity ? inspectRow : undefined}>{columns.map((field) => {
+    let content
+    if (field === 'at') content = <time dateTime={new Date(at).toISOString()}>{dateTime.format(at)}</time>
+    else if (field === 'type') content = <Value value={type} className={settings.entity.done.get(type) === 'failed' ? 'type failure' : 'type'} />
+    else if (field === 'data') content = <code class="cell-text event-data" title={data}><JsonText text={data!} /></code>
+    else content = <Value className="cell-text" value={valueLabel(eventValue(event, field, settings))} />
+    if (entity && field === primary) {
+      content = field === 'type' && !httpLink(type)
+        ? <EntityButton entity={entity} inspect={inspect} displayLabel={type}>{content}</EntityButton>
+        : <>{content}<EntityButton entity={entity} inspect={inspect} /></>
+    }
+    return <td key={field} class={field === 'type' ? 'event-type' : undefined}>{content}</td>
   })}</tr>
 }
 
-export default function Latest({ frame, spec }: { frame: PanelFrame; spec: PanelSpec<'latest'> }) {
-  const { settings, visible, incoming } = frame
+export default function Latest({ frame, spec, inspect }: { frame: PanelFrame; spec: PanelSpec<'latest'>; inspect: InspectEntity }) {
+  const { settings, visible, incoming, model } = frame
   const t = useT()
   const title = usePanelTitle(spec, 'panels.latestEvents')
   const [query, setQuery] = useState('')
@@ -81,7 +90,7 @@ export default function Latest({ frame, spec }: { frame: PanelFrame; spec: Panel
 
   return <Panel wide className="latest">
     <div class="panel-top">
-      <h2>{title}</h2>
+      <h2><Value value={title} /></h2>
       <input type="search" value={query} aria-label={t('panels.filterEvents')} placeholder={t('panels.filterExample')}
         onInput={(event) => setQuery(event.currentTarget.value)} />
     </div>
@@ -89,7 +98,8 @@ export default function Latest({ frame, spec }: { frame: PanelFrame; spec: Panel
       <table>
         <thead><tr>{spec.columns.map((field) => <th key={field} scope="col">{columnName(field, t)}</th>)}</tr></thead>
         <tbody>{rows.length ? rows.map(({ item, type }) =>
-          <EventRow key={eventKey(item.event)} item={item} type={type} settings={settings} columns={spec.columns} incoming={incoming.has(item.event)} />,
+          <EventRow key={eventKey(item.event)} item={item} type={type} settings={settings} columns={spec.columns}
+            incoming={incoming.has(item.event)} entity={model.entityForEvent(item.event)} inspect={inspect} />,
         ) : <tr><td colSpan={spec.columns.length}>{t('panels.noMatchingEvents')}</td></tr>}</tbody>
       </table>
     </div>

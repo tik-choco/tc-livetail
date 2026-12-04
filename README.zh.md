@@ -114,6 +114,10 @@ view = '''
 - `timeline` 使用 `hours` 指定的时间范围，按 `laneBy` 字段分组。聚焦或悬停在阶段上可查看详情。
 - `rate` 按 `by` 分组统计每个 `bucketMinutes` 分钟时间桶中的事件数。`breakdown` 显示 `by` 中频率最高的 `top` 项。`latest` 支持搜索和自定义 `columns`。`at` 是实际采用的时间戳，`type` 是事件类型，`data` 是完整转发事件。
 - 以上三个事件面板使用所选时间范围，支持 `filter`，格式为 `{字段: [允许值]}`。所有字段都必须匹配。同一字段只需精确匹配一个值，包括 JSON 类型。事件字段支持点号路径，可用 `type` 引用 `typeField`。
+- 选择任务行或时间线区段即可打开详情，查看阶段记录、ID 别名、计量值和来自多个输入文件的关联事件。详情还可展开事件的 JSON 并打开 HTTP 或 HTTPS 链接。`entity.detail.fields` 可指定概览字段及其顺序。
+- 将 `entity.actor` 设置为 `["family", "model", "effort", "role"]` 等字段，即可在进行中的任务行和详情中显示执行方。让事件记录 `repo`，并将它加入 `active.columns`，即可看到各仓库中运行任务的智能体及模型。
+- `entity.flags` 为每个标记定义可本地化的 `title` 和事件 `filter`。任一关联事件符合条件时，任务就会获得该标记。`active.columns` 中的 `flags` 可添加专用列。`outcomes` 和 `kpi` 可用 `"by": "flag:reviewed"` 按是否带标记分组，也可用 `"filter": {"flag:reviewed": [true]}` 筛选。
+- `kpi.tiles` 的 `metric` 可用 `successRate`、`closed`、`medianDuration`、`measurePerSuccess` 或 `eventCount`。各指标与前一个等长的时间窗口比较，`better` 可设为 `higher` 或 `lower`。完整示例见[英文配置](README.md#configuration)。
 - `entity.measures` 可用 `{"tokens":"total"}` 这样的配置汇总实体所关联事件中的数值。`active` 的列和 `timeline` 的详情可以显示这些指标。`rate` 和 `breakdown` 可用 `sum` 指定要汇总的数值字段。
 - 在 `entity.expireAfterMinutes` 内未收到关联事件的进行中作业会标为 `lost`。`stages` 仅汇总有实体的结果。`outcomes` 按 `by` 分组，每组一行，省略所有组均为零的结果列，缺少分组值的实体列在最后一组。每项指标显示总量、成功实体的平均值，以及失败、搁置和缺失结束记录的实体用量总和。
 - `versions` 按首次观测时间从新到旧排列，显示观测时间、变更、备注、实体数、成功率、耗时、每次成功的平均用量和主要失败原因。长度至少为七个字符的前缀能唯一匹配较长 ID 时，会合并为同一个版本。备注仅作说明，变更事件可计为观测。将 `timeline` 的 `versionMarks` 设为 `true` 可以显示首次观测和变更标记。配置示例见[英文文档](README.md#configuration)。
@@ -132,6 +136,8 @@ npm run dev
 ```
 
 打开 `http://localhost:5173/tc-livetail/?demo` 查看内置示例。也可点击 **加载 JSONL** 或将文件拖入页面，在本地查看数据。去掉 `?demo` 即可使用实时连接。在 **设置** 中可切换英语、日语或简体中文，以及浅色或深色主题。界面会保存选择，并遵循系统的减少动态效果设置。
+
+打开 `http://localhost:5173/tc-livetail/?demo#entity=job-012` 可直接查看示例任务。详情将在历史事件加载后显示。
 
 ## 测试
 

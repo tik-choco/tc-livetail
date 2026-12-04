@@ -1,8 +1,11 @@
 import { EventSeries } from './event-series'
-import { atPath, eventValue, numericValue, valueLabel, type Settings } from './view'
+import { atPath, eventValue, flagName, matchesFilter, numericValue, valueLabel, type Filter, type Settings } from './view'
 import type { Event } from './protocol'
+import { hashId } from './entity-navigation'
 
 export type TimedEvent = { event: Event; at: number }
+export type IndexedEvent = TimedEvent & { order: number }
+type Alias = { field: string; id: string | number }
 export type Visit = { stage: string; start: number; end?: number }
 type ClosedVisit = Visit & { end: number }
 
@@ -14,6 +17,7 @@ export interface Entity {
   firstFields: ReadonlyMap<string, string>
   endFields: Map<string, string>
   measures: Map<string, number>
+  flags: Set<string>
   lastAt?: number
   expired?: boolean
   started?: number
@@ -22,18 +26,18 @@ export interface Entity {
   visits: Visit[]
 }
 
-type Entry = {
-  at: number
-  order: number
+type Entry = IndexedEvent & {
   label?: string
   fields: [string, string][]
   firstFields: Map<string, string>
   measures: [string, number][]
+  flags: string[]
   stage?: string
   outcome?: string
 }
-type Group = { order: number; entity: Entity; aliases: Set<string>; entries: Entry[] }
+type Group = { order: number; entity: Entity; aliases: Map<string, Alias>; entries: Entry[] }
 const orderByTime = (a: Entry, b: Entry) => a.at - b.at || a.order - b.order
+const noEvents: readonly IndexedEvent[] = []
 type Deadline = { at: number; entity: Entity }
 
 export class EntityModel {
@@ -41,6 +45,7 @@ export class EntityModel {
   readonly closed = new EventSeries<Entity>((entity) => entity.closed!.at)
   readonly completed = new Map<string, EventSeries<ClosedVisit>>()
   private readonly aliases = new Map<string, Group>()
+  private readonly eventAliases = new WeakMap<Event, string>()
   private readonly stages = new Map<string, string>()
   private readonly fields: Set<string>
   private readonly versionFields = new Set<string>()
@@ -53,7 +58,7 @@ export class EntityModel {
 
   constructor(settings: Settings) {
     this.settings = settings
-    this.fields = new Set(settings.entity.fields)
+    this.fields = new Set([...settings.entity.fields, ...settings.entity.actor, ...(settings.entity.detailFields ?? [])])
     this.expiry = settings.entity.expireAfterMinutes && settings.entity.expireAfterMinutes * 60_000
     for (const panel of settings.panels) {
       if (panel.kind === 'versions') {
@@ -63,12 +68,46 @@ export class EntityModel {
           this.failureFields.add(panel.failureBy)
         }
       }
-      if (panel.kind === 'outcomes' && panel.by) this.fields.add(panel.by)
+      if (panel.kind === 'outcomes' && panel.by && !flagName(panel.by)) this.fields.add(panel.by)
+      if (panel.kind === 'timeline') this.fields.add(panel.laneBy)
+      if (panel.kind === 'active') {
+        for (const column of panel.columns) {
+          if (!['id', 'label', 'stage', 'elapsed', 'total', 'entered', 'flags'].includes(column)
+            && !settings.entity.measures.has(column)) this.fields.add(column)
+        }
+      }
     }
     for (const { name, on } of settings.entity.stages) {
       this.completed.set(name, new EventSeries((visit) => visit.end))
       for (const type of on) if (!this.stages.has(type)) this.stages.set(type, name)
     }
+  }
+
+  entityForEvent(event: Event) {
+    const alias = this.eventAliases.get(event)
+    return alias === undefined ? undefined : this.aliases.get(alias)?.entity
+  }
+
+  findEntity(id: string, key?: string) {
+    if (key !== undefined) {
+      const group = this.aliases.get(key)
+      const alias = group?.aliases.get(key)
+      if (alias && hashId(String(alias.id)) === id) return group?.entity
+    }
+    const number = Number(id)
+    for (const field of this.settings.entity.id) {
+      const group = this.aliases.get(JSON.stringify([field, id]))
+        ?? (Number.isFinite(number) && String(number) === id ? this.aliases.get(JSON.stringify([field, number])) : undefined)
+      if (group) return group.entity
+    }
+  }
+
+  entityAliases(entity: Entity): Iterable<Alias> {
+    return this.aliases.get(entity.key)?.aliases.values() ?? []
+  }
+
+  entityEvents(entity: Entity): readonly IndexedEvent[] {
+    return this.aliases.get(entity.key)?.entries ?? noEvents
   }
 
   append(batch: readonly TimedEvent[]) {
@@ -90,16 +129,18 @@ export class EntityModel {
 
   private ingest({ event, at }: TimedEvent, replay: Set<Group>, changed: Set<Group>) {
     const { entity: settings } = this.settings
-    const ids: [string, string][] = []
+    const ids: [string, Alias][] = []
     for (const path of settings.id) {
       const raw = atPath(event.data, path)
-      const id = valueLabel(raw)
-      if (id !== undefined && typeof raw !== 'boolean') ids.push([JSON.stringify([path, raw]), id])
+      if ((typeof raw === 'string' && raw.trim()) || (typeof raw === 'number' && Number.isFinite(raw))) {
+        ids.push([JSON.stringify([path, raw]), { field: path, id: raw }])
+      }
     }
     if (!ids.length) return
+    this.eventAliases.set(event, ids[0][0])
 
     const entry: Entry = {
-      at, order: ++this.order, fields: [], firstFields: new Map(), measures: [],
+      event, at, order: ++this.order, fields: [], firstFields: new Map(), measures: [], flags: [],
       label: valueLabel(atPath(event.data, settings.label)),
     }
     const type = valueLabel(eventValue(event, 'type', this.settings)) ?? ''
@@ -117,6 +158,9 @@ export class EntityModel {
       const value = numericValue(atPath(event.data, path))
       if (value !== undefined) entry.measures.push([name, value])
     }
+    for (const [name, { filter }] of settings.flags) {
+      if (matchesFilter(event, filter, this.settings)) entry.flags.push(name)
+    }
 
     const linked = new Set<Group>()
     for (const [alias] of ids) {
@@ -127,13 +171,13 @@ export class EntityModel {
     const group = groups[0] ?? {
       order: entry.order,
       entity: {
-        key: ids[0][0], id: ids[0][1], fields: new Map(), firstFields: entry.firstFields,
-        endFields: new Map(), measures: new Map(), visits: [],
+        key: ids[0][0], id: String(ids[0][1].id), fields: new Map(), firstFields: entry.firstFields,
+        endFields: new Map(), measures: new Map(), flags: new Set(), visits: [],
       },
-      aliases: new Set<string>(), entries: [],
+      aliases: new Map<string, Alias>(), entries: [],
     }
-    for (const [alias] of ids) {
-      group.aliases.add(alias)
+    for (const [alias, value] of ids) {
+      group.aliases.set(alias, value)
       this.aliases.set(alias, group)
     }
 
@@ -151,8 +195,8 @@ export class EntityModel {
           group.order = other.order
           group.entity = other.entity
         }
-        for (const alias of other.aliases) {
-          group.aliases.add(alias)
+        for (const [alias, value] of other.aliases) {
+          group.aliases.set(alias, value)
           this.aliases.set(alias, group)
         }
         for (const item of other.entries) group.entries.push(item)
@@ -172,6 +216,7 @@ export class EntityModel {
     entity.fields.clear()
     entity.endFields.clear()
     entity.measures.clear()
+    entity.flags.clear()
     entity.visits = []
     entity.label = entity.started = entity.closed = entity.current = undefined
     entity.lastAt = entity.expired = undefined
@@ -188,6 +233,7 @@ export class EntityModel {
     if (label !== undefined) entity.label = label
     for (const [path, value] of fields) entity.fields.set(path, value)
     for (const [name, value] of entry.measures) entity.measures.set(name, (entity.measures.get(name) ?? 0) + value)
+    for (const name of entry.flags) entity.flags.add(name)
     if (entity.expired && outcome) {
       this.closed.remove(entity)
       entity.closed = undefined
@@ -281,6 +327,19 @@ export function entityValue(entity: Entity, field: string): string | undefined {
     case 'stage': return entity.current?.stage
     default: return entity.fields.get(field)
   }
+}
+
+export function entityGroup(entity: Entity, by: string) {
+  const flag = flagName(by)
+  return flag ? String(entity.flags.has(flag)) : entityValue(entity, by)
+}
+
+export function matchesEntityFilter(entity: Entity | undefined, filter: Filter) {
+  for (const [field, allowed] of filter) {
+    const flag = flagName(field)
+    if (!flag || !allowed.includes(entity?.flags.has(flag) ?? false)) return false
+  }
+  return true
 }
 
 export function durationStats(durations: number[]) {

@@ -116,6 +116,10 @@ view = '''
 - `timeline` は `hours` で指定した期間に、ジョブのバーを `laneBy` の値ごとにまとめます。各区間にフォーカスするかポインターを合わせると詳細が表示されます。
 - `rate` は `by` で分類したイベント数を `bucketMinutes` 分ごとに計測します。`breakdown` は `by` の上位 `top` 件を表示します。`latest` は検索と `columns` に対応します。`at` は適用された時刻、`type` はイベント種類、`data` は転送イベントの全体です。
 - イベントを扱う 3 種類のパネルは選択期間に従います。`filter` は `{フィールド: [許可する値]}` とし、フィールド間は AND、同じフィールド内は型も含めた値の一致で判定します。イベントフィールドにはドット区切りのパスを使えます。`type` は `typeField` の参照として使えます。
+- ジョブの行やタイムラインの区間を選択すると、ステージ履歴、ID の別名、計測値、複数の入力にまたがる関連イベントを詳細パネルで確認できます。詳細ではイベントの JSON や HTTP/HTTPS のリンクも確認できます。`entity.detail.fields` で概要のフィールドと順番を指定できます。
+- `entity.actor` に `["family", "model", "effort", "role"]` のようなフィールドを指定すると、実行担当の情報が進行中の行と詳細に表示されます。イベントに `repo` も記録し、`active.columns` に加えると、どのリポジトリでどのエージェントとモデルが実行中かを確認できます。
+- `entity.flags` はローカライズ可能な `title` とイベントの `filter` をフラグごとに指定します。いずれかの関連イベントが条件に一致するとフラグが付きます。`active.columns` の `flags` で専用列を追加できます。`outcomes` と `kpi` は `"by": "flag:reviewed"` でフラグの有無を比較し、`"filter": {"flag:reviewed": [true]}` で絞り込めます。
+- `kpi.tiles` は `successRate`、`closed`、`medianDuration`、`measurePerSuccess`、`eventCount` を `metric` に指定でき、直前の同じ長さの期間と比較します。各タイルは `better` に `higher` または `lower` を指定できます。設定例は[英語版の設定](README.md#configuration)を参照してください。
 - `entity.measures` に `{"tokens":"total"}` のように指定すると、関連付けられた全イベントから数値を合計します。`active` の列や `timeline` の詳細に指標を表示できます。`rate` と `breakdown` の `sum` には合計対象の数値フィールドを指定します。
 - `entity.expireAfterMinutes` の間、関連イベントが届かないジョブは `lost` になります。`stages` の集計には件数がある結果を表示します。`outcomes` は `by` で指定したグループを 1 行ずつ表示し、全グループで 0 件の結果列を省きます。分類値がないグループは最後に表示します。各指標には総量、成功したジョブの平均、失敗・保留・終了記録なしのジョブの合計を表示します。
 - `versions` は初回観測が新しい順に、観測時刻、変更、メモ、件数、成功率、所要時間、成功 1 件あたりの指標と主な失敗原因を表示します。7 文字以上の接頭辞で長い ID を一意に特定できる場合は同じバージョンにまとめます。メモは注釈として扱い、変更イベントは観測時刻に含めます。`timeline` で `versionMarks: true` を指定すると、初回観測と変更の目印が表示されます。設定例は [英語版](README.md#configuration) を参照してください。
@@ -134,6 +138,8 @@ npm run dev
 ```
 
 `http://localhost:5173/tc-livetail/?demo` を開くと、同梱の架空イベントを使って UI を調整できます。デモでは **Load JSONL** やドラッグ＆ドロップでローカルの JSONL も読み込めます。UI の変更は開発中に Vite が反映します。ライブ接続には `http://localhost:5173/tc-livetail/` を開きます。**設定** で英語、日本語、簡体字中国語と、ライトまたはダークのテーマを選べます。設定は保存され、動きの軽減には OS の設定が適用されます。
+
+`http://localhost:5173/tc-livetail/?demo#entity=job-012` でサンプルジョブの詳細を直接開けます。履歴が読み込まれると詳細が表示されます。
 
 ## テスト
 

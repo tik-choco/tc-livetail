@@ -2,14 +2,17 @@ import type { Event } from './protocol'
 import { LOCALES, type Locale } from './lib/i18n/types'
 
 type Data = Record<string, unknown>
-type Scalar = string | number | boolean | null
-type Filter = ReadonlyMap<string, readonly Scalar[]>
+export type Scalar = string | number | boolean | null
+export type Filter = ReadonlyMap<string, readonly Scalar[]>
 type Stage = { name: string; on: string[] }
 type Title = string | Partial<Record<Locale, string>>
 export interface EntitySettings {
   id: string[]
   label: string
   fields: string[]
+  detailFields?: string[]
+  actor: string[]
+  flags: ReadonlyMap<string, { title?: Title; filter: Filter }>
   stages: Stage[]
   defaultStages: boolean
   done: ReadonlyMap<string, string>
@@ -17,6 +20,19 @@ export interface EntitySettings {
   measures: ReadonlyMap<string, string>
   staleAfterMinutes: number
   expireAfterMinutes?: number
+}
+
+export const kpiMetrics = ['successRate', 'closed', 'medianDuration', 'measurePerSuccess', 'eventCount'] as const
+export type KpiMetric = typeof kpiMetrics[number]
+export type KpiTile = {
+  metric: KpiMetric
+  title?: Title
+  better: 'higher' | 'lower'
+  by?: string
+  filter: Filter
+  measure?: string
+  successOutcomes: string[]
+  failureOutcomes: string[]
 }
 
 type PanelOptions = { title?: Title; filter: Filter }
@@ -36,6 +52,7 @@ type PanelKinds = {
     failureBy?: string
   }
   latest: { columns: string[] }
+  kpi: { by?: string; tiles: KpiTile[] }
 }
 export type PanelSpec<K extends keyof PanelKinds = keyof PanelKinds> = {
   [P in K]: { kind: P } & PanelOptions & PanelKinds[P]
@@ -96,6 +113,24 @@ function filterFrom(value: unknown): Filter {
   return filter
 }
 
+export function flagName(field?: string) {
+  if (field?.startsWith('flag:')) return path(field.slice(5))
+}
+
+function kpiTileFrom(value: unknown): KpiTile | undefined {
+  const tile = object(value)
+  const metric = kpiMetrics.find((name) => name === tile.metric)
+  const measure = path(tile.measure)
+  if (!metric || (metric === 'measurePerSuccess' && !measure)) return
+  const higher = metric === 'successRate' || metric === 'closed' || metric === 'eventCount'
+  return {
+    metric, measure, title: titleFrom(tile.title), by: flagName(path(tile.by)), filter: filterFrom(tile.filter),
+    better: tile.better === 'higher' || tile.better === 'lower' ? tile.better : higher ? 'higher' : 'lower',
+    successOutcomes: Array.isArray(tile.successOutcomes) ? strings(tile.successOutcomes) : ['succeeded'],
+    failureOutcomes: Array.isArray(tile.failureOutcomes) ? strings(tile.failureOutcomes) : ['failed', 'lost'],
+  }
+}
+
 function panelFrom(value: unknown): PanelSpec | undefined {
   const panel = object(value)
   const common = { title: titleFrom(panel.title), filter: filterFrom(panel.filter) }
@@ -124,6 +159,11 @@ function panelFrom(value: unknown): PanelSpec | undefined {
       }
     }
     case 'latest': return { ...common, kind: 'latest', columns: columns.length ? columns : ['at', 'type', 'data'] }
+    case 'kpi': {
+      const tiles = list(panel.tiles).slice(0, 16).map(kpiTileFrom).filter((tile) => tile !== undefined)
+      if (tiles.length) return { ...common, kind: 'kpi', by: flagName(path(panel.by)), tiles }
+      return
+    }
     default: return undefined
   }
 }
@@ -178,6 +218,15 @@ export function settingsFrom(value: unknown): Settings {
     const field = path(value)
     if (path(key) && field) measures.set(key, field)
   }
+  const detail = object(entity.detail)
+  const flags = new Map<string, { title?: Title; filter: Filter }>()
+  for (const [name, value] of Object.entries(object(entity.flags)).slice(0, 16)) {
+    const flag = object(value)
+    if (path(name) && flag.filter && typeof flag.filter === 'object' && !Array.isArray(flag.filter)) {
+      const filter = filterFrom(flag.filter)
+      if (filter.size === Object.keys(flag.filter).length) flags.set(name, { title: titleFrom(flag.title), filter })
+    }
+  }
   return {
     typeField: typeFields.length ? typeFields : ['type'],
     time: path(settings.time),
@@ -187,6 +236,9 @@ export function settingsFrom(value: unknown): Settings {
       id: ids.length ? ids : [path(duration.idField) ?? 'id'],
       label: path(entity.label) ?? 'title',
       fields,
+      detailFields: Array.isArray(detail.fields) ? strings(detail.fields, path, 32) : undefined,
+      actor: strings(entity.actor, path, 16),
+      flags,
       stages: stages.size ? [...stages.values()] : defaultStages,
       defaultStages: !stages.size,
       done,

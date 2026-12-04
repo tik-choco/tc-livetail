@@ -1,4 +1,5 @@
 import { durationStats, type Entity, type TimedEvent } from './entities'
+import { httpLink } from './links'
 import { eventValue, matchesFilter, rankedTotals, valueLabel, type PanelSpec, type Settings } from './view'
 
 export type VersionMark = { at: number; action: string; note?: string }
@@ -50,7 +51,7 @@ export function versionEvents(events: readonly TimedEvent[], settings: Settings,
     }
     if (action !== undefined) {
       const reason = marks?.note ? valueLabel(eventValue(event, marks.note, settings)) : undefined
-      row.marks.push({ at, action, note: reason === undefined ? undefined : truncateLabel(reason, 160) })
+      row.marks.push({ at, action, note: reason === undefined || httpLink(reason) ? reason : truncateLabel(reason, 160) })
     }
   }
   const merged = new Map<string, Sighting>()
@@ -82,7 +83,7 @@ export function truncateLabel(value: string, length: number, suffix = '…') {
 }
 
 type MetricsInput = {
-  started: number
+  entities: Entity[]
   done: number
   outcomes: Map<string, number>
   durations: number[]
@@ -120,9 +121,9 @@ export function versionMetrics(
     if (version === undefined) return
     let row = metrics.get(version)
     if (!row) metrics.set(version, row = {
-      started: 0, done: 0, outcomes: new Map(), durations: [], succeededMeasure: 0, failures: new Map(),
+      entities: [], done: 0, outcomes: new Map(), durations: [], succeededMeasure: 0, failures: new Map(),
     })
-    row.started++
+    row.entities.push(entity)
     const outcome = entity.closed?.outcome ?? 'open'
     row.outcomes.set(outcome, (row.outcomes.get(outcome) ?? 0) + 1)
     if (entity.closed) {
@@ -142,7 +143,8 @@ export function versionMetrics(
     const succeeded = metric?.outcomes.get('succeeded') ?? 0
     return {
       ...row,
-      started: metric?.started ?? 0,
+      started: metric?.entities.length ?? 0,
+      entities: metric?.entities ?? [],
       outcomes: metric?.outcomes ?? new Map<string, number>(),
       successRate: metric?.done ? succeeded / metric.done : undefined,
       ...durationStats(metric?.durations ?? []),

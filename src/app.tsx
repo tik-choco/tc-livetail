@@ -8,6 +8,7 @@ import { useTheme } from './hooks/useTheme'
 import { useFormats, useT } from './lib/i18n'
 import type { Key } from './lib/i18n/types'
 import { timeWindows, type TimeWindow } from './view'
+import { demoEntityId } from './demo'
 
 const windowLabels: Record<TimeWindow, Key> = {
   '5m': 'app.last5Minutes',
@@ -102,7 +103,7 @@ export function App() {
           inert={showConnection} aria-hidden={showConnection ? true : undefined}>
           <div class="intro">
             <div>
-              <h1>{t('app.eventStream')}</h1>
+              <h1 tabIndex={-1}>{t('app.eventStream')}</h1>
               <p>{t('app.intro')}</p>
             </div>
             <div class="toolbar">
@@ -125,7 +126,7 @@ export function App() {
           <p id="notice" role="status" hidden={!noticeText}>{noticeText}</p>
           <p id="replay-progress" role="status">{events.replayCount === undefined ? ''
             : t('status.loadingHistory', { count: number.format(events.replayCount) })}</p>
-          <Dashboard {...events.frame} />
+          <Dashboard {...events.frame} demoEntity={demo && notice && 'sample' in notice && notice.sample ? demoEntityId : undefined} />
         </div>
         <section id="connection" class={showConnection ? 'phase current connection' : 'phase connection'}
           inert={!showConnection} aria-hidden={showConnection ? undefined : true}>

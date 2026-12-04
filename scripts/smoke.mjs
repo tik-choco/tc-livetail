@@ -172,6 +172,7 @@ async function demo() {
     await page.locator('#notice').filter({ hasText: /Fictional sample/ }).waitFor()
     const panels = [
       ['Now running', 'tbody .possibly-stuck'],
+      ['Pipeline KPIs', '.kpi-tile strong'],
       ['Where time goes', 'tbody .bottleneck'],
       ['Job timeline', '.segment'],
       ['Outcomes', 'tbody .lost-outcome'],
@@ -189,9 +190,36 @@ async function demo() {
     const revisions = page.locator('.versions-panel tbody th code')
     assert.deepEqual(await revisions.allTextContents(), ['e65a38b', 'd27f4e1', '91ab0cd'])
     assert.equal((await revisions.nth(1).getAttribute('title')).length, 40)
-    assert.equal(await page.locator('.outcomes-panel tbody tr').count(), 3)
+    assert.equal(await page.locator('.outcomes-panel').first().locator('tbody tr').count(), 3)
+    assert.equal(await page.locator('.kpi-tile').count(), 6)
+    begin('Open a job from the active table and check its links and keyboard focus')
+    const trigger = page.locator('.active-panel').getByRole('button', { name: 'Inspect Review accessibility report' })
+    await trigger.focus()
+    await page.keyboard.press('Space')
+    const drawer = page.getByRole('dialog', { name: 'Review accessibility report' })
+    await drawer.waitFor({ state: 'visible' })
+    const pr = drawer.locator('.detail-links').getByRole('link', { name: 'example.com/…/pull/29' })
+    assert.equal(await pr.getAttribute('href'), 'https://example.com/projects/web/pull/29')
+    assert.equal(await pr.getAttribute('target'), '_blank')
+    assert.equal(await pr.getAttribute('rel'), 'noopener noreferrer')
+    assert.equal(await pr.evaluate((element) => globalThis.getComputedStyle(element).textDecorationLine), 'none')
+    await drawer.getByRole('button', { name: 'Close', exact: true }).focus()
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await page.locator(':focus').textContent(), 'Raw JSON')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Close')
+    await page.keyboard.press('Escape')
+    await drawer.waitFor({ state: 'hidden' })
+    assert.equal(await trigger.evaluate((element) => element === globalThis.document.activeElement), true)
     begin('Check keyboard scrolling in the tables at a narrow viewport')
     await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('link', { name: 'Open the sample job' }).click()
+    await page.reload()
+    await drawer.waitFor({ state: 'visible' })
+    assert.equal(new URL(page.url()).hash, '#entity=job-012')
+    assert.equal(Math.round((await drawer.boundingBox()).width), await page.locator('html').evaluate((element) => element.clientWidth))
+    await page.keyboard.press('Escape')
+    await drawer.waitFor({ state: 'hidden' })
     for (const name of ['Latest events', 'Now running']) {
       const region = page.getByRole('region', { name, exact: true })
       await region.focus()

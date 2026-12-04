@@ -1,14 +1,15 @@
-import { entityValue, type Entity } from './entities'
-import type { EntitySettings } from './view'
+import { entityGroup, matchesEntityFilter, type Entity } from './entities'
+import type { EntitySettings, Filter } from './view'
 
 export function outcomeOrder(settings: EntitySettings) {
   return [...new Set([...settings.outcomes, 'open', 'lost'])]
 }
 
-export function outcomeTotals(entities: Iterable<Entity>, measures: readonly string[], by?: string, closed?: Iterable<Entity>) {
+export function outcomeTotals(entities: Iterable<Entity>, measures: readonly string[], by?: string, closed?: Iterable<Entity>, filter?: Filter) {
   const groups = new Map<string | undefined, Map<string, { count: number; totals: number[] }>>()
   const add = (entity: Entity) => {
-    const group = by ? entityValue(entity, by) : undefined
+    if (filter && !matchesEntityFilter(entity, filter)) return
+    const group = by ? entityGroup(entity, by) : undefined
     const outcome = entity.closed?.outcome ?? 'open'
     let outcomes = groups.get(group)
     if (!outcomes) groups.set(group, outcomes = new Map())

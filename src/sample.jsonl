@@ -1,3 +1,7 @@
+{"timestamp":"2026-01-26T10:21:00Z","type":"started","jobId":"job-016","runId":"run-016","repo":"toolkit","pipeline":"build","title":"Validate package bundle","version":"91ab0cd4","file":"sample"}
+{"timestamp":"2026-01-26T10:34:00Z","type":"failed","runId":"run-016","version":"91ab0cd4","file":"sample","error":{"category":"build.timeout"}}
+{"timestamp":"2026-01-26T10:41:00Z","type":"started","jobId":"job-017","runId":"run-017","repo":"docs","pipeline":"deploy","title":"Publish setup guide","version":"91ab0cd4","file":"sample"}
+{"timestamp":"2026-01-26T10:52:00Z","type":"merged","runId":"run-017","version":"91ab0cd4","total":930000,"file":"sample"}
 {"timestamp":"2026-01-26T11:10:00Z","file":"sample","type":"version_note","version":"91ab0cd4","subject":"Cache build artifacts between stages"}
 {"timestamp":"2026-01-26T11:12:00Z","type":"enqueued","repo":"toolkit","title":"Package archives","jobId":"job-001","pipeline":"build","file":"sample","version":"91ab0cd4"}
 {"timestamp":"2026-01-26T11:13:00Z","type":"started","repo":"toolkit","title":"Package archives","jobId":"job-001","runId":"run-001","file":"sample","version":"91ab0cd4"}
@@ -13,7 +17,7 @@
 {"timestamp":"2026-01-26T11:34:00Z","type":"started","repo":"docs","title":"Publish preview","jobId":"job-002","runId":"run-002","file":"sample","version":"d27f4e1"}
 {"timestamp":"2026-01-26T11:36:00Z","type":"enqueued","repo":"web","title":"Check rendering","jobId":"job-003","pipeline":"checks","file":"sample","version":"d27f4e1"}
 {"timestamp":"2026-01-26T11:37:00Z","type":"enqueued","repo":"toolkit","title":"Check imports","jobId":"job-004","pipeline":"checks","file":"sample","version":"d27f4e1"}
-{"timestamp":"2026-01-26T11:38:00Z","type":"started","repo":"web","title":"Check rendering","jobId":"job-003","runId":"run-003","file":"sample","version":"d27f4e1"}
+{"timestamp":"2026-01-26T11:38:00Z","type":"started","repo":"web","title":"Check rendering","jobId":"job-003","runId":"run-003","file":"sample","version":"d27f4e1","family":"codex","model":"gpt-6.2-sol","effort":"medium","role":"job"}
 {"timestamp":"2026-01-26T11:38:00Z","type":"started","repo":"toolkit","title":"Check imports","jobId":"job-004","runId":"run-004","file":"sample","version":"d27f4e1"}
 {"timestamp":"2026-01-26T11:39:00Z","type":"review_ready","repo":"docs","title":"Publish preview","runId":"run-002","file":"sample","version":"d27f4e1"}
 {"timestamp":"2026-01-26T11:39:00Z","type":"enqueued","repo":"web","title":"Compile styles","jobId":"job-005","pipeline":"build","file":"sample","version":"d27f4e1"}
@@ -43,23 +47,23 @@
 {"timestamp":"2026-01-26T11:49:00Z","type":"enqueued","repo":"toolkit","title":"Review package update","jobId":"job-010","pipeline":"build","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:50:00Z","type":"started","repo":"docs","title":"Review help updates","jobId":"job-008","runId":"run-008","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:50:00Z","type":"started","repo":"web","title":"Check navigation","jobId":"job-009","runId":"run-009","file":"sample","version":"d27f4e1"}
-{"timestamp":"2026-01-26T11:51:00Z","type":"started","repo":"toolkit","title":"Review package update","jobId":"job-010","runId":"run-010","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:51:00Z","type":"started","repo":"toolkit","title":"Review package update","jobId":"job-010","runId":"run-010","file":"sample","version":"e65a38b2","family":"codex","model":"gpt-6.2-sol","effort":"high","role":"job"}
 {"timestamp":"2026-01-26T11:51:00Z","file":"sample","type":"usage","version":"d27f4e1","total":830000,"tool":"checks","runId":"run-009"}
 {"timestamp":"2026-01-26T11:52:00Z","type":"merged","repo":"toolkit","title":"Verify artifact","runId":"run-006","file":"sample","version":"d27f4e1"}
 {"timestamp":"2026-01-26T11:52:00Z","type":"review_ready","repo":"docs","title":"Review help updates","runId":"run-008","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:52:00Z","type":"failed","repo":"web","title":"Check navigation","runId":"run-009","error":{"category":"test.assertion"},"file":"sample","version":"d27f4e1"}
 {"timestamp":"2026-01-26T11:52:00Z","type":"enqueued","repo":"docs","title":"Publish reference","jobId":"job-011","pipeline":"deploy","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:54:00Z","type":"review_ready","repo":"toolkit","title":"Review package update","runId":"run-010","file":"sample","version":"e65a38b2"}
-{"timestamp":"2026-01-26T11:54:00Z","type":"started","repo":"docs","title":"Publish reference","jobId":"job-011","runId":"run-011","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:54:00Z","type":"started","repo":"docs","title":"Publish reference","jobId":"job-011","runId":"run-011","file":"sample","version":"e65a38b2","family":"codex","model":"gpt-6.2-sol","effort":"medium","role":"job"}
 {"timestamp":"2026-01-26T11:54:00Z","type":"enqueued","repo":"web","title":"Review accessibility report","jobId":"job-012","pipeline":"checks","file":"sample","version":"e65a38b2"}
-{"timestamp":"2026-01-26T11:55:00Z","type":"started","repo":"web","title":"Review accessibility report","jobId":"job-012","runId":"run-012","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:55:00Z","type":"started","repo":"web","title":"Review accessibility report","jobId":"job-012","runId":"run-012","file":"sample","version":"e65a38b2","family":"codex","model":"gpt-6.2-sol","effort":"high","role":"job","pr":"https://example.com/projects/web/pull/29"}
 {"timestamp":"2026-01-26T11:55:00Z","file":"sample","type":"usage","version":"e65a38b2","total":330000,"tool":"checks","jobId":"job-008"}
 {"timestamp":"2026-01-26T11:56:00Z","type":"merge_started","repo":"docs","title":"Review help updates","runId":"run-008","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:56:00Z","type":"review_ready","repo":"docs","title":"Publish reference","runId":"run-011","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:56:00Z","type":"enqueued","repo":"toolkit","title":"Run packaging checks","jobId":"job-013","pipeline":"checks","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:56:00Z","file":"sample","type":"usage","version":"e65a38b2","total":560000,"tool":"build","jobId":"job-010"}
 {"timestamp":"2026-01-26T11:57:00Z","type":"review_ready","repo":"web","title":"Review accessibility report","runId":"run-012","file":"sample","version":"e65a38b2"}
-{"timestamp":"2026-01-26T11:57:00Z","type":"started","repo":"toolkit","title":"Run packaging checks","jobId":"job-013","runId":"run-013","file":"sample","version":"e65a38b2"}
+{"timestamp":"2026-01-26T11:57:00Z","type":"started","repo":"toolkit","title":"Run packaging checks","jobId":"job-013","runId":"run-013","file":"sample","version":"e65a38b2","family":"codex","model":"gpt-6.2-sol","effort":"medium","role":"job"}
 {"timestamp":"2026-01-26T11:57:00Z","file":"sample","type":"usage","version":"e65a38b2","total":880000,"tool":"deploy","runId":"run-011"}
 {"timestamp":"2026-01-26T11:58:00Z","type":"merged","repo":"docs","title":"Review help updates","runId":"run-008","file":"sample","version":"e65a38b2"}
 {"timestamp":"2026-01-26T11:58:00Z","type":"merge_started","repo":"docs","title":"Publish reference","runId":"run-011","file":"sample","version":"e65a38b2"}

@@ -1,9 +1,15 @@
+import type { ComponentChildren, JSX } from 'preact'
 import type { CSSProperties } from 'preact/compat'
 import { useState } from 'preact/hooks'
 import { localizedTitle, type EntitySettings, type PanelSpec } from '../view'
 import { useFormats, useLocale, useT } from '../lib/i18n'
-import type { Key } from '../lib/i18n/types'
+import type { Key, Locale } from '../lib/i18n/types'
 import type { TFunc } from '../lib/i18n/messages'
+import { Value } from '../components/Value'
+import { entityValue, type Entity } from '../entities'
+import { httpLink } from '../links'
+
+export type InspectEntity = (entity: Entity, trigger: HTMLElement) => void
 
 export function usePanelTitle(spec: PanelSpec, fallback: Key) {
   const { locale } = useLocale()
@@ -33,8 +39,63 @@ export function columnName(field: string, t: TFunc) {
     case 'elapsed': return t('panels.stageTime')
     case 'total': return t('panels.totalTime')
     case 'entered': return t('panels.entered')
+    case 'flags': return t('detail.flags')
     default: return field
   }
+}
+
+export function flagTitle(name: string, settings: EntitySettings, locale: Locale) {
+  return localizedTitle(settings.flags.get(name)?.title, locale) ?? name
+}
+
+export function EntityFlags({ entity, settings }: { entity: Entity; settings: EntitySettings }) {
+  const { locale } = useLocale()
+  if (!entity.flags.size) return null
+  return <span class="entity-flags">{[...settings.flags.keys()].filter((name) => entity.flags.has(name)).map((name) =>
+    <Value key={name} className="entity-badge" value={flagTitle(name, settings, locale)} />,
+  )}</span>
+}
+
+export function ActorChip({ entity, settings }: { entity: Entity; settings: EntitySettings }) {
+  const t = useT()
+  const values = settings.actor.flatMap((field) => {
+    const value = entity.fields.get(field)
+    return value === undefined ? [] : [{ field, value }]
+  })
+  if (!values.length) return null
+  return <span class="actor-chip" role="group" aria-label={t('detail.actor')}>
+    {values.map(({ field, value }, index) => <span key={field}>{index > 0 && <span aria-hidden="true"> · </span>}<Value value={value} /></span>)}
+  </span>
+}
+
+export function EntityButton({ entity, inspect, children, displayLabel }: {
+  entity: Entity; inspect: InspectEntity; children?: ComponentChildren; displayLabel?: string
+}) {
+  const t = useT()
+  const label = entityValue(entity, 'label')!
+  const action = t('detail.inspect', { label })
+  return <button type="button" class={children ? 'entity-trigger' : 'entity-trigger inspect-icon'}
+    data-inspect aria-haspopup="dialog" aria-label={displayLabel && displayLabel !== label ? `${displayLabel} · ${action}` : action}
+    onClick={(event) => inspect(entity, event.currentTarget)}>{children}</button>
+}
+
+export function inspectRow(event: JSX.TargetedMouseEvent<HTMLTableRowElement>) {
+  if (event.target instanceof Element && event.target.closest('a, button')) return
+  event.currentTarget.querySelector<HTMLButtonElement>('button[data-inspect]')?.click()
+}
+
+export function EntityList({ entities, inspect, title }: { entities: readonly Entity[]; inspect: InspectEntity; title: string }) {
+  const pagination = usePagination(entities.length)
+  return <section class="entity-list" aria-label={title}>
+    <h3>{title}</h3>
+    <ul>{entities.slice(pagination.offset, pagination.until).map((entity) => {
+      const label = entityValue(entity, 'label')!
+      return <li key={entity.key}>{httpLink(label)
+        ? <><Value value={label} /><EntityButton entity={entity} inspect={inspect} /></>
+        : <EntityButton entity={entity} inspect={inspect}>{label}</EntityButton>}</li>
+    })}</ul>
+    <Pagination {...pagination} />
+  </section>
 }
 
 export function colorStyle(index: number): CSSProperties {

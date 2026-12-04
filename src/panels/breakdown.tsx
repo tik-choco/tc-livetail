@@ -1,5 +1,6 @@
 import { useMemo } from 'preact/hooks'
 import { Panel } from '../components/Panel'
+import { Value } from '../components/Value'
 import type { PanelFrame } from '../components/Dashboard'
 import { useFormats, useT } from '../lib/i18n'
 import { breakdownTotals } from '../event-metrics'
@@ -16,10 +17,10 @@ export function Breakdown({ frame, spec }: { frame: PanelFrame; spec: PanelSpec<
   const rows = useMemo(() => breakdownTotals(visible, spec, settings, missing), [visible, settings, spec, missing])
   const max = Math.max(1, ...rows.map(([, value]) => Math.abs(value)))
   return <Panel className="breakdown-panel">
-    <h2>{title}</h2>
+    <h2><Value value={title} /></h2>
     {rows.length ? <ul class="breakdown">
       {rows.map(([value, count]) => <li key={value}>
-        <span>{value}</span>
+        <Value value={value} />
         <span class="meter" aria-hidden="true"><span style={{ '--meter-scale': Math.abs(count) / max }} /></span>
         <strong>{number.format(count)}</strong>
       </li>)}

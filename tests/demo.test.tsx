@@ -32,7 +32,7 @@ test('renders the demo in three languages and keeps recent event rows across win
   expect(document.querySelector('.breakdown')?.textContent).toContain('test.assertion')
   expect(document.querySelector('.outcomes-panel .lost-outcome')?.textContent).toBe('1')
   expect(document.querySelector('.outcomes-panel thead')?.textContent).toContain('结束记录缺失')
-  expect(document.querySelectorAll('.outcomes-panel tbody tr')).toHaveLength(3)
+  expect(document.querySelector('.outcomes-panel')?.querySelectorAll('tbody tr')).toHaveLength(3)
   expect(document.querySelector('.versions-panel')?.textContent).toContain('Run integration checks in parallel')
   const versions = [...document.querySelectorAll('.versions-panel tbody th code')]
   expect(versions.map((version) => version.textContent)).toEqual(['e65a38b', 'd27f4e1', '91ab0cd'])
@@ -75,6 +75,65 @@ test('renders the demo in three languages and keeps recent event rows across win
   theme.dispatchEvent(new Event('change'))
   await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
   expect(localStorage.getItem('tc-livetail:theme')).toBe('dark')
+})
+
+test('opens a retained demo job from the hash and an active row with linked history and safe links', async () => {
+  history.replaceState(null, '', '/tc-livetail/?demo#entity=job-012')
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
+  const drawer = document.querySelector<HTMLDialogElement>('#entity-detail')!
+  await vi.waitFor(() => expect(drawer.open).toBe(true))
+  expect(drawer.querySelector('h2')?.textContent).toBe('Review accessibility report')
+  expect(drawer.querySelector('.actor-chip')?.textContent).toBe('codex · gpt-6.2-sol · high · job')
+  expect(drawer.querySelector('.detail-meta .entity-badge')?.textContent).toBe('Reviewed by a person')
+  expect([...drawer.querySelectorAll('.detail-event .type')].map((item) => item.textContent))
+    .toEqual(['enqueued', 'started', 'review_ready', 'usage', 'review_submitted'])
+  expect(drawer.querySelector('.detail-events li:last-child')?.textContent).toContain('File changes')
+  const links = [...drawer.querySelectorAll<HTMLAnchorElement>('.detail-links a')]
+  expect(links.map((link) => [link.href, link.target, link.rel, link.textContent])).toEqual([
+    ['https://example.com/projects/web/pull/29', '_blank', 'noopener noreferrer', 'example.com/…/pull/29'],
+    ['https://example.com/projects/web/reports/accessibility', '_blank', 'noopener noreferrer', 'example.com/…/reports/accessibility'],
+  ])
+  const raw = drawer.querySelector<HTMLDetailsElement>('.detail-event:last-child details')!
+  raw.open = true
+  raw.dispatchEvent(new Event('toggle'))
+  await vi.waitFor(() => expect(raw.querySelector('pre')?.textContent).toContain('"origin": "owner"'))
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  raw.querySelector('button')!.click()
+  await vi.waitFor(() => expect(raw.querySelector('[role="status"]')?.textContent).toBe('JSON copied'))
+  expect(JSON.parse(copy.mock.calls[0][0]).pr).toBe('https://example.com/projects/web/pull/29')
+  drawer.dispatchEvent(new Event('cancel', { cancelable: true }))
+  await vi.waitFor(() => expect(drawer.open).toBe(false))
+  expect(location.hash).toBe('')
+
+  const active = document.querySelector<HTMLButtonElement>('.active-panel button[aria-label="Inspect Review accessibility report"]')!
+  active.closest('tr')!.click()
+  await vi.waitFor(() => expect(drawer.open).toBe(true))
+  expect(location.hash).toBe('#entity=job-012')
+  drawer.querySelector<HTMLButtonElement>('.dialog-close')!.click()
+  await vi.waitFor(() => expect(document.activeElement).toBe(active))
+  expect(document.querySelectorAll('.kpi-tile')).toHaveLength(6)
+})
+
+test('inspects jobs from the timeline, latest events and grouped panel details', async () => {
+  history.replaceState(null, '', '/tc-livetail/?demo')
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
+  const drawer = document.querySelector<HTMLDialogElement>('#entity-detail')!
+  const openFrom = async (selector: string) => {
+    document.querySelector<HTMLButtonElement>(selector)!.click()
+    await vi.waitFor(() => expect(drawer.open).toBe(true))
+    drawer.querySelector<HTMLButtonElement>('.dialog-close')!.click()
+    await vi.waitFor(() => expect(drawer.open).toBe(false))
+  }
+  await vi.waitFor(() => expect(document.querySelector('.timeline-panel .segment')).not.toBeNull())
+  await openFrom('.timeline-panel .segment')
+  await openFrom('.latest .linked-event button[data-inspect]')
+  for (const panel of ['.outcomes-panel', '.versions-panel']) {
+    document.querySelector<HTMLButtonElement>(`${panel} tbody button[aria-expanded=false]`)!.click()
+    await vi.waitFor(() => expect(document.querySelector(`${panel} .entity-list`)).not.toBeNull())
+    await openFrom(`${panel} .entity-list button[data-inspect]`)
+  }
 })
 
 test('defaults to the configured window until a stored user choice takes precedence', async () => {

@@ -181,6 +181,36 @@ fn view_filter(value: &Value) -> bool {
     })
 }
 
+fn view_flag_group(value: &Value) -> bool {
+    view_path(value)
+        && value
+            .as_str()
+            .and_then(|by| by.strip_prefix("flag:"))
+            .is_some_and(|name| view_path(&Value::String(name.to_owned())))
+}
+
+fn view_kpi_tile(tile: &Value) -> bool {
+    let Some(tile) = tile.as_object() else {
+        return false;
+    };
+    let metric = tile.get("metric").and_then(Value::as_str);
+    matches!(
+        metric,
+        Some("successRate" | "closed" | "medianDuration" | "measurePerSuccess" | "eventCount")
+    ) && tile.get("title").is_none_or(view_title)
+        && tile
+            .get("better")
+            .is_none_or(|value| matches!(value.as_str(), Some("higher" | "lower")))
+        && tile.get("measure").is_none_or(view_path)
+        && (metric != Some("measurePerSuccess") || tile.contains_key("measure"))
+        && tile.get("filter").is_none_or(view_filter)
+        && tile.get("by").is_none_or(view_flag_group)
+        && ["successOutcomes", "failureOutcomes"].iter().all(|field| {
+            tile.get(*field)
+                .is_none_or(|value| view_list(value, 128, view_text))
+        })
+}
+
 fn validate_view(view: &Value) -> Result<()> {
     ensure!(
         serde_json::to_vec(view)?.len() <= 8192,
@@ -218,6 +248,37 @@ fn validate_view(view: &Value) -> Result<()> {
                 .get("fields")
                 .is_none_or(|value| view_list(value, 32, view_path)),
             "Invalid view.entity.fields"
+        );
+        ensure!(
+            entity
+                .get("detail")
+                .is_none_or(|value| value.as_object().is_some_and(|detail| {
+                    detail
+                        .get("fields")
+                        .is_none_or(|fields| view_list(fields, 32, view_path))
+                })),
+            "Invalid view.entity.detail"
+        );
+        ensure!(
+            entity
+                .get("actor")
+                .is_none_or(|value| view_list(value, 16, view_path)),
+            "Invalid view.entity.actor"
+        );
+        ensure!(
+            entity
+                .get("flags")
+                .is_none_or(|value| value.as_object().is_some_and(|flags| {
+                    flags.len() <= 16
+                        && flags.iter().all(|(name, flag)| {
+                            view_path(&Value::String(name.clone()))
+                                && flag.as_object().is_some_and(|flag| {
+                                    flag.get("title").is_none_or(view_title)
+                                        && flag.get("filter").is_some_and(view_filter)
+                                })
+                        })
+                })),
+            "Invalid view.entity.flags"
         );
         for field in ["staleAfterMinutes", "expireAfterMinutes"] {
             ensure!(
@@ -324,6 +385,19 @@ fn validate_view(view: &Value) -> Result<()> {
                 panel.get("filter").is_none_or(view_filter),
                 "Invalid view panel filter"
             );
+            if panel.get("kind").and_then(Value::as_str) == Some("kpi") {
+                ensure!(
+                    panel.get("by").is_none_or(view_flag_group),
+                    "Invalid KPI group"
+                );
+                ensure!(
+                    panel
+                        .get("tiles")
+                        .is_some_and(|tiles| view_list(tiles, 16, view_kpi_tile)
+                            && !tiles.as_array().unwrap().is_empty()),
+                    "Invalid KPI tiles"
+                );
+            }
             ensure!(
                 panel.get("versionMarks").is_none_or(Value::is_boolean),
                 "Invalid view panel versionMarks"
@@ -489,6 +563,37 @@ mod tests {
             json!({"panels": [{"kind": "versions", "notes": {"text": " "}}]}),
             json!({"panels": [{"kind": "outcomes", "title": {"ja": 7}}]}),
             json!({"panels": [{"kind": "timeline", "versionMarks": "true"}]}),
+        ] {
+            assert!(validate_view(&invalid).is_err(), "Accepted {invalid}");
+        }
+    }
+
+    #[test]
+    fn validates_job_detail_flags_actor_and_kpi_tiles() {
+        assert!(validate_view(&json!({
+            "entity": {
+                "detail": {"fields": ["repo", "change.url"]},
+                "actor": ["family", "model", "effort", "role"],
+                "flags": {"reviewed": {"title": {"en": "Reviewed"}, "filter": {"origin": ["owner"]}}}
+            },
+            "panels": [
+                {"kind": "outcomes", "by": "flag:reviewed"},
+                {"kind": "kpi", "filter": {"flag:reviewed": [true]}, "tiles": [
+                    {"metric": "successRate", "successOutcomes": ["passed"], "failureOutcomes": ["failed", "lost"]},
+                    {"metric": "measurePerSuccess", "measure": "tokens", "better": "lower"},
+                    {"metric": "eventCount", "by": "flag:reviewed", "filter": {"type": ["review_submitted"]}}
+                ]}
+            ]
+        })).is_ok());
+        for invalid in [
+            json!({"entity": {"detail": {"fields": ["meta..url"]}}}),
+            json!({"entity": {"actor": "model"}}),
+            json!({"entity": {"flags": {"reviewed": {"filter": {"origin": "owner"}}}}}),
+            json!({"entity": {"flags": {"reviewed": {}}}}),
+            json!({"panels": [{"kind": "kpi", "tiles": []}]}),
+            json!({"panels": [{"kind": "kpi", "by": "repo", "tiles": [{"metric": "closed"}]}]}),
+            json!({"panels": [{"kind": "kpi", "tiles": [{"metric": "measurePerSuccess"}]}]}),
+            json!({"panels": [{"kind": "kpi", "tiles": [{"metric": "closed", "better": "smaller"}]}]}),
         ] {
             assert!(validate_view(&invalid).is_err(), "Accepted {invalid}");
         }

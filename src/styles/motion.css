@@ -39,3 +39,17 @@ dialog[open]::backdrop { opacity: 1; }
 @keyframes connection-fade {
   50% { opacity: 0.45; }
 }
+
+dialog.entity-drawer {
+  transform: translateX(1.5rem);
+  transition: opacity var(--motion) var(--ease-out), transform var(--motion) var(--ease-out),
+    display var(--motion) allow-discrete, overlay var(--motion) allow-discrete;
+}
+dialog.entity-drawer[open] { transform: none; }
+@starting-style {
+  dialog.entity-drawer[open] { transform: translateX(1.5rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.entity-drawer { transform: none; transition: none; }
+  dialog.entity-drawer::backdrop { transition: none; }
+}

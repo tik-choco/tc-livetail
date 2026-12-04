@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'preact/hooks'
 import { Counter } from '../components/Counter'
 import { Panel } from '../components/Panel'
+import { Value } from '../components/Value'
 import type { PanelFrame } from '../components/Dashboard'
 import { useFormats, useT } from '../lib/i18n'
 import { rateTotals } from '../event-metrics'
@@ -42,13 +43,13 @@ export function Rate({ frame, spec }: { frame: PanelFrame; spec: PanelSpec<'rate
 
   return <Panel className="rate-panel">
     <div class="panel-top">
-      <h2>{title}</h2>
+      <h2><Value value={title} /></h2>
       <Counter className="muted" as="span" value={total} format={formatTotal} compact={!!spec.sum} />
     </div>
     {buckets.size ? <>
       <p class="muted rate-description">{description}</p>
       <ul class="series-legend">{groups.map((group, index) =>
-        <li key={index} class="stage-tag" style={colorStyle(index)}><span class="swatch" aria-hidden="true" />{group}</li>,
+        <li key={index} class="stage-tag" style={colorStyle(index)}><span class="swatch" aria-hidden="true" /><Value value={group} /></li>,
       )}</ul>
       <div class="rate-scroll">
         <div class="rate-chart" role="img" aria-label={description}>
