@@ -87,6 +87,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired }: Opti
       rememberSharedView(view.access.room)
       live.share(view.access)
     } else {
+      live.stop()
       setStatus({ key: view.error })
     }
   }, [endPairing, live])

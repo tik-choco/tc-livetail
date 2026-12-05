@@ -12,7 +12,11 @@ import { consumeShareLink, shareAccess, type ShareBatch, type ShareHead, type Sh
 import { maxLiveBatches, ShareStream } from '../src/share-stream'
 import { loadShare } from '../src/store'
 
-const mist = vi.hoisted(() => ({ subscribe: vi.fn(), send: vi.fn(), release: vi.fn(), unsubscribe: vi.fn() }))
+const mist = vi.hoisted(() => ({
+  subscribe: vi.fn(), send: vi.fn(), release: vi.fn(), unsubscribe: vi.fn(),
+  wasm: {} as { pin_peer_in_room?: ReturnType<typeof vi.fn>; unpin_peer_in_room?: ReturnType<typeof vi.fn> },
+}))
+vi.mock('@tik-choco/mistlib', () => mist.wasm)
 vi.mock('../src/lib/mistNode', () => ({
   APP: 'tc-livetail',
   acquireRoom: () => ({ release: mist.release, ready: Promise.resolve() }),
@@ -70,6 +74,8 @@ afterEach(() => {
   document.body.replaceChildren()
   sessionStorage.clear()
   localStorage.clear()
+  delete mist.wasm.pin_peer_in_room
+  delete mist.wasm.unpin_peer_in_room
   vi.useRealTimers()
   vi.clearAllMocks()
 })
@@ -146,17 +152,87 @@ async function mountShared(credentials = invite) {
   localStorage.setItem('tc-livetail:locale', 'en')
   history.replaceState(null, '', '/tc-livetail/?share-diag=1')
   document.body.innerHTML = '<div id="app"></div>'
-  const access = await shareAccess(credentials)
   mist.subscribe.mockReturnValue(mist.unsubscribe)
-  render(<LocaleProvider><App shared={Promise.resolve({ access })} /></LocaleProvider>, document.getElementById('app')!)
+  const showInvite = async (next: ShareInvite | 'invalid') => {
+    const view = next === 'invalid' ? { error: 'status.shareInvalid' as const } : { access: await shareAccess(next) }
+    render(<LocaleProvider><App shared={Promise.resolve(view)} /></LocaleProvider>, document.getElementById('app')!)
+  }
+  await showInvite(credentials)
   await vi.waitFor(() => expect(mist.subscribe).toHaveBeenCalledOnce())
   const emit = async (value: unknown, signer?: Uint8Array<ArrayBuffer>) => {
     const receive = mist.subscribe.mock.lastCall![1] as (event: number, from: string, payload: Uint8Array) => void
     receive(EVENT_RAW, from, await signed(value, signer))
   }
+  const emitHeadAt = async (at: number, value: ShareHead) => {
+    await advanceTo(at)
+    await emit(value)
+    await vi.waitFor(() => expect(window.__livetailShareDiag?.().lastReceived.head).toBe(at), { interval: 0 })
+  }
   const request = (i: number) => object(JSON.parse(String(object(unbinary(mist.send.mock.calls[i][1])).body)))
-  return { emit, request }
+  const startedAt = window.__livetailShareDiag!().transitions[0].at
+  return { emit, emitHeadAt, request, showInvite, startedAt }
 }
+
+function advanceTo(at: number) {
+  return vi.advanceTimersByTimeAsync(at - Date.now())
+}
+
+function enablePeerPins() {
+  const pin = mist.wasm.pin_peer_in_room = vi.fn()
+  const unpin = mist.wasm.unpin_peer_in_room = vi.fn()
+  return { pin, unpin }
+}
+
+test('pins the verified head sender once and unpins before releasing a failed attempt', async () => {
+  const { pin, unpin } = enablePeerPins()
+  const { emit } = await mountShared()
+
+  await emit(head(0), new Uint8Array(32).fill(4))
+  await vi.waitFor(() => expect(window.__livetailShareDiag?.().invalidSignatures).toBe(1))
+  expect(pin).not.toHaveBeenCalled()
+  await emit(head(0))
+  await emit(head(0, 2))
+  await emit({ t: 'closed' })
+  await vi.waitFor(() => expect(mist.release).toHaveBeenCalledOnce())
+
+  expect(pin).toHaveBeenCalledExactlyOnceWith(room, from)
+  expect(unpin).toHaveBeenCalledExactlyOnceWith(room, from)
+  expect(unpin).toHaveBeenCalledBefore(mist.release)
+  expect(window.__livetailShareDiag?.().topology?.pinnedHost).toBe(false)
+})
+
+test.each(['leaving the room', 'switching invites', 'switching to an invalid invite'])('clears the host pin when %s', async (action) => {
+  const { pin, unpin } = enablePeerPins()
+  const { emit, showInvite } = await mountShared()
+  await emit(head(0))
+  await vi.waitFor(() => expect(window.__livetailShareDiag?.().topology?.pinnedHost).toBe(true))
+
+  if (action === 'leaving the room') {
+    const leave = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Leave shared view')
+    expect(leave).toBeDefined()
+    leave!.click()
+  } else if (action === 'switching invites') {
+    const nextRoom = encode(new Uint8Array(32).fill(5))
+    await showInvite({ ...invite, room: nextRoom })
+    await vi.waitFor(() => expect(mist.subscribe).toHaveBeenLastCalledWith(nextRoom, expect.any(Function)))
+  } else {
+    await showInvite('invalid')
+    await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('This shared invite is invalid'))
+  }
+
+  expect(pin).toHaveBeenCalledExactlyOnceWith(room, from)
+  expect(unpin).toHaveBeenCalledExactlyOnceWith(room, from)
+  expect(unpin).toHaveBeenCalledBefore(mist.release)
+})
+
+test('continues sharing when the wasm has no peer pin API', async () => {
+  const { emit } = await mountShared()
+  await emit(head(0))
+  await vi.waitFor(() => expect(mist.send).toHaveBeenCalledOnce())
+  expect(window.__livetailShareDiag?.().topology?.pinnedHost).toBe(false)
+  await emit({ t: 'closed' })
+  await vi.waitFor(() => expect(mist.release).toHaveBeenCalledOnce())
+})
 
 test('reports signed full responses and retries without trusting forged responses', async () => {
   const { emit, request } = await mountShared()
@@ -206,25 +282,80 @@ test('keeps the room session and increasing sequence across reloads in the same 
   expect(sharedSession(room).id).not.toBe(first.id)
 })
 
-test('resumes with the existing cursor after a presence timeout', async () => {
+test('waits 32 seconds for the first signed head', async () => {
   vi.useFakeTimers()
-  const { emit, request } = await mountShared()
-  await emit(head(3))
-  await vi.waitFor(() => expect(mist.send).toHaveBeenCalledTimes(1))
+  const { startedAt } = await mountShared()
+
+  await advanceTo(startedAt + 31_999)
+  expect(mist.release).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mist.release).toHaveBeenCalledOnce()
+  expect(window.__livetailShareDiag?.().lastEnd).toMatchObject({ cause: 'headTimeout', reason: 'status.hostTimeout' })
+})
+
+test('allows admission after a late first head and times out 10 seconds after the newest head', async () => {
+  vi.useFakeTimers()
+  const { emit, emitHeadAt, request, startedAt } = await mountShared()
+  const firstHeadAt = startedAt + 31_900
+  await emitHeadAt(firstHeadAt, head(0))
+  await vi.waitFor(() => expect(mist.send).toHaveBeenCalledOnce(), { interval: 0 })
   const join = request(0)
+  await advanceTo(firstHeadAt + 200)
   await emit({ t: 'presence', session: join.session, request: join.seq, accepted: true })
+  await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('Shared view connected'), { interval: 0 })
+
+  const newest = head(0, 2)
+  await emitHeadAt(firstHeadAt + 3_000, newest)
+  await emitHeadAt(firstHeadAt + 12_000, newest)
+  await advanceTo(firstHeadAt + 12_999)
+  expect(mist.release).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mist.release).toHaveBeenCalledOnce()
+  expect(window.__livetailShareDiag?.().lastEnd).toMatchObject({ cause: 'headTimeout', reason: 'status.hostUnresponsive' })
+})
+
+test('waits 15 seconds for admission after the first signed head', async () => {
+  vi.useFakeTimers()
+  const { emitHeadAt, startedAt } = await mountShared()
+  const firstHeadAt = startedAt + 1_000
+  for (let i = 0; i < 5; i++) await emitHeadAt(firstHeadAt + i * 3_000, head(0, i + 1))
+
+  await advanceTo(firstHeadAt + 14_999)
+  expect(mist.release).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mist.release).toHaveBeenCalledOnce()
+  expect(window.__livetailShareDiag?.().lastEnd).toMatchObject({ cause: 'presenceTimeout', reason: 'status.hostUnresponsive' })
+})
+
+test('resumes with the existing cursor after 15 seconds without an accepted presence', async () => {
+  vi.useFakeTimers()
+  const { emit, emitHeadAt, request, startedAt } = await mountShared()
+  const firstHeadAt = startedAt + 1_000
+  await emitHeadAt(firstHeadAt, head(3))
+  await vi.waitFor(() => expect(mist.send).toHaveBeenCalledOnce(), { interval: 0 })
+  const join = request(0)
+  const admittedAt = firstHeadAt + 1_000
+  await advanceTo(admittedAt)
+  await emit({ t: 'presence', session: join.session, request: join.seq, accepted: true })
+  await vi.waitFor(() => expect(window.__livetailShareDiag?.().lastReceived.presence).toBe(admittedAt), { interval: 0 })
   await vi.waitFor(() => expect(mist.send).toHaveBeenCalledTimes(2))
   await emit({ ...snapshot(3, 3), session: join.session, request: request(1).seq })
   await emit({ t: 'live', ...batch(3, 4) })
   await vi.waitFor(() => expect(window.__livetailShareDiag?.().lastReceived.live).toEqual(expect.any(Number)))
 
-  await vi.advanceTimersByTimeAsync(25_500)
+  for (let i = 1; i < 5; i++) await emitHeadAt(firstHeadAt + i * 3_000, head(4, i + 1))
+  await advanceTo(admittedAt + 14_999)
+  expect(mist.release).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mist.release).toHaveBeenCalledOnce()
+  expect(window.__livetailShareDiag?.().lastEnd).toMatchObject({ cause: 'presenceTimeout' })
+  await vi.advanceTimersByTimeAsync(1_000)
   expect(mist.subscribe).toHaveBeenCalledTimes(2)
   expect(document.getElementById('status')?.textContent).toBe('Reconnecting… · Host stopped responding')
   expect(window.__livetailShareDiag?.()).toMatchObject({ retries: 1, lastEnd: { cause: 'presenceTimeout' } })
   expect(window.__livetailShareDiag?.().presence.missing).toBeGreaterThan(0)
   const next = mist.send.mock.calls.length
-  await emit(head(6, 2))
+  await emit(head(6, 6))
   await vi.waitFor(() => expect(mist.send).toHaveBeenCalledTimes(next + 1))
   const rejoin = request(next)
   expect(rejoin).toMatchObject({ t: 'join', session: join.session })

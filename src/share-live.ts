@@ -6,9 +6,12 @@ import { decode, encode, maxWire, validId } from './protocol'
 import { InvalidShareSignature, openShareFrame, shareRequest, type ShareAccess, type ShareQuery, type ShareRecord } from './share-protocol'
 import { ShareStream, type ShareCallbacks } from './share-stream'
 
-const heartbeatMs = 6_000
-const timeoutMs = 32_000
-const presenceTimeoutMs = 24_000
+const firstHeadTimeoutMs = 32_000 // Allow time for WebRTC setup on each attempt.
+const headTimeoutMs = 10_000 // Three 3-second host broadcasts plus one second of slack.
+const admissionJoinIntervalMs = 1_500
+const renewalJoinIntervalMs = 6_000
+// Leave time to reconnect within the host's 30-second lease interval.
+const presenceTimeoutMs = 2 * renewalJoinIntervalMs + 3_000
 const verificationLimit = 32
 
 type Callbacks = ShareCallbacks & { status: (key: Key, reason?: Key) => void }
@@ -19,7 +22,12 @@ type JoinDiagnostic = {
   send: 'pending' | 'submitted' | 'error' | 'canceled'
   presence: 'pending' | 'matched' | 'late' | 'missing'
 }
-type Topology = { neighbors: number; directToHost: boolean | null; allNodes: number }
+type Topology = { neighbors: number; directToHost: boolean | null; allNodes: number; pinnedHost: boolean }
+type PeerPin = (room: string, peer: string) => void
+type PinnableWasm = typeof import('@tik-choco/mistlib') & {
+  pin_peer_in_room?: PeerPin
+  unpin_peer_in_room?: PeerPin
+}
 type Transition = { at: number; status: Key; reason?: Key; retryInMs?: number }
 type Diagnostics = {
   retries: number
@@ -161,6 +169,8 @@ class SharedAttempt {
   private admitted = false
   private node?: MistNode
   private host?: string
+  private peerPins?: { pin: PeerPin; unpin: PeerPin }
+  private unpinHost?: () => void
   private release?: () => void
   private unsubscribe?: () => void
   private timer?: ReturnType<typeof setInterval>
@@ -169,8 +179,9 @@ class SharedAttempt {
   private lastJoinSeq = 0
   private acceptedSeq = 0
   private joinAt = 0
-  private lastHead = performance.now()
-  private lastPresence = this.lastHead
+  private readonly startedAt = performance.now()
+  private lastHead?: number
+  private presenceDeadline?: number
   private nextPage = 0
   private pending?: { seq: number; query: ShareQuery; deadline: number }
   private readonly joins = new Map<number, { diag: JoinDiagnostic; at: number; deadline: number }>()
@@ -196,6 +207,13 @@ class SharedAttempt {
     try {
       const node = await ensureMistNode()
       if (this.closed) return
+      // MistNode initializes this same wasm module but does not expose peer pins.
+      const wasm: PinnableWasm = await import('@tik-choco/mistlib')
+      if (this.closed) return
+      if ('pin_peer_in_room' in wasm && 'unpin_peer_in_room' in wasm) {
+        const { pin_peer_in_room: pin, unpin_peer_in_room: unpin } = wasm
+        if (typeof pin === 'function' && typeof unpin === 'function') this.peerPins = { pin, unpin }
+      }
       this.node = node
       this.unsubscribe = subscribeRoom(this.access.room, (type, from, payload) => this.receive(type, from, payload))
       const lease = acquireRoom(this.access.room)
@@ -211,6 +229,9 @@ class SharedAttempt {
     if (this.closed) return
     this.closed = true
     clearInterval(this.timer)
+    try { this.unpinHost?.() } catch { /* The transport may have already left the room. */ }
+    this.unpinHost = undefined
+    if (this.diag.topology) this.diag.topology.pinnedHost = false
     if (failure) this.sampleTopology()
     for (const { diag } of this.joins.values()) this.missing(diag)
     this.unsubscribe?.()
@@ -227,6 +248,7 @@ class SharedAttempt {
         directToHost: this.host === undefined ? null : neighbors.some((peer) =>
           typeof peer === 'object' && peer !== null && 'id' in peer && peer.id === this.host),
         allNodes: this.node.getAllNodes(this.access.room).length,
+        pinnedHost: this.unpinHost !== undefined,
       }
     } catch { /* The room may still be joining or may have been left. */ }
   }
@@ -247,7 +269,10 @@ class SharedAttempt {
         this.diag.lastReceived.head = Date.now()
         if (record.beacon <= (this.stream.beacon ?? 0)) return
         this.host = from
+        this.pinHost(from)
         this.lastHead = performance.now()
+        // The first head makes it possible to send an admission request.
+        this.presenceDeadline ??= this.lastHead + presenceTimeoutMs
         this.stream.head(record)
         if (this.lastJoinSeq === 0) this.tick()
       } else if (record.t === 'live') {
@@ -275,6 +300,16 @@ class SharedAttempt {
     }).finally(() => { this.depth-- })
   }
 
+  private pinHost(host: string) {
+    if (!this.peerPins || this.unpinHost) return
+    const { pin, unpin } = this.peerPins
+    const { room } = this.access
+    try {
+      pin(room, host)
+      this.unpinHost = () => unpin(room, host)
+    } catch { /* Continue viewing and retry the pin on the next fresh head. */ }
+  }
+
   private presence(record: Extract<ShareRecord, { t: 'presence' }>) {
     this.diag.lastReceived.presence = Date.now()
     const join = this.joins.get(record.request)
@@ -293,7 +328,7 @@ class SharedAttempt {
       return
     }
     this.acceptedSeq = record.request
-    this.lastPresence = at
+    this.presenceDeadline = at + presenceTimeoutMs
     if (!this.admitted) {
       this.admitted = true
       this.onAdmitted()
@@ -315,18 +350,19 @@ class SharedAttempt {
       if (at >= deadline) this.missing(diag)
       if (at - sent >= presenceTimeoutMs) this.joins.delete(seq)
     }
-    if (at - this.lastHead >= timeoutMs) {
+    const headDeadline = this.lastHead === undefined ? this.startedAt + firstHeadTimeoutMs : this.lastHead + headTimeoutMs
+    if (at >= headDeadline) {
       this.end({ key: this.host ? 'status.hostUnresponsive' : 'status.hostTimeout', cause: 'headTimeout' })
       return
     }
-    if (at - this.lastPresence >= (this.admitted ? presenceTimeoutMs : timeoutMs)) {
+    if (this.presenceDeadline !== undefined && at >= this.presenceDeadline) {
       this.end({ key: 'status.hostUnresponsive', cause: 'presenceTimeout' })
       return
     }
     const beacon = this.stream.beacon
     if (!this.host || beacon === undefined) return
     if (at >= this.joinAt) {
-      this.joinAt = at + (this.admitted ? heartbeatMs : 1_500)
+      this.joinAt = at + (this.admitted ? renewalJoinIntervalMs : admissionJoinIntervalMs)
       this.lastJoinSeq = this.session.nextSequence()
       const join: JoinDiagnostic = { seq: this.lastJoinSeq, at: Date.now(), send: 'pending', presence: 'pending' }
       this.joins.set(join.seq, { diag: join, at, deadline: this.joinAt })
