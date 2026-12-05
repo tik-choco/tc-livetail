@@ -1,7 +1,8 @@
 use crate::protocol::{encode, random, Wire, WireBody, MAX_WIRE};
 use anyhow::{ensure, Result};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     slice, str,
     sync::{
         mpsc::{self, Receiver, SyncSender},
@@ -19,6 +20,31 @@ pub struct Incoming {
 pub struct Node {
     pub id: String,
     pub inbox: Receiver<Incoming>,
+}
+
+#[derive(Default)]
+pub struct TransportOverrides {
+    pub max_connections: Option<u32>,
+    pub hops: Option<u32>,
+}
+
+impl TransportOverrides {
+    pub fn settings(&self) -> Value {
+        let mut settings = json!({ "signaling": { "mode": "nostr", "nostr": {
+            "discoveryKind": 25049,
+            "messageKind": 25050,
+            "ttlSeconds": 600,
+            "inviteSalt": "tik-choco-v1",
+            "inviteCode": "tik-choco-public-v1",
+        }}});
+        if let Some(max_connections) = self.max_connections {
+            settings["maxConnectionCount"] = json!(max_connections);
+        }
+        if let Some(hops) = self.hops {
+            settings["hopCount"] = json!(hops);
+        }
+        settings
+    }
 }
 
 static EVENTS: OnceLock<SyncSender<Incoming>> = OnceLock::new();
@@ -70,17 +96,10 @@ unsafe extern "C" fn event(
 }
 
 impl Node {
-    pub fn new() -> Result<Self> {
+    pub fn new(transport: &TransportOverrides) -> Result<Self> {
         let id = encode(random::<18>());
-        let settings = json!({ "signaling": { "mode": "nostr", "nostr": {
-            "discoveryKind": 25049,
-            "messageKind": 25050,
-            "ttlSeconds": 600,
-            "inviteSalt": "tik-choco-v1",
-            "inviteCode": "tik-choco-public-v1",
-        }}});
         ensure!(
-            mistlib::init_with_config(id.clone(), &serde_json::to_vec(&settings)?),
+            mistlib::init_with_config(id.clone(), &serde_json::to_vec(&transport.settings())?),
             "Nostr configuration rejected"
         );
         let (tx, inbox) = mpsc::sync_channel(256);
@@ -97,12 +116,25 @@ impl Node {
         mistlib::leave_room_id(room.into());
     }
 
+    pub fn neighbors(&self, room: &str) -> HashSet<String> {
+        mistlib::get_room_connections()
+            .into_iter()
+            .find(|(id, _)| id == room)
+            .map(|(_, peers)| peers.into_iter().map(|(id, _)| id).collect())
+            .unwrap_or_default()
+    }
+
     pub fn send(&self, room: &str, peer: &str, body: WireBody) -> Result<()> {
         ensure!(!peer.is_empty(), "Missing destination peer");
+        self.send_bytes(room, peer, &Wire::bytes(body)?)
+    }
+
+    // The shared protocol uses an empty peer for its room-wide broadcasts.
+    pub fn send_bytes(&self, room: &str, peer: &str, data: &[u8]) -> Result<()> {
         mistlib::try_send_message_in_room(
             room.into(),
             peer.into(),
-            &Wire::bytes(body)?,
+            data,
             mistlib::DELIVERY_RELIABLE,
         )
         .map_err(|err| anyhow::anyhow!("{err}"))

@@ -5,6 +5,7 @@ import {
 } from '@tik-choco/mistseed/identity'
 import { UiError } from './lib/i18n/errors'
 import { type Bytes, type Signer } from './protocol'
+import type { ShareAccess } from './share-protocol'
 
 type Leaf = { publicKey: Bytes; privateKey: CryptoKey } |
   { publicKey: Bytes; wrappingKey: CryptoKey; iv: Bytes; sealed: ArrayBuffer }
@@ -204,3 +205,8 @@ export async function identity(pair?: Pair): Promise<Signer & { did: string }> {
 export const listPairs = () => query<Pair[]>('pairs', 'readonly', (store) => store.getAll())
 export const savePair = (pair: Pair) => query('pairs', 'readwrite', (store) => store.put(pair))
 export const removePair = (did: string) => query('pairs', 'readwrite', (store) => store.delete(did))
+
+const shareKey = (room: string) => 'share:' + room
+export const loadShare = (room: string) => query<ShareAccess | undefined>('identity', 'readonly', (store) => store.get(shareKey(room)))
+export const saveShare = (access: ShareAccess) => query('identity', 'readwrite', (store) => store.put(access, shareKey(access.room)))
+export const removeShare = (room: string) => query('identity', 'readwrite', (store) => store.delete(shareKey(room)))

@@ -1,5 +1,6 @@
 export default {
   app: {
+    leaveSharedView: "Leave shared view",
     brand: "Livetail",
     demoMode: "Demo mode",
     liveMode: "Live mode",
@@ -49,6 +50,10 @@ export default {
     remove: "Remove",
   },
   status: {
+    shareConnected: "Shared view connected",
+    shareFull: "The shared viewing room is full",
+    shareClosed: "This shared invite has been replaced",
+    shareInvalid: "This shared invite is invalid",
     disconnected: "Disconnected",
     pairRemovedLocally: "Pair removed locally",
     pairingCancelled: "Pairing cancelled",

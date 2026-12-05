@@ -8,6 +8,8 @@ import {
   parseWire, roomFor, streamView, string, validId, wireBytes,
 } from './protocol'
 import { identity, savePair, type Pair } from './store'
+import { SharedConnection } from './share-live'
+import type { ShareAccess } from './share-protocol'
 
 export interface PeerCheck {
   did: string
@@ -276,6 +278,7 @@ class Attempt {
 export class LiveClient {
   private generation = 0
   private attempt?: Attempt
+  private shared?: SharedConnection
 
   private readonly callbacks: Callbacks
 
@@ -287,10 +290,19 @@ export class LiveClient {
     this.generation++
     this.attempt?.end()
     this.attempt = undefined
+    this.shared?.stop()
+    this.shared = undefined
   }
 
   revoke(did: string) {
     return this.attempt?.requestRevoke(did) ?? false
+  }
+
+  share(access: ShareAccess) {
+    this.stop()
+    const shared = new SharedConnection(access, this.callbacks)
+    this.shared = shared
+    shared.start()
   }
 
   pair(code: string) {

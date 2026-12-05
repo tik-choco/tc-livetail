@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail follows a local JSONL event log and sends events to paired browsers with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib in Nostr signaling mode and serves the dashboard as a static site.
+Livetail follows a local JSONL event log and sends events to paired browsers or shared read-only views with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib in Nostr signaling mode and serves the dashboard as a static site.
 
 ## Install and build
 
@@ -65,6 +65,24 @@ livetail peers revoke '<browser-did>'
 New pairs use a mistseed Ed25519 identity. In **Settings → Pair with mistl**, enter the code from `mistl key pair` and approve the request on that device to obtain a delegation. The CLI shows a verified root DID during host pairing and records it in `peers list`. Add root DIDs to `allow_roots` to mark their devices as trusted during approval. Both endpoints still compare the confirmation and approve the Livetail pairing. A valid same-origin delegation for the browser DID is picked up automatically. Existing pairs continue to use their original browser key.
 
 Upgrade the CLI and dashboard together. Older releases use a different discovery namespace and cannot find an updated peer. The dashboard migrates saved pairs and their original keys on the same browser origin.
+
+## Share a read-only live view
+
+```sh
+livetail serve --file events.jsonl --share --share-limit 30
+```
+
+Send the printed invite link to viewers. Opening it in an updated dashboard connects automatically and loads a short history before showing live events. The dashboard removes the invite fragment from the address bar and stores the viewing keys as non-extractable keys in the dashboard origin's IndexedDB. Reloading the same tab reuses its seat while the lease is active and rebuilds the view from a fresh snapshot.
+
+After a temporary failure, the dashboard shows **Reconnecting** and retries with exponential backoff and jitter up to 15 seconds. After rejoining, it catches up from its last cursor and shows a history-gap notice if it needs to rebuild from a snapshot. An invalid invite or a verified rotation notice stops retries. Use **Leave shared view** to disconnect. You can still pair browsers for private viewing while sharing is enabled. To test on a local dashboard, open its URL with the invite's `#share=...` fragment.
+
+The default limit is 30 active dashboard sessions. `--share-limit` accepts 1–100. The CLI logs the current count. An inactive session expires after 30 seconds. When all seats are occupied, new sessions show a full-room reason while retrying. The capacity setting controls admission and history access for the dashboard. Anyone with the invite can decrypt live broadcasts with their own client.
+
+For connection tests, pass `--share-max-connections N` and `--share-hops N` to `livetail serve --share`, or, in a development build of the dashboard, set `?share-max-connections=N&share-hops=N` on the URL to tune the browser independently. Each side defaults to mistlib's 30 connections and two forwarding hops. The overrides apply to the mistlib node for that process or tab.
+
+In a development build of the dashboard, with `?share-diag=1`, run `window.__livetailShareDiag()` in the browser console to inspect topology, whether the host is a direct neighbor, verified receive times, join submissions, presence replies and retry history. Every 10 seconds the CLI emits a `Shared diagnostics` JSON log line with direct connection and viewer counts, join outcomes, and presence, head and live send counts. Both diagnostics omit invite credentials.
+
+Run `livetail share rotate` while the CLI is serving to replace the room and keys and print a new invite. Share the new link with viewers who should continue receiving data. Restarting `livetail serve --share` also creates a new room and invite.
 
 ## Configuration
 
@@ -198,7 +216,21 @@ NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs live
 NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs demo
 ```
 
-The live check starts the CLI with an isolated configuration and a synthetic log, compares pairing details and checks a newly appended event in the dashboard. Both modes accept the dashboard URL as a second argument. The demo check also accepts a screenshot path as a third argument and otherwise saves `livetail-demo.png` in the system temporary directory.
+The live check starts the CLI with an isolated configuration and a synthetic log, compares pairing details and checks a newly appended event in the dashboard. All modes accept the dashboard URL as a second argument. The demo check also accepts a screenshot path as a third argument and otherwise saves `livetail-demo.png` in the system temporary directory.
+
+The shared-viewing check starts with five independent Chromium contexts and a four-viewer limit by default. Use `--viewers` and `--limit` to change those values. Use `--hold S` to monitor connections for S seconds after admission. The default is zero.
+
+```sh
+NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs share
+NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs share \
+  --viewers 30 --limit 30 --hold 120 \
+  --share-max-connections 48 --share-hops 3 \
+  --browser-share-max-connections 48 --browser-share-hops 3
+```
+
+The check verifies admission and the full-room message when viewers exceed the limit. During the hold it samples all admitted viewers every 10 seconds, then appends a marker and measures how long it takes to reach each viewer. Viewers can reconnect during the hold. Every admitted viewer must recover and receive the final marker. The check also verifies late admission and history, reload at the same seat, invite rotation and removal of invite fragments. At capacity it waits for a departing viewer's lease before testing late admission.
+
+The JSON result on stdout includes viewer samples, reconnect counts and durations, marker latency in milliseconds with nearest-rank p50 and p95, and CLI diagnostic lines. A failed run still reports samples from each browser context it reached. Progress goes to stderr, and a failure exits with a nonzero status. The check requires access to mistlib's default Nostr relays.
 
 ## Security
 
@@ -206,5 +238,6 @@ The live check starts the CLI with an isolated configuration and a synthetic log
 - Use a trusted dashboard deployment. Code running in the dashboard origin can access pair records and use browser signing keys. Mistseed stores the new identity as an exportable PKCS#8 value in localStorage, so same-origin scripts and browser profile copies can extract it.
 - Only send fields suitable for the recipient. Revoking a peer blocks future authenticated access. A recipient can retain data already received.
 - Nostr relays participate in discovery and signaling. End-to-end encryption protects Livetail message contents. Connection metadata and availability have different guarantees.
+- Treat a shared invite as a viewing credential. Anyone who receives it can save the data or reshare the link. For a public demo, use data you are willing to publish. Viewer-to-viewer P2P connections can expose viewers' IP addresses to each other. Scripts running on the dashboard origin can access and use stored viewing keys.
 
-See [Protocol v1](docs/protocol.md) for the handshake, session behavior and threat model. The project is licensed under the [MPL 2.0](LICENSE).
+See the [protocol documentation](docs/protocol.md) for pairing, shared viewing and the threat model. The project is licensed under the [MPL 2.0](LICENSE).

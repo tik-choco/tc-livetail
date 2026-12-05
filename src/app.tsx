@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { Dashboard } from './components/Dashboard'
 import { PairDialog } from './components/PairDialog'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -9,6 +9,7 @@ import { useFormats, useT } from './lib/i18n'
 import type { Key } from './lib/i18n/types'
 import { timeWindows, type TimeWindow } from './view'
 import { demoEntityId } from './demo'
+import type { SharedView } from './share-invite'
 
 const windowLabels: Record<TimeWindow, Key> = {
   '5m': 'app.last5Minutes',
@@ -18,7 +19,7 @@ const windowLabels: Record<TimeWindow, Key> = {
   '24h': 'app.last24Hours',
 }
 
-export function App() {
+export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
   const t = useT()
   const { number } = useFormats()
   const { theme, setTheme } = useTheme()
@@ -34,6 +35,29 @@ export function App() {
     finishReplay: events.finishReplay,
     onPaired: closePaired,
   })
+  const changeMode = useCallback((value: boolean) => {
+    setDragging(false)
+    setDemo(value)
+    const next = new URL(location.href)
+    if (next.searchParams.has('demo') === value) return
+    if (value) next.searchParams.set('demo', '')
+    else next.searchParams.delete('demo')
+    history.replaceState(null, '', next)
+  }, [])
+
+  const openingShare = useRef(true)
+  const { reset } = events
+  const { connectShared } = live
+  useEffect(() => {
+    let cancelled = false
+    void shared?.then((view) => {
+      if (cancelled || !openingShare.current || !view) return
+      reset()
+      changeMode(false)
+      connectShared(view)
+    })
+    return () => { cancelled = true }
+  }, [shared, connectShared, reset, changeMode])
   const { key, reason } = live.status
   const status = demo && key === 'status.disconnected' ? t('app.demoMode') : t(key, reason ? { reason: t(reason) } : undefined)
   const connecting = key === 'status.connectingHost' || key === 'status.reconnecting'
@@ -43,15 +67,6 @@ export function App() {
   if (demo) url.searchParams.delete('demo')
   else url.searchParams.set('demo', '')
   const destination = url.pathname + url.search + url.hash
-
-  function changeMode(value: boolean) {
-    setDragging(false)
-    setDemo(value)
-    const next = new URL(location.href)
-    if (value) next.searchParams.set('demo', '')
-    else next.searchParams.delete('demo')
-    history.replaceState(null, '', next)
-  }
 
   const { notice } = events
   let noticeText = ''
@@ -68,12 +83,18 @@ export function App() {
         <a id="mode-link" href={destination} onClick={(event) => {
           if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
           event.preventDefault()
+          openingShare.current = false
           live.stop()
           events.reset()
           changeMode(!demo)
         }}>{t(demo ? 'app.liveMode' : 'app.demoMode')}</a>
-        <span id="status" class={`status ${pending ? 'pending' : ''} ${key === 'status.connected' ? 'online' : ''}`}
+        <span id="status" class={`status ${pending ? 'pending' : ''} ${key === 'status.connected' || key === 'status.shareConnected' ? 'online' : ''}`}
           role="status" aria-live="polite">{status}</span>
+        {live.shared && <button type="button" onClick={() => {
+          openingShare.current = false
+          live.stop()
+          events.reset()
+        }}>{t('app.leaveSharedView')}</button>}
         <button id="connect" class="primary" type="button" onClick={() => {
           void live.refreshPairs()
           setPairOpen(true)
@@ -138,9 +159,11 @@ export function App() {
       live.cancelPairing()
       setPairOpen(false)
     }} onPair={(code) => live.startPairing(code, () => {
+      openingShare.current = false
       events.reset()
       changeMode(false)
     })} onConnect={(pair) => {
+      openingShare.current = false
       events.reset()
       changeMode(false)
       live.connect(pair)

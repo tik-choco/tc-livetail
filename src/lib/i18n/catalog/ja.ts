@@ -1,5 +1,6 @@
 export default {
   app: {
+    leaveSharedView: "共有閲覧を終了",
     brand: "Livetail",
     demoMode: "デモモード",
     liveMode: "ライブモード",
@@ -49,6 +50,10 @@ export default {
     remove: "削除",
   },
   status: {
+    shareConnected: "共有閲覧に接続済み",
+    shareFull: "共有閲覧ルームは満員です",
+    shareClosed: "この共有招待は更新されました",
+    shareInvalid: "この共有招待は無効です",
     disconnected: "未接続",
     pairRemovedLocally: "このブラウザーのペア情報を削除しました",
     pairingCancelled: "ペアリングをキャンセルしました",

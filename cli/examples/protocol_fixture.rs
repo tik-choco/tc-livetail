@@ -4,6 +4,7 @@ use livetail::protocol::{
     decode, did, encode, fingerprint, pair_psk, room, transcript, Channel, Ephemeral, Record, Role,
     Wire, WireBody,
 };
+use livetail::share_protocol::{RequestKind, ShareKeys};
 use serde_json::json;
 use std::io::{self, BufRead, Write};
 use x25519_dalek::{x25519, X25519_BASEPOINT_BYTES};
@@ -16,6 +17,7 @@ const TEST_TIME_MS: u64 = 1_800_000_000_000;
 fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         Some("vectors") => print_vectors(),
+        Some("shared") => shared_interop(),
         expected_root => interop(expected_root),
     }
 }
@@ -131,5 +133,30 @@ fn interop(expected_root: Option<&str>) -> Result<()> {
         matches!(channel.open(frame)?, Record::Stored),
         "Browser did not confirm"
     );
+    Ok(())
+}
+
+fn shared_interop() -> Result<()> {
+    let mut keys = ShareKeys::generate();
+    let head = keys.seal(
+        SERVER,
+        &json!({"t": "head", "stream": "fixture-stream", "head": 4,
+        "oldest": 0, "beacon": 1, "revision": 0, "settings": {}}),
+    )?;
+    println!("{}", json!({"invite": keys.invite(), "head": encode(head)}));
+    io::stdout().flush()?;
+    let mut packet = String::new();
+    io::stdin().read_line(&mut packet)?;
+    let request = keys.request(CLIENT, packet.trim_end().as_bytes())?;
+    ensure!(
+        matches!(request.kind, RequestKind::Join) && request.beacon == 1,
+        "Expected a shared join request"
+    );
+    let response = keys.seal(
+        SERVER,
+        &json!({"t": "presence", "session": request.session,
+        "request": request.seq, "accepted": true}),
+    )?;
+    println!("{}", encode(response));
     Ok(())
 }

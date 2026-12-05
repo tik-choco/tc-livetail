@@ -1,5 +1,6 @@
 export default {
   app: {
+    leaveSharedView: "退出共享查看",
     brand: "Livetail",
     demoMode: "演示模式",
     liveMode: "实时模式",
@@ -49,6 +50,10 @@ export default {
     remove: "移除",
   },
   status: {
+    shareConnected: "已连接共享视图",
+    shareFull: "共享查看房间已满",
+    shareClosed: "此共享邀请已被替换",
+    shareInvalid: "此共享邀请无效",
     disconnected: "未连接",
     pairRemovedLocally: "已从此浏览器移除配对",
     pairingCancelled: "已取消配对",

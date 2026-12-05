@@ -1,11 +1,12 @@
 use crate::{
     config::{Config, ViewReload},
     ipc::{self, Command, Reply},
-    net::{Incoming, Node},
+    net::{Incoming, Node, TransportOverrides},
     protocol::{
         decode, did, fingerprint, generate_code, pair_psk, room, transcript, valid_peer, Channel,
         Ephemeral, Record, Role, Wire, WireBody,
     },
+    share::Share,
     state::{self, now, now_millis, Peer, Peers},
     tail::{History, Tails},
 };
@@ -208,13 +209,20 @@ struct Service {
     active: HashMap<String, Active>,
     limit: Limit,
     history: History,
+    share: Option<Share>,
 }
 
-pub fn run(dir: &Path, config: Config, mut tails: Tails) -> Result<()> {
+pub fn run(
+    dir: &Path,
+    config: Config,
+    mut tails: Tails,
+    share_limit: Option<usize>,
+    transport: TransportOverrides,
+) -> Result<()> {
     let _lock = state::lock(dir)?;
     let key = state::identity(dir)?;
     let peers = Peers::load(dir)?;
-    let node = Node::new()?;
+    let node = Node::new(&transport)?;
     let inbox = ipc::listen(dir)?;
     let mut service = Service {
         dir: dir.into(),
@@ -230,6 +238,7 @@ pub fn run(dir: &Path, config: Config, mut tails: Tails) -> Result<()> {
         limit: Limit::new(),
         history: History::new(config.history_events),
         config,
+        share: None,
     };
     tails.replay(&mut service.history);
     for (did, peer) in service
@@ -242,6 +251,9 @@ pub fn run(dir: &Path, config: Config, mut tails: Tails) -> Result<()> {
         service.rooms.insert(room, did.clone());
     }
     state::announce(&service.key);
+    if let Some(limit) = share_limit {
+        println!("Shared invite: {}", service.open_share(limit));
+    }
     let mut next_poll = Instant::now();
     loop {
         for cmd in inbox.try_iter().take(16) {
@@ -270,8 +282,37 @@ pub fn run(dir: &Path, config: Config, mut tails: Tails) -> Result<()> {
 }
 
 impl Service {
+    fn open_share(&mut self, limit: usize) -> String {
+        let at = Instant::now();
+        if let Some(mut old) = self.share.take() {
+            let room = old.room().to_owned();
+            let _ = old.close(&self.node.id, &mut |peer, bytes| {
+                self.node.send_bytes(&room, peer, bytes)
+            });
+            self.node.leave(&room);
+        }
+        let share = Share::new(limit, self.history.head(), at);
+        self.node.join(share.room());
+        let invite = share.invite();
+        self.share = Some(share);
+        eprintln!("Shared viewers: 0/{limit}");
+        invite
+    }
+
     fn command(&mut self, command: Command) {
         match command {
+            Command::RotateShare { reply } => {
+                let response = if let Some(share) = &self.share {
+                    Reply::Done {
+                        message: self.open_share(share.limit()),
+                    }
+                } else {
+                    Reply::Error {
+                        message: "Start livetail serve --share first".into(),
+                    }
+                };
+                let _ = reply.try_send(response);
+            }
             Command::Pair { reply, approval } => {
                 if self.pairing.is_some() {
                     let _ = reply.try_send(Reply::Error {
@@ -388,6 +429,26 @@ impl Service {
     }
 
     fn event(&mut self, event: Incoming) {
+        if let Some(share) = self
+            .share
+            .as_mut()
+            .filter(|share| share.room() == event.room)
+        {
+            let at = Instant::now();
+            if event.event == mistlib::EVENT_ROOM_JOIN_FAILED {
+                eprintln!("Could not join the shared room; retrying");
+                share.join_failed(at);
+            } else if event.event == mistlib::EVENT_RAW && event.from != self.node.id {
+                if let Some(reply) =
+                    share.request(&event.from, &event.data, &self.config, &self.history, at)
+                {
+                    let _ = share.reply(&self.node.id, &event.from, reply, &mut |peer, bytes| {
+                        self.node.send_bytes(&event.room, peer, bytes)
+                    });
+                }
+            }
+            return;
+        }
         let pairing = self
             .pairing
             .as_ref()
@@ -662,21 +723,43 @@ impl Service {
             .view_reload
             .poll(&self.dir, &mut self.config.view, Instant::now())
         {
-            Ok(true) => self.active.retain(|room, active| {
-                active.cursor.is_none()
-                    || active
-                        .link
-                        .send(
-                            &self.node,
-                            room,
-                            Record::ViewUpdate {
-                                settings: self.config.view.clone(),
-                            },
-                        )
-                        .is_ok()
-            }),
+            Ok(true) => {
+                if let Some(share) = &mut self.share {
+                    share.updated_view(Instant::now());
+                }
+                self.active.retain(|room, active| {
+                    active.cursor.is_none()
+                        || active
+                            .link
+                            .send(
+                                &self.node,
+                                room,
+                                Record::ViewUpdate {
+                                    settings: self.config.view.clone(),
+                                },
+                            )
+                            .is_ok()
+                });
+            }
             Ok(false) => {}
             Err(error) => eprintln!("View reload ignored: {error}"),
+        }
+        if let Some(share) = &mut self.share {
+            let at = Instant::now();
+            let room = share.room().to_owned();
+            if share.rejoin(at) {
+                self.node.join(&room);
+            }
+            share.tick(
+                &self.node.id,
+                &self.config,
+                &self.history,
+                at,
+                &mut |peer, bytes| self.node.send_bytes(&room, peer, bytes),
+            );
+            if let Some(diag) = share.diagnostics(at, || self.node.neighbors(&room)) {
+                eprintln!("Shared diagnostics: {diag}");
+            }
         }
         self.active.retain(|room, active| {
             active
@@ -851,6 +934,7 @@ mod tests {
                 active: HashMap::new(),
                 limit: Limit::new(),
                 history: History::new(1),
+                share: None,
             };
 
             service.tick_pair();

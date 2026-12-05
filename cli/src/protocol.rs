@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 pub const MAX_WIRE: usize = 24_576;
-const MAX_PLAINTEXT: usize = 16_384;
+pub(crate) const MAX_PLAINTEXT: usize = 16_384;
 const VERSION: u8 = 1;
 const CONTEXT: &str = "livetail/v1/";
 

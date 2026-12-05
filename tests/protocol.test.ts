@@ -11,6 +11,7 @@ import {
   Channel, ClientHello, decode, did, encode, fingerprint, object, pairPsk, parseWire, roomFor, transcript,
   streamView, utf8, wireBytes, type Frame, type Wire,
 } from '../src/protocol'
+import { consumeShareLink, openShareFrame, shareAccess, shareRequest } from '../src/share-protocol'
 
 interface Vector {
   clientId: string; clientPrivate: string; clientPublic: string; code: string; fingerprint: string; hash: string
@@ -180,3 +181,50 @@ describe('Livetail protocol v1', () => {
     }, 180_000,
   )
 })
+
+
+test('authenticates Rust shared broadcasts and a browser join over stdio', async () => {
+  const stdin = openFifo('shared-in')
+  const stdout = openFifo('shared-out')
+  const child = spawn('cargo', [...fixture, 'shared'], { cwd, stdio: [stdin.read, stdout.write, 'inherit'] })
+  closeSync(stdin.read)
+  closeSync(stdout.write)
+  const input = createWriteStream('', { fd: stdin.write })
+  const output = createReadStream('', { fd: stdout.read })
+  const reader = createInterface({ input: output })
+  const lines = reader[Symbol.asyncIterator]()
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject)
+    child.on('close', resolve)
+  })
+  void exited.catch(() => undefined)
+  try {
+    const next = await lines.next()
+    if (next.done) throw new Error('Rust fixture closed its output')
+    const { invite, head } = JSON.parse(next.value) as { invite: string; head: string }
+    const accessLink = consumeShareLink(new URL(invite), history)
+    if (!accessLink || accessLink === 'invalid') throw new Error('Expected a shared invite')
+    const access = await shareAccess(accessLink)
+    const frame = decode(head)
+    const host = 'fixture-server'
+    expect(await openShareFrame(access, host, frame)).toMatchObject({ t: 'head', stream: 'fixture-stream', head: 4 })
+    await expect(openShareFrame(access, 'different-host', frame)).rejects.toThrow('signature')
+    const packet = JSON.parse(new TextDecoder().decode(frame)) as { ciphertext: string }
+    const bytes = decode(packet.ciphertext)
+    bytes[0] ^= 1
+    packet.ciphertext = encode(bytes)
+    await expect(openShareFrame(access, host, utf8.encode(JSON.stringify(packet)))).rejects.toThrow('signature')
+    const session = encode(new Uint8Array(16).fill(5))
+    const join = await shareRequest(access, 'fixture-client', { t: 'join', session, seq: 2, beacon: 1 })
+    input.end(new TextDecoder().decode(join) + '\n')
+    const response = await lines.next()
+    if (response.done) throw new Error('Rust fixture closed its output')
+    expect(await openShareFrame(access, host, decode(response.value))).toEqual({ t: 'presence', session, request: 2, accepted: true })
+    expect(await exited).toBe(0)
+  } finally {
+    reader.close()
+    input.destroy()
+    output.destroy()
+    child.kill()
+  }
+}, 180_000)

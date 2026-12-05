@@ -3,6 +3,7 @@ import { LiveClient, type PeerCheck } from '../live'
 import { errorKey, type Key } from '../lib/i18n/errors'
 import type { Event } from '../protocol'
 import { listPairs, removePair, type Pair } from '../store'
+import { forgetSharedView, leaveSharedView, rememberSharedView, type SharedView } from '../share-invite'
 
 interface Status { key: Key; reason?: Key }
 type Pairing = { phase: 'finding' } | { phase: 'verify'; peer: PeerCheck; decide: (allow: boolean) => void }
@@ -16,6 +17,7 @@ interface Options {
 
 export function useLivetail({ append, updateView, finishReplay, onPaired }: Options) {
   const [status, setStatus] = useState<Status>({ key: 'status.disconnected' })
+  const [shared, setShared] = useState(false)
   const [pairing, setPairing] = useState<Pairing>()
   const [pairs, setPairs] = useState<Pair[]>([])
   const [removing, setRemoving] = useState<string[]>([])
@@ -44,7 +46,8 @@ export function useLivetail({ append, updateView, finishReplay, onPaired }: Opti
 
   const [live] = useState(() => new LiveClient({
     status(key, reason) {
-      if (key !== 'status.connected') finishReplay()
+      if (key !== 'status.connected' && key !== 'status.shareConnected') finishReplay()
+      if (key === 'status.shareClosed' || key === 'status.shareInvalid') forgetSharedView()
       setStatus({ key, reason })
       if (pairingActive.current && key !== 'status.findingHost' && key !== 'status.waitingApprovals') endPairing()
     },
@@ -75,9 +78,28 @@ export function useLivetail({ append, updateView, finishReplay, onPaired }: Opti
     refreshGeneration.current++
   }, [live])
 
+  const connectShared = useCallback((view: SharedView) => {
+    if (!view) return
+    endPairing()
+    selected.current = undefined
+    setShared(true)
+    if ('access' in view) {
+      rememberSharedView(view.access.room)
+      live.share(view.access)
+    } else {
+      setStatus({ key: view.error })
+    }
+  }, [endPairing, live])
+
+  function exitShared() {
+    setShared(false)
+    leaveSharedView()
+  }
+
   function startPairing(code: string, prepare: () => void) {
     try {
       prepare()
+      exitShared()
       selected.current = undefined
       pairingActive.current = true
       setPairing({ phase: 'finding' })
@@ -97,6 +119,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired }: Opti
   }
 
   function connect(pair: Pair) {
+    exitShared()
     endPairing()
     selected.current = pair.did
     live.connect(pair)
@@ -123,11 +146,12 @@ export function useLivetail({ append, updateView, finishReplay, onPaired }: Opti
   }
 
   function stop() {
+    exitShared()
     live.stop()
     endPairing()
     selected.current = undefined
     setStatus({ key: 'status.disconnected' })
   }
 
-  return { status, pairing, pairs, removing, refreshPairs, startPairing, cancelPairing, connect, remove, stop }
+  return { status, pairing, pairs, removing, shared, refreshPairs, startPairing, cancelPairing, connect, connectShared, remove, stop }
 }
