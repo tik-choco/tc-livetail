@@ -46,7 +46,7 @@ export function Timeline({ frame, spec, inspect }: { frame: PanelFrame; spec: Pa
   function detail(entity: Entity, visit: Visit, active: boolean) {
     const outcome = entity.closed ? outcomeName(entity.closed.outcome, t) : undefined
     const values = {
-      label: entity.label ?? entity.id, stage: stageName(settings.entity, visit.stage, t),
+      label: entity.label ?? entity.id, stage: stageName(settings.entity, visit.stage, t, locale),
       start: dateTime.format(visit.start), end: visit.end === undefined ? t('panels.now') : dateTime.format(visit.end),
       duration: duration((visit.end ?? end) - visit.start),
       outcome: outcome ? t('panels.outcome', { outcome }) : '',
@@ -67,7 +67,7 @@ export function Timeline({ frame, spec, inspect }: { frame: PanelFrame; spec: Pa
     <h2><Value value={title} /></h2>
     {entities.length > 0 || markers.length > 0 ? <>
       <ul class="series-legend">{settings.entity.stages.map(({ name }) =>
-        <li key={name} class="stage-tag" style={stageColor(settings.entity, name)}><span class="swatch" aria-hidden="true" /><Value value={stageName(settings.entity, name, t)} /></li>,
+        <li key={name} class="stage-tag" style={stageColor(settings.entity, name)}><span class="swatch" aria-hidden="true" /><Value value={stageName(settings.entity, name, t, locale)} /></li>,
       )}</ul>
       <div class="timeline-scroll"><div class="timeline-plot">
         <div class="timeline-axis axis">

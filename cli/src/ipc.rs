@@ -20,6 +20,7 @@ use std::{
 #[serde(tag = "t", rename_all = "snake_case")]
 enum Request {
     Pair,
+    RotateShare,
     Revoke { did: String },
     Approve { allow: bool },
 }
@@ -50,6 +51,9 @@ pub enum Reply {
 }
 
 pub enum Command {
+    RotateShare {
+        reply: SyncSender<Reply>,
+    },
     Pair {
         reply: SyncSender<Reply>,
         approval: Receiver<bool>,
@@ -94,6 +98,7 @@ fn handle(mut socket: UnixStream, commands: SyncSender<Command>) -> Result<()> {
     let (reply, responses) = mpsc::sync_channel(4);
     let (decision, approval) = mpsc::sync_channel(1);
     let command = match first {
+        Request::RotateShare => Command::RotateShare { reply },
         Request::Pair => Command::Pair { reply, approval },
         Request::Revoke { did } => Command::Revoke { did, reply },
         Request::Approve { .. } => bail!("Expected an initial request"),
@@ -200,6 +205,18 @@ pub fn revoke_online(dir: &Path, did: &str) -> Result<Option<String>> {
     write(&mut socket, &Request::Revoke { did: did.into() })?;
     match read(&mut BufReader::new(socket))? {
         Reply::Done { message } => Ok(Some(message)),
+        Reply::Error { message } => bail!("{message}"),
+        _ => bail!("Unexpected service response"),
+    }
+}
+
+pub fn rotate(dir: &Path) -> Result<String> {
+    let mut socket = UnixStream::connect(dir.join("serve.sock"))
+        .context("Start livetail serve --share first")?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write(&mut socket, &Request::RotateShare)?;
+    match read(&mut BufReader::new(socket))? {
+        Reply::Done { message } => Ok(message),
         Reply::Error { message } => bail!("{message}"),
         _ => bail!("Unexpected service response"),
     }

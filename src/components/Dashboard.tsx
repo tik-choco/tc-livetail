@@ -1,3 +1,4 @@
+import type { ActivityStore } from '../workbench/activity'
 import { memo } from 'preact/compat'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { Entity, EntityModel, TimedEvent } from '../entities'
@@ -8,6 +9,7 @@ import { EntityDetail } from './EntityDetail'
 import { entityHash, hashId, parseEntityHash } from '../entity-navigation'
 import { useT } from '../lib/i18n'
 import { Active } from '../panels/active'
+import { Graph } from '../panels/graph'
 import { Stages } from '../panels/stages'
 import { Timeline } from '../panels/timeline'
 import { Rate } from '../panels/rate'
@@ -19,6 +21,7 @@ import type { InspectEntity } from '../panels/shared'
 import Latest from '../panels/latest'
 
 export interface PanelFrame {
+  activity?: ActivityStore
   settings: Settings
   model: EntityModel
   open: readonly Entity[]
@@ -67,6 +70,7 @@ export const Dashboard = memo(function Dashboard({ demoEntity, ...frame }: Panel
         const key = `${spec.kind}-${index}`
         switch (spec.kind) {
           case 'active': return <Active key={key} frame={frame} spec={spec} inspect={inspect} />
+          case 'graph': return <Graph key={key} frame={frame} spec={spec} inspect={inspect} />
           case 'stages': return <Stages key={key} frame={frame} spec={spec} />
           case 'timeline': return <Timeline key={key} frame={frame} spec={spec} inspect={inspect} />
           case 'rate': return <Rate key={key} frame={frame} spec={spec} />

@@ -4,7 +4,7 @@ import { LOCALES, type Locale } from './lib/i18n/types'
 type Data = Record<string, unknown>
 export type Scalar = string | number | boolean | null
 export type Filter = ReadonlyMap<string, readonly Scalar[]>
-type Stage = { name: string; on: string[] }
+type Stage = { name: string; on: string[]; title?: Title }
 type Title = string | Partial<Record<Locale, string>>
 export interface EntitySettings {
   id: string[]
@@ -39,6 +39,7 @@ type PanelOptions = { title?: Title; filter: Filter }
 type PanelKinds = {
   active: { columns: string[]; sort: string }
   stages: Record<never, never>
+  graph: { groupBy: string; recent: number }
   timeline: { laneBy: string; hours: number; measures?: string[]; versionMarks: boolean }
   rate: { by: string; bucketMinutes: number; sum?: string }
   breakdown: { by: string; top: number; sum?: string }
@@ -62,6 +63,7 @@ export const timeWindows = { '5m': 300_000, '30m': 1_800_000, '1h': 3_600_000, '
 export type TimeWindow = keyof typeof timeWindows
 
 export interface Settings {
+  layout?: 'workbench'
   typeField: string[]
   time?: string
   windowMs?: number
@@ -131,13 +133,14 @@ function kpiTileFrom(value: unknown): KpiTile | undefined {
   }
 }
 
-function panelFrom(value: unknown): PanelSpec | undefined {
+function panelFrom(value: unknown, fields: readonly string[]): PanelSpec | undefined {
   const panel = object(value)
   const common = { title: titleFrom(panel.title), filter: filterFrom(panel.filter) }
   const columns = strings(panel.columns, path, 16)
   switch (panel.kind) {
     case 'active': return { ...common, kind: 'active', columns: columns.length ? columns : ['label', 'stage', 'elapsed', 'total'], sort: path(panel.sort) ?? 'elapsed' }
     case 'stages': return { ...common, kind: 'stages' }
+    case 'graph': return { ...common, kind: 'graph', groupBy: path(panel.groupBy) ?? fields[0] ?? 'repo', recent: range(panel.recent, 50, 8) }
     case 'timeline': return {
       ...common, kind: 'timeline', laneBy: path(panel.laneBy) ?? 'repo', hours: range(panel.hours, 168, 6),
       measures: Array.isArray(panel.measures) ? strings(panel.measures, path, 16) : undefined,
@@ -170,6 +173,7 @@ function panelFrom(value: unknown): PanelSpec | undefined {
 
 export function settingsFrom(value: unknown): Settings {
   const settings = object(value)
+  const layout = settings.layout === 'workbench' ? 'workbench' : undefined
   const entity = object(settings.entity)
   const duration = object(settings.duration)
   const failures = object(settings.failures)
@@ -181,12 +185,21 @@ export function settingsFrom(value: unknown): Settings {
     ...(legacyDuration ? [] : [{ name: 'queued', on: ['enqueued', 'queued'] }]),
     { name: 'running', on: [text(duration.start) ?? 'started'] },
   ]
+  const workbenchStages = [
+    { name: 'queued', on: ['enqueued', 'queued'] },
+    { name: 'working', on: ['started', 'preparing', 'recovering', 'working'] },
+    { name: 'verifying', on: ['verifying', 'checking', 'fixing'] },
+    { name: 'waiting', on: ['waiting', 'waiting_dependency', 'interrupted'] },
+    { name: 'develop', on: ['publishing'] },
+    { name: 'main', on: ['releasing'] },
+    { name: 'deploy', on: ['deploying'] },
+  ]
   const stages = new Map<string, Stage>()
   for (const entry of list(entity.stages).slice(0, 24)) {
-    const { name, on } = object(entry)
-    const title = text(name)
+    const { name: rawName, on, title } = object(entry)
+    const name = text(rawName)
     const types = strings(on)
-    if (title && types.length && !stages.has(title)) stages.set(title, { name: title, on: types })
+    if (name && types.length && !stages.has(name)) stages.set(name, { name, on: types, title: titleFrom(title) })
   }
   const done = new Map<string, string>()
   const outcomeNames = new Set<string>()
@@ -202,8 +215,10 @@ export function settingsFrom(value: unknown): Settings {
     for (const type of valid) if (!done.has(type)) done.set(type, outcome)
   }
   if (!configuredDone) {
-    for (const type of end.length ? end : ['finished', 'failed', 'parked']) {
-      done.set(type, type === failure || type === 'failed' ? 'failed' : type === 'parked' ? 'parked' : 'succeeded')
+    const defaults = layout ? ['done', 'finished', 'failed', 'cancelled', 'parked'] : ['finished', 'failed', 'parked']
+    for (const type of end.length ? end : defaults) {
+      done.set(type, type === failure || type === 'failed' ? 'failed'
+        : type === 'parked' || (layout && type === 'cancelled') ? type : 'succeeded')
     }
     if (failures.type !== undefined) done.set(failure, 'failed')
     for (const outcome of done.values()) outcomeNames.add(outcome)
@@ -211,7 +226,7 @@ export function settingsFrom(value: unknown): Settings {
   const ids = strings(entity.id, path, 16)
   const fields = Array.isArray(entity.fields) ? strings(entity.fields, path, 32) : groupBy
   const failedTypes = [...done].filter(([, outcome]) => outcome === 'failed').map(([type]) => type)
-  const panels = list(settings.panels).slice(0, 16).map(panelFrom).filter((panel) => panel !== undefined)
+  const panels = list(settings.panels).slice(0, 16).map((panel) => panelFrom(panel, fields)).filter((panel) => panel !== undefined)
   const typeFields = strings(typeof settings.typeField === 'string' ? [settings.typeField] : settings.typeField, path, 16)
   const measures = new Map<string, string>()
   for (const [key, value] of Object.entries(object(entity.measures)).slice(0, 16)) {
@@ -228,18 +243,19 @@ export function settingsFrom(value: unknown): Settings {
     }
   }
   return {
+    ...(layout && { layout }),
     typeField: typeFields.length ? typeFields : ['type'],
-    time: path(settings.time),
+    time: path(settings.time) ?? (layout ? 'at' : undefined),
     windowMs: typeof settings.window === 'string' && Object.hasOwn(timeWindows, settings.window)
       ? timeWindows[settings.window as TimeWindow] : undefined,
     entity: {
-      id: ids.length ? ids : [path(duration.idField) ?? 'id'],
-      label: path(entity.label) ?? 'title',
+      id: ids.length ? ids : [path(duration.idField) ?? (layout ? 'task' : 'id')],
+      label: path(entity.label) ?? (layout ? 'name' : 'title'),
       fields,
       detailFields: Array.isArray(detail.fields) ? strings(detail.fields, path, 32) : undefined,
       actor: strings(entity.actor, path, 16),
       flags,
-      stages: stages.size ? [...stages.values()] : defaultStages,
+      stages: stages.size ? [...stages.values()] : layout && !legacyDuration ? workbenchStages : defaultStages,
       defaultStages: !stages.size,
       done,
       outcomes: [...outcomeNames],
@@ -254,7 +270,7 @@ export function settingsFrom(value: unknown): Settings {
       { kind: 'rate' },
       { kind: 'breakdown', by: path(failures.path), filter: { type: failedTypes.length ? failedTypes : [failure] } },
       { kind: 'latest' },
-    ].map((panel) => panelFrom(panel)!),
+    ].map((panel) => panelFrom(panel, fields)!),
   }
 }
 

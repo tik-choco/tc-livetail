@@ -419,6 +419,21 @@ impl History {
         )
     }
 
+    pub fn recent_cursor(&self, positions: usize, max_bytes: usize) -> u64 {
+        let mut bytes = 0;
+        let count = self
+            .entries
+            .iter()
+            .rev()
+            .take(positions)
+            .take_while(|(_, size)| {
+                bytes += size;
+                bytes <= max_bytes
+            })
+            .count();
+        self.head - count as u64
+    }
+
     pub fn head(&self) -> u64 {
         self.head
     }

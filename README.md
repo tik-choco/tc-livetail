@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail follows a local JSONL event log and sends events to paired browsers with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib’s `nostr_auto` signaling and serves the dashboard as a static site.
+Livetail follows a local JSONL event log and sends events to paired browsers or shared read-only views with end-to-end encryption. The Rust CLI reads the file. The Preact and TypeScript dashboard shows live jobs and their current stages, time spent, event rates and recent events. Livetail uses mistlib’s `nostr_auto` signaling and serves the dashboard as a static site.
 
 ## Install and build
 
@@ -37,6 +37,8 @@ livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl
 
 With multiple inputs, each forwarded event carries a top-level `file` source tag containing the input's basename without its final extension, such as `changes`. If the original event contains `file`, that field follows the normal forwarding rules and the source tag uses `_file`. In that case `_file` is reserved for the source tag. These tags are added after `--fields` selection. A single input keeps its original payload format. Initial history is merged by the configured event time, and the history limits apply to the combined stream.
 
+Run `livetail serve --file events.jsonl --inbox requests.jsonl` to let paired browsers submit text. The CLI appends requests to a private JSONL file separate from the `--file` inputs. Submissions are off by default, and shared viewers have read-only access.
+
 For example, a file can contain this event.
 
 ```jsonl
@@ -65,6 +67,24 @@ livetail peers revoke '<browser-did>'
 New pairs use a mistseed Ed25519 identity. In **Settings → Pair with mistl**, enter the code from `mistl key pair` and approve the request on that device to obtain a delegation. The CLI shows a verified root DID during host pairing and records it in `peers list`. Add root DIDs to `allow_roots` to mark their devices as trusted during approval. Both endpoints still compare the confirmation and approve the Livetail pairing. A valid same-origin delegation for the browser DID is picked up automatically. Existing pairs continue to use their original browser key.
 
 Upgrade the CLI and dashboard together. Older releases use a different discovery namespace and cannot find an updated peer. The dashboard migrates saved pairs and their original keys on the same browser origin.
+
+## Share a read-only live view
+
+```sh
+livetail serve --file events.jsonl --share --share-limit 30
+```
+
+Send the printed invite link to viewers. Opening it in an updated dashboard connects automatically and loads a short history before showing live events. The dashboard removes the invite fragment from the address bar and stores the viewing keys as non-extractable keys in the dashboard origin's IndexedDB. Reloading the same tab reuses its seat while the lease is active and rebuilds the view from a fresh snapshot.
+
+The dashboard allows up to 32 seconds for the first signed head. Once it receives one, it detects an unresponsive host after 10 seconds without a newer signed head or 15 seconds without an admission or renewal confirmation. After a temporary failure, the dashboard shows **Reconnecting** and retries with exponential backoff and jitter up to 15 seconds. After rejoining, it catches up from its last cursor and shows a history-gap notice if it needs to rebuild from a snapshot. An invalid invite or a verified rotation notice stops retries. Use **Leave shared view** to disconnect. You can still pair browsers for private viewing while sharing is enabled. To test on a local dashboard, open its URL with the invite's `#share=...` fragment.
+
+The default limit is 30 active dashboard sessions. `--share-limit` accepts 1–100. The CLI logs the current count. An inactive session expires after 30 seconds. When all seats are occupied, new sessions show a full-room reason while retrying. The capacity setting controls admission and history access for the dashboard. Anyone with the invite can decrypt live broadcasts with their own client.
+
+For connection tests, pass `--share-max-connections N` and `--share-hops N` to `livetail serve --share`, or, in a development build of the dashboard, set `?share-max-connections=N&share-hops=N` on the URL to tune the browser independently. Each side defaults to mistlib's 30 connections and two forwarding hops. The overrides apply to the mistlib node for that process or tab.
+
+In a development build of the dashboard, with `?share-diag=1`, run `window.__livetailShareDiag()` in the browser console to inspect topology, whether the host is a direct neighbor, verified receive times, join submissions, presence replies and retry history. Every 10 seconds the CLI emits a `Shared diagnostics` JSON log line with direct connection and viewer counts, join outcomes, and presence, head and live send counts. Both diagnostics omit invite credentials.
+
+Run `livetail share rotate` while the CLI is serving to replace the room and keys and print a new invite. Share the new link with viewers who should continue receiving data. Restarting `livetail serve --share` also creates a new room and invite.
 
 ## Configuration
 
@@ -142,11 +162,12 @@ view = '''
 - `entity.detail.fields` optionally selects and orders summary fields. It defaults to `entity.fields`. The drawer also shows aliases, measures, flags, stage timings, and linked events in timestamp order across all inputs, including their file tags and expandable JSON. Absolute HTTP and HTTPS values open in a new tab, and the drawer collects links from nested event data. Activate a job in Active, Timeline, or Latest events to open it. In Outcomes, choose an outcome count and then a job. In Versions, choose the started count and then a job. A URL ending in `#entity=job-012` opens the job when its records arrive. Use a job ID or a linked alias, percent-encoding reserved characters.
 - `entity.flags` maps flag names to a localized `title` and an event `filter`. A flag is present when any linked event matches all the filter fields. The example marks a job reviewed when a `review_submitted` event from the owner links to it. Active, Timeline and the drawer show flags. Add `flags` to the active columns to give badges their own column.
 - `entity.actor` lists the event paths to combine in the actor chip. Log `repo`, `family`, `model`, `effort` and `role` on a job event and include `repo` in the active columns to see which agent and model are building in each repository. The chip uses the latest non-empty value for each configured path and also appears in the drawer. To see the values on individual events, add those paths to the latest columns.
-- `stages` maps event types to visits. A repeat of the current stage keeps its original entry time. `done` maps outcomes to terminal types and closes the current visit. A terminal type takes precedence over a stage match. Use unique IDs for separate runs. Transitions and metadata use event-time order, with arrival order breaking ties.
+- `entity.stages` maps event types to visits. Each stage can have a `title` string or a locale map, just like a panel. A repeat of the current stage keeps its original entry time. `done` maps outcomes to terminal types and closes the current visit. A terminal type takes precedence over a stage match. Use unique IDs for separate runs. Transitions and metadata use event-time order, with arrival order breaking ties.
 - `entity.measures` maps names to numeric event paths. For example, `{"tokens":"total"}` sums `total` across all records linked through an ID alias, including usage before and after the terminal event. Numeric strings and missing values are skipped.
 - `entity.expireAfterMinutes` closes an open entity as `lost` at its inactivity deadline. Every linked event can refresh the deadline. If a terminal event subsequently arrives, it supplies the final outcome and end time. `staleAfterMinutes` controls the possibly-stuck highlight based on time spent in the current stage.
 - `active` shows open jobs across retained history. Configure `columns` and the initial `sort` field. Built-ins include `id`, `label`, `stage`, `elapsed` (current stage), `total` (since the first stage) and `entered`. Measure names can also be columns and sort keys.
 - `stages` shows current in-progress counts and oldest current-stage ages. Stage exits, the median and p90 use visits that ended in the selected window. The bottleneck is the stage with the largest in-progress count multiplied by its oldest current-stage age. The outcome summary shows entity counts and measure totals for outcomes that occur among open entities and entities closed in the window.
+- `graph` shows the stages of open and recently closed jobs. For example, `{"kind":"graph","groupBy":"repo","recent":8}` shows each job's repository and up to eight closed jobs from the selected window. Both options are optional, and `recent` accepts 1–50.
 - `timeline` uses its own `hours` window and groups bars by the entity field `laneBy`. Focus or hover on a segment for its timestamps, duration and measures. Set `measures` to a list of names to choose which totals appear. With `versionMarks: true`, the timeline marks first sightings and configured actions using the first Versions panel's settings, or the `version` field by default.
 - `outcomes` uses one row per populated group and shows outcome columns only when they have a count somewhere in the table. It includes all open entities and entities closed in the selected window. Set `by` to group by an entity field or use `"by": "flag:reviewed"` to group by flag presence. Entities missing a grouping field appear in the last row. Filter jobs by flag with `"filter": {"flag:reviewed": [true]}` or use `[false]` for jobs without the flag. Each measure shows its total, the average among succeeded entities, and the sum for failed, parked and lost entities. Set `measure` to pick one measure or omit it to show all configured measures.
 - `kpi` takes up to 16 `tiles` with an optional localized `title` each. Set `metric` to `successRate`, `closed`, `medianDuration`, `measurePerSuccess` (with a `measure` name), or `eventCount` (with an optional event `filter`). Job metrics use jobs closed in the window. Success rate defaults to succeeded divided by succeeded, failed and lost combined. Override those groups with `successOutcomes` and `failureOutcomes`. `measurePerSuccess` also accepts `successOutcomes`. Tiles compare against the immediately preceding equal-length window. Set `better` to `higher` or `lower`. The default is `lower` for duration and measure per success and `higher` for the other metrics. Set `by` to `flag:<name>` on the panel or a tile to compare jobs with and without a flag. Panel and tile filters both apply, and flag filters use the same boolean values as Outcomes.
@@ -198,7 +219,21 @@ NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs live
 NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs demo
 ```
 
-The live check starts the CLI with an isolated configuration and a synthetic log, compares pairing details and checks a newly appended event in the dashboard. Both modes accept the dashboard URL as a second argument. The demo check also accepts a screenshot path as a third argument and otherwise saves `livetail-demo.png` in the system temporary directory.
+The live check starts the CLI with an isolated configuration and a synthetic log, compares pairing details and checks a newly appended event in the dashboard. All modes accept the dashboard URL as a second argument. The demo check also accepts a screenshot path as a third argument and otherwise saves `livetail-demo.png` in the system temporary directory.
+
+The shared-viewing check starts with five independent Chromium contexts and a four-viewer limit by default. Use `--viewers` and `--limit` to change those values. Use `--hold S` to monitor connections for S seconds after admission. The default is zero.
+
+```sh
+NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs share
+NODE_PATH="$smoke_deps/node_modules" node scripts/smoke.mjs share \
+  --viewers 30 --limit 30 --hold 120 \
+  --share-max-connections 48 --share-hops 3 \
+  --browser-share-max-connections 48 --browser-share-hops 3
+```
+
+The check verifies admission and the full-room message when viewers exceed the limit. During the hold it samples all admitted viewers every 10 seconds, then appends a marker and measures how long it takes to reach each viewer. Viewers can reconnect during the hold. Every admitted viewer must recover and receive the final marker. The check also verifies late admission and history, reload at the same seat, invite rotation and removal of invite fragments. At capacity it waits for a departing viewer's lease before testing late admission.
+
+The JSON result on stdout includes viewer samples, reconnect counts and durations, marker latency in milliseconds with nearest-rank p50 and p95, and CLI diagnostic lines. A failed run still reports samples from each browser context it reached. Progress goes to stderr, and a failure exits with a nonzero status. The check requires access to mistlib's default Nostr relays.
 
 ## Security
 
@@ -206,5 +241,6 @@ The live check starts the CLI with an isolated configuration and a synthetic log
 - Use a trusted dashboard deployment. Code running in the dashboard origin can access pair records and use browser signing keys. Mistseed stores the new identity as an exportable PKCS#8 value in localStorage, so same-origin scripts and browser profile copies can extract it.
 - Only send fields suitable for the recipient. Revoking a peer blocks future authenticated access. A recipient can retain data already received.
 - Nostr relays participate in discovery and signaling. End-to-end encryption protects Livetail message contents. Connection metadata and availability have different guarantees.
+- Treat a shared invite as a viewing credential. Anyone who receives it can save the data or reshare the link. For a public demo, use data you are willing to publish. Viewer-to-viewer P2P connections can expose viewers' IP addresses to each other. Scripts running on the dashboard origin can access and use stored viewing keys.
 
-See [Protocol v1](docs/protocol.md) for the handshake, session behavior and threat model. The project is licensed under the [MPL 2.0](LICENSE).
+See the [protocol documentation](docs/protocol.md) for pairing, shared viewing and the threat model. The project is licensed under the [MPL 2.0](LICENSE).

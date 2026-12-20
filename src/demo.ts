@@ -20,10 +20,10 @@ export const demoView = {
       },
     },
     stages: [
-      { name: 'queued', on: ['enqueued'] },
-      { name: 'running', on: ['started'] },
-      { name: 'review', on: ['review_ready'] },
-      { name: 'merging', on: ['merge_started'] },
+      { name: 'queued', on: ['enqueued'], title: { en: 'Queued', ja: '待機中', zh: '排队中' } },
+      { name: 'running', on: ['started'], title: { en: 'Running', ja: '実行中', zh: '运行中' } },
+      { name: 'review', on: ['review_ready'], title: { en: 'Review', ja: 'レビュー', zh: '审核' } },
+      { name: 'merging', on: ['merge_started'], title: { en: 'Merging', ja: 'マージ中', zh: '合并中' } },
     ],
     done: { succeeded: ['merged'], failed: ['failed'], parked: ['parked'] },
     measures: { tokens: 'total' },
@@ -31,6 +31,7 @@ export const demoView = {
     expireAfterMinutes: 25,
   },
   panels: [
+    { kind: 'graph', groupBy: 'repo', recent: 8 },
     { kind: 'kpi', tiles: [
       { metric: 'successRate', by: 'flag:reviewed' },
       { metric: 'closed' },
@@ -68,7 +69,7 @@ export function jsonl(text: string, fallback = Date.now()): { events: Event[]; s
       const data: unknown = JSON.parse(line)
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Expected an event object')
       const event = data as Record<string, unknown>
-      events.push({ at: asTime(event.timestamp) ?? fallback, data: event })
+      events.push({ at: asTime(event.timestamp) ?? asTime(event.at) ?? fallback, data: event })
     } catch {
       skipped++
     }

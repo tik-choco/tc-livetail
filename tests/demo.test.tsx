@@ -31,6 +31,8 @@ test('renders the demo in three languages and keeps recent event rows across win
   const end = Math.max(...events.map(({ at }) => at))
   const countInWindow = (ms: number) => events.filter(({ at }) => at >= end - ms).length
   await vi.waitFor(() => expect(total()).toBe(`事件数：${countInWindow(3_600_000)}`))
+  expect(document.querySelector('#panels')?.firstElementChild?.classList.contains('graph-panel')).toBe(true)
+  expect(document.querySelector('.request-form')).toBeNull()
   const recent = document.querySelector('.latest tbody')!
   expect(document.querySelector('.possibly-stuck')).not.toBeNull()
   expect(document.querySelector('.stages-panel .bottleneck')).not.toBeNull()
@@ -230,6 +232,7 @@ test('inspects jobs from the timeline, latest events and grouped panel details',
     await vi.waitFor(() => expect(drawer.open).toBe(false))
   }
   await vi.waitFor(() => expect(document.querySelector('.timeline-panel .segment')).not.toBeNull())
+  await openFrom('.graph-panel .entity-trigger')
   await openFrom('.timeline-panel .segment')
   await openFrom('.latest .linked-event button[data-inspect]')
   for (const panel of ['.outcomes-panel', '.versions-panel']) {

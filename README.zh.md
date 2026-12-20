@@ -31,6 +31,8 @@ livetail serve --file events.jsonl
 
 可以重复指定 `--file`，例如 `livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl`。多个文件共用同一事件流。CLI 将文件名去掉最后一个扩展名后写入 `file`，原事件已有 `file` 时使用 `_file`。来源字段在应用 `--fields` 后添加。初始历史按事件时间合并，历史限制适用于整个流。
 
+运行 `livetail serve --file events.jsonl --inbox requests.jsonl`，即可让已配对的浏览器提交文本请求。CLI 将请求追加到单独的私有 JSONL 文件中，收件文件与 `--file` 输入必须分开。默认关闭提交功能，共享链接仅供查看。
+
 ```jsonl
 {"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
 ```
@@ -108,9 +110,10 @@ view = '''
 - `typeField` 指定事件类型字段，默认为 `type`。也可以给出 `["type", "action"]` 这样的数组，使用第一个存在的值。`time` 可指定 RFC 3339 或 Unix 时间戳字段。缺失或无效时使用 CLI 附带的时间戳。
 - `window` 设置仪表板的初始时间范围，可选 `5m`、`30m`、`1h`、`6h` 或 `24h`，默认值为 `30m`。浏览器优先使用用户已保存的选择。
 - `entity.id` 按优先顺序列出标识字段，首个存在的标识用于新作业。一个事件携带多个标识时，这些标识会被关联，即使它们已分别指向两个作业。标识按字段区分。`label` 和 `fields` 保留最新的非空标量值。
-- `stages` 为每个阶段指定进入事件。同一阶段的重复事件保留原进入时间。`done` 按结果指定结束事件，优先于阶段匹配。不同运行应使用唯一标识。按事件时间处理，时间相同则按接收顺序。
+- `entity.stages` 为每个阶段指定进入事件。各阶段可以用 `title` 设置显示名称，和面板一样支持字符串或多语言对象。同一阶段的重复事件保留原进入时间。`done` 按结果指定结束事件，优先于阶段匹配。不同运行应使用唯一标识。按事件时间处理，时间相同则按接收顺序。
 - `active` 显示保留历史中的进行中作业。`columns` 和 `sort` 可配置。内置列有 `id`、`label`、`stage`、`elapsed`（当前阶段用时）、`total`（首次进入阶段以来的用时）和 `entered`。当前阶段用时达到 `staleAfterMinutes` 时标记为可能卡住。
 - `stages` 显示各阶段的当前作业数、最老作业的阶段用时，以及所选时间范围内结束的阶段访问次数、耗时中位数和第 90 百分位。当前作业数乘以最老作业的阶段用时，乘积最大的阶段标记为瓶颈。
+- `graph` 展示进行中的作业以及所选时间范围内最近结束的作业经过的阶段。例如，`{"kind":"graph","groupBy":"repo","recent":8}` 显示作业的仓库，并最多列出 8 个已结束的作业。两个选项均可省略，`recent` 的范围为 1–50。
 - `timeline` 使用 `hours` 指定的时间范围，按 `laneBy` 字段分组。聚焦或悬停在阶段上可查看详情。
 - `rate` 按 `by` 分组统计每个 `bucketMinutes` 分钟时间桶中的事件数。`breakdown` 显示 `by` 中频率最高的 `top` 项。`latest` 支持搜索和自定义 `columns`。`at` 是实际采用的时间戳，`type` 是事件类型，`data` 是完整转发事件。
 - 以上三个事件面板使用所选时间范围，支持 `filter`，格式为 `{字段: [允许值]}`。所有字段都必须匹配。同一字段只需精确匹配一个值，包括 JSON 类型。事件字段支持点号路径，可用 `type` 引用 `typeField`。

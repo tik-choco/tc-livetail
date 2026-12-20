@@ -3,7 +3,7 @@ import type { PanelFrame } from '../components/Dashboard'
 import { Panel } from '../components/Panel'
 import { Value } from '../components/Value'
 import { entityValue, isStale, type Entity } from '../entities'
-import { useFormats, useT } from '../lib/i18n'
+import { useFormats, useLocale, useT } from '../lib/i18n'
 import { animateRows } from '../motion'
 import type { PanelSpec } from '../view'
 import { httpLink } from '../links'
@@ -21,6 +21,7 @@ function order(a: Entity, b: Entity, field: string, measure: boolean) {
 export function Active({ frame, spec, inspect }: { frame: PanelFrame; spec: PanelSpec<'active'>; inspect: InspectEntity }) {
   const { open, settings, end } = frame
   const t = useT()
+  const { locale } = useLocale()
   const title = usePanelTitle(spec, 'panels.active')
   const { dateTime, duration, compact } = useFormats()
   const [sort, setSort] = useState<{ spec: typeof spec; field: string; reverse: boolean }>()
@@ -55,7 +56,7 @@ export function Active({ frame, spec, inspect }: { frame: PanelFrame; spec: Pane
         <tbody ref={body}>{rows.length ? rows.map((entity) => {
           const current = entity.current!
           const stale = isStale(entity, end, settings.entity.staleAfterMinutes)
-          const stage = stageName(settings.entity, current.stage, t)
+          const stage = stageName(settings.entity, current.stage, t, locale)
           return <tr key={entity.key} data-entity={entity.key} class={stale ? 'possibly-stuck' : undefined} onClick={inspectRow}>
             {spec.columns.map((column, index) => {
               let content

@@ -8,7 +8,7 @@ export const utf8 = new TextEncoder()
 const text = new TextDecoder('utf-8', { fatal: true })
 const context = 'livetail/v1/'
 export const maxWire = 24_576
-const maxPlaintext = 16_384
+export const maxPlaintext = 16_384
 const version = 1
 const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 
@@ -72,7 +72,7 @@ export function decode(value: unknown, length?: number): Bytes {
   return bytes
 }
 
-function concat(...parts: Uint8Array[]): Bytes {
+export function concat(...parts: Uint8Array[]): Bytes {
   const bytes = new Uint8Array(parts.reduce((n, part) => n + part.length, 0))
   let offset = 0
   for (const part of parts) {

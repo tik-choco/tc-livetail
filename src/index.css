@@ -135,6 +135,95 @@ h3 { font-size: 1rem; }
 .panel:not(.wide) { min-height: 206px; }
 .panel.wide { grid-column: 1 / -1; }
 .panel > h2, .panel-top { margin-bottom: 0.75rem; }
+.request-form { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
+.request-form label { font-weight: 650; }
+.request-form textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+.request-form textarea:focus-visible, .graph-scroll:focus-visible { outline: 3px solid #a384e0; outline-offset: 2px; }
+.request-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.85rem; }
+.request-error { color: var(--failure-ink); }
+.request-status:empty { margin-top: -0.5rem; }
+
+.graph-scroll {
+  overflow: auto;
+  max-height: 32rem;
+  padding: 0.25rem;
+  scrollbar-color: var(--control-line) var(--background);
+}
+.graph-counts, .graph-groups, .graph-jobs { list-style: none; margin: 0; padding: 0; width: max-content; }
+.graph-counts {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-bottom: 0.75rem;
+  font-size: 0.8rem;
+}
+.graph-counts li { border-radius: 5px; padding: 0.2rem 0.5rem; background: var(--tint); }
+.graph-counts strong { margin-inline-start: 0.25rem; }
+.graph-branch { display: flex; align-items: center; }
+.graph-branch + .graph-branch { margin-top: 0.75rem; }
+.graph-row { position: relative; display: flex; align-items: center; gap: 1rem; padding: 0.25rem 0 0.25rem 1rem; }
+.graph-row::before, .graph-row::after, .graph-group::after { content: ''; position: absolute; }
+.graph-row::before { inset-inline-start: 0; top: 0; bottom: 0; border-inline-start: 1px solid var(--control-line); }
+.graph-row:first-child::before { top: 50%; }
+.graph-row:last-child::before { bottom: 50%; }
+.graph-row::after { inset-inline-start: 0; top: 50%; width: 1rem; border-top: 1px solid var(--control-line); }
+.graph-node {
+  position: relative;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0.35rem 0.5rem;
+  background: var(--background);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.graph-node + .graph-node::before {
+  content: '';
+  position: absolute;
+  inset-inline-end: 100%;
+  top: 50%;
+  width: calc(1rem + 2px);
+  border-top: 1px solid var(--control-line);
+}
+.graph-group::after { inset-inline-start: 100%; top: 50%; width: 1rem; border-top: 1px solid var(--control-line); }
+.graph-group { margin-inline-end: 1rem; width: 7rem; background: var(--table-heading); font-weight: 650; }
+.graph-job { width: 16rem; display: grid; justify-items: start; gap: 0.2rem; background: var(--surface); }
+.graph-job .entity-trigger { max-width: 100%; padding-inline: 0; }
+.graph-job .actor-chip { max-width: 100%; overflow-wrap: anywhere; }
+.graph-metrics { display: flex; flex-wrap: wrap; gap: 0.15rem 0.65rem; font-size: 0.74rem; overflow-wrap: anywhere; }
+.graph-stage { display: grid; gap: 0.12rem; min-width: 5rem; max-width: 11rem; }
+.graph-group > span, .graph-job .entity-trigger span, .graph-stage-name, .graph-outcome > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-stage-time { font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.graph-current { border-color: var(--accent); background: var(--tint); color: var(--accent-ink); font-weight: 650; }
+.graph-current.possibly-stuck { border-color: var(--failure-ink); }
+.graph-current .stale-badge { justify-self: start; margin: 0.1rem 0 0; }
+.graph-skipped, .graph-outcome { border-style: dashed; }
+.graph-outcome { max-width: 11rem; font-weight: 650; }
+.graph-closed .graph-job { background: var(--background); }
+.graph-closed .entity-trigger { color: var(--muted); }
+@media (max-width: 620px) {
+  .graph-group { width: 5.25rem; }
+  .graph-job { width: 10.5rem; }
+  .graph-scroll { max-height: 26rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-scroll button, .request-form button { transition: none; }
+}
 .panel-top { display: flex; justify-content: space-between; gap: 0.75rem; align-items: center; }
 .muted { color: var(--muted); font-size: 0.87rem; }
 .empty { padding: 0.55rem 0; }

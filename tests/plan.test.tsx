@@ -1,0 +1,445 @@
+import { render } from 'preact'
+import { useLayoutEffect } from 'preact/hooks'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { useEvents } from '../src/hooks/useEvents'
+import { LocaleProvider } from '../src/lib/i18n'
+import type { Event as LivetailEvent } from '../src/protocol'
+import { Workbench } from '../src/workbench/Workbench'
+import { useRequestHistory, type RequestAccess } from '../src/workbench/Requests'
+import {
+  emptyPlan, encodePlanCommand, epicTaskCounts, krProgress, objectiveProgress, PlanStore,
+  quarterKey, quarterNumber, quarterOf, quarterSpan, type Plan, type PlanCommand,
+} from '../src/workbench/plan'
+
+const at = '2027-01-15T12:00:00Z'
+const event = (plan: unknown): LivetailEvent => ({ at: Date.parse(at), data: { type: 'plan', at, plan } })
+const index = (rev: number, objectives: string[] = [], epics: string[] = [], chats: string[] = []) =>
+  event({ kind: 'index', rev, objectives, epics, chats })
+const kr = { id: 'speed', text: 'Find notes faster', base: 10, cur: 5, target: 0, unit: 's', source: 'Timing log' }
+const objective = (id: string, rev: number, title = id) => event({ kind: 'objective', id, rev, title, krs: [kr] })
+const planOf = (...rows: LivetailEvent[]) => {
+  const store = new PlanStore()
+  store.append(rows)
+  return store.snapshot
+}
+
+beforeEach(() => {
+  localStorage.setItem('tc-livetail:locale', 'en')
+  history.replaceState(null, '', '/tc-livetail/?screen=plan#entity=saved-task')
+})
+afterEach(() => {
+  render(null, document.body)
+  localStorage.clear()
+  history.replaceState(null, '', '/tc-livetail/')
+  vi.useRealTimers()
+})
+function mount(element: Parameters<typeof render>[0]) {
+  render(<LocaleProvider>{element}</LocaleProvider>, document.body)
+}
+
+test('uses the highest revisions, index order and membership, including out-of-order and split records', () => {
+  const store = new PlanStore()
+  store.append([objective('a', 4, 'New'), objective('b', 1), objective('orphan', 3), objective('a', 2, 'Old')])
+  expect(store.snapshot).toBe(emptyPlan)
+  store.append([index(4, ['b', 'a', 'b']), index(3, ['orphan'])])
+  expect(store.snapshot.objectives.map(({ title }) => title)).toEqual(['b', 'New'])
+  const common = { kind: 'objective', id: 'a', rev: 6, title: 'Split', parts: 2 }
+  store.append([event({ ...common, part: 2, krs: [{ ...kr, id: 'second' }] })])
+  expect(store.snapshot.objectives[1].rev).toBe(4)
+  store.append([event({ ...common, part: 1, krs: [kr] })])
+  expect(store.snapshot.objectives[1].krs.map(({ id }) => id)).toEqual(['speed', 'second'])
+  const part = { kind: 'index', rev: 7, epics: [], chats: [], parts: 2 }
+  store.append([event({ ...part, part: 2, objectives: [] })])
+  expect(store.snapshot.index?.rev).toBe(4)
+  store.append([event({ ...part, part: 1, objectives: ['a'] })])
+  expect(store.snapshot.index?.rev).toBe(7)
+  expect(store.snapshot.objectives.map(({ id }) => id)).toEqual(['a'])
+})
+
+test('rejects invalid records and omits invalid nested values', () => {
+  const chat = { kind: 'chat', rev: 0, id: 'chat', at, objective: '', state: 'ready', auto: false, text: 'Help', reply: 'Here' }
+  const rows = [
+    event(null), event({ kind: 'index', rev: 2, objectives: [] }), index(0, ['valid', 'bad', 'epic'], ['epic'], ['chat']),
+    objective('bad', 2, ' '.repeat(8)), objective('valid', Infinity), objective('valid', -3),
+    event({ kind: 'objective', rev: 1, id: 'valid', title: 'Valid', krs: [null, { ...kr, id: 'bad name' }, { ...kr, base: '7' }, kr] }),
+    event({ kind: 'epic', rev: 2, id: 'epic', title: 'Bad dates', objective: '', from: '2027Q2', to: '2027Q1', status: 'todo' }),
+    event({ ...chat, rev: 3, at: '2027-02-30T12:00:00Z', ops: [] }),
+    event({ ...chat, ops: [{ op: 'removeKr', id: 'speed' }, { op: 'editKr', id: 'speed', objective: 'valid', cur: 3 }] }),
+  ]
+  const plan = planOf(...rows)
+  expect(plan.index?.rev).toBe(0)
+  expect(plan.objectives.map(({ krs }) => krs)).toEqual([[kr]])
+  expect(plan.epics).toEqual([])
+  expect(plan.chats[0].ops).toEqual([{ op: 'editKr', id: 'speed', objective: 'valid', cur: 3 }])
+  expect(planOf(event({ kind: 'index', rev: 1, objectives: null, epics: [], chats: [] })).index).toBeUndefined()
+})
+
+test('retains plans across a window change and event eviction, and clears them on reset', async () => {
+  vi.useFakeTimers()
+  let api!: ReturnType<typeof useEvents>
+  function Harness() {
+    const state = useEvents(false)
+    useLayoutEffect(() => { api = state }, [state])
+    return null
+  }
+  mount(<Harness />)
+  api.append([objective('a', 1), index(1, ['a'])])
+  await vi.advanceTimersByTimeAsync(300)
+  const original = api.plan
+  api.setWindowMs(5 * 60_000)
+  api.append(Array.from({ length: 100_001 }, () => ({ at: Date.now(), data: {} })))
+  await vi.advanceTimersByTimeAsync(300)
+  expect(api.frame.visible.some(({ event }) => event.data.type === 'plan')).toBe(false)
+  expect(api.plan).toBe(original)
+  const session = api.planSession
+  api.reset()
+  await vi.advanceTimersByTimeAsync(30)
+  expect(api.plan).toBe(emptyPlan)
+  expect(api.planSession).toBe(session + 1)
+})
+
+test('measures progress in both directions, handles equality and extreme finite inputs, and clips spans', () => {
+  expect(krProgress(kr)).toBe(.5)
+  expect(krProgress({ ...kr, cur: -3 })).toBe(1)
+  expect(krProgress({ ...kr, cur: 15 })).toBe(0)
+  expect(krProgress({ ...kr, base: 5, target: 5 })).toBe(1)
+  expect(krProgress({ ...kr, base: 5, target: 5, cur: 4 })).toBe(0)
+  expect(krProgress({ ...kr, base: -Number.MAX_VALUE, cur: 0, target: Number.MAX_VALUE })).toBe(.5)
+  expect(objectiveProgress({ kind: 'objective', rev: 1, id: 'a', title: 'A', krs: [kr, { ...kr, cur: 0 }] })).toBe(.75)
+  const q = quarterOf(new Date(2026, 11, 31))
+  expect(quarterKey(q)).toBe('2026Q4')
+  expect(quarterKey(q + 1)).toBe('2027Q1')
+  expect(quarterNumber('2027Q5')).toBeUndefined()
+  expect(quarterSpan('2026Q3', '2027Q4', q)).toEqual({ column: 2, end: 6 })
+  expect(quarterSpan('2027Q4', '2027Q4', q)).toBeUndefined()
+})
+
+test('serializes every operation with the reserved marker first and validates length and fields', () => {
+  const commands: PlanCommand[] = [
+    { op: 'addObjective', id: 'a', title: 'One' }, { op: 'editObjective', id: 'a', title: 'Two' }, { op: 'removeObjective', id: 'a' },
+    { op: 'addKr', ...kr, objective: 'a' }, { op: 'editKr', id: kr.id, objective: 'a', cur: 7 }, { op: 'removeKr', id: kr.id, objective: 'a' },
+    { op: 'addEpic', id: 'e', title: 'Launch', objective: 'a', from: '2027Q1', to: '2027Q2', status: 'review' },
+    { op: 'editEpic', id: 'e', status: 'done' }, { op: 'removeEpic', id: 'e' },
+    { op: 'ask', id: 'c', text: 'Help', auto: false }, { op: 'apply', id: 'c' }, { op: 'dismiss', id: 'c' },
+  ]
+  for (const command of commands) {
+    const payload = encodePlanCommand(command)!
+    expect(payload.startsWith('{"tcPlan":1,')).toBe(true)
+    expect(JSON.parse(payload)).toEqual({ tcPlan: 1, ...command })
+  }
+  expect(encodePlanCommand({ op: 'editKr', id: 'speed', objective: 'a', cur: NaN })).toBeUndefined()
+  expect(encodePlanCommand({ op: 'editEpic', id: 'e' })).toBeUndefined()
+  expect(encodePlanCommand({ op: 'addObjective', id: 'a', title: '🚀'.repeat(161) })).toBeUndefined()
+  expect(encodePlanCommand({ op: 'addKr', ...kr, objective: 'a', text: '\u0000'.repeat(160),
+    source: '\u0000'.repeat(200), unit: '\u0000'.repeat(20) })).toBeDefined()
+})
+
+function View({ plan, access, send }: { plan: Plan; access: RequestAccess; send: (text: string) => Promise<void> }) {
+  const { frame } = useEvents(false)
+  const history = useRequestHistory(send)
+  return <Workbench frame={frame} theme="dark" controls={null} changeTheme={() => {}} plan={plan}
+    requests={{ ...history, session: 0, access }} planTransport={{ access, send }} />
+}
+const findButton = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+const editInput = (element: HTMLInputElement, value: string) => {
+  element.value = value
+  element.dispatchEvent(new Event('input', { bubbles: true }))
+}
+const submit = (form: HTMLFormElement) => form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+
+test('never sends without an index or for demo, shared or request-disabled connections', () => {
+  const send = vi.fn()
+  for (const access of ['available', 'demo', 'shared', 'unavailable'] as const) {
+    mount(<View plan={access === 'available' ? emptyPlan : planOf(index(0))} access={access} send={send} />)
+    expect(findButton('Add objective').disabled).toBe(true)
+    const form = document.querySelector<HTMLFormElement>('.plan-epic-form')!
+    form.querySelector('input')!.value = 'Would send if enabled'
+    submit(form)
+    expect(document.querySelector('.plan-header-status')?.textContent).toBeTruthy()
+  }
+  expect(send).not.toHaveBeenCalled()
+})
+
+test('retains failed input and ID, waits for plan confirmation, and excludes plan commands from request history', async () => {
+  const send = vi.fn().mockRejectedValueOnce(new Error('Refused')).mockResolvedValue(undefined)
+  const initial = planOf(index(0))
+  mount(<View plan={initial} access="available" send={send} />)
+  findButton('Add objective').click()
+  const editor = () => document.querySelector<HTMLInputElement>('.plan-add-objective input')!
+  await vi.waitFor(() => expect(editor()).not.toBeNull())
+  editInput(editor(), 'Search project')
+  expect(send).not.toHaveBeenCalled()
+  submit(editor().form!)
+  await vi.waitFor(() => expect(document.querySelector('.plan-header [role="status"]')?.textContent).toMatch(/try again/i))
+  expect(editor().value).toBe('Search project')
+  submit(editor().form!)
+  await vi.waitFor(() => expect(document.querySelector('.plan-header [role="status"]')?.textContent).toMatch(/waiting/i))
+  expect(send.mock.calls[0][0]).toBe(send.mock.calls[1][0])
+  const cmd = JSON.parse(send.mock.calls[0][0])
+  expect(cmd).toEqual({ tcPlan: 1, op: 'addObjective', id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/), title: 'Search project' })
+  expect(document.querySelector('.plan-objective')).toBeNull()
+  mount(<View plan={planOf(index(1, [cmd.id]), objective(cmd.id, 1, cmd.title))} access="available" send={send} />)
+  await vi.waitFor(() => expect(document.querySelector('.plan-objective h3')?.textContent).toBe('Search project'))
+  expect(document.querySelector('.plan-header [role="status"]')).toBeNull()
+  findButton('Progress').click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-thread')).not.toBeNull())
+  expect(document.querySelector('.wb-message')).toBeNull()
+  expect(location.hash).toBe('#entity=saved-task')
+})
+
+test('assembles split epic links, validates RunIDs, and encodes link and unlink operations', () => {
+  const header = { kind: 'epic', rev: 2, id: 'item', title: 'Roadmap item', objective: '', from: '2027Q1', to: '2027Q2', status: 'doing' }
+  const store = new PlanStore()
+  store.append([index(1, [], ['item']), event({ ...header, rev: 1 }), event({ ...header, parts: 2, part: 2, tasks: ['r.1', 'r_2', 'bad id'] })])
+  expect(store.snapshot.epics[0].tasks).toEqual([])
+  store.append([event({ ...header, parts: 2, part: 1, tasks: [null, 'r.1', 'r'.repeat(201)] })])
+  expect(store.snapshot.epics[0].tasks).toEqual(['r.1', 'r_2'])
+  for (const op of ['linkTask', 'unlinkTask'] as const) {
+    expect(encodePlanCommand({ op, id: 'item', task: 'r.1' })).toBe(`{"tcPlan":1,"op":"${op}","id":"item","task":"r.1"}`)
+    expect(encodePlanCommand({ op, id: 'item', task: 'bad id' })).toBeUndefined()
+  }
+})
+
+const taskFields = { epic: '', title: 'Check playback', repo: 'example/player',
+  goal: 'Understand startup latency', done: 'Record first frame timing', taskKind: 'investigate' }
+const chatFields = { kind: 'chat', id: 'turn', rev: 2, at, objective: '', state: 'ready',
+  auto: false, thread: 'discussion', draft: false, text: 'Can we measure playback?', reply: 'Measure first frame timing.', refs: [], ops: [] }
+const modernIndex = (chats: string[] = [], tasks: string[] = [], rev = 2) =>
+  event({ kind: 'index', rev, objectives: [], epics: [], chats, tasks })
+const latestTask = (fields = {}) => event({ kind: 'task', id: 'task', rev: 2, ...taskFields, state: 'todo', run: '', error: '', ...fields })
+const ops = [
+  { op: 'addTask', id: 'task', epic: 'epic', repo: 'example/player', title: 'Investigate playback',
+    goal: 'Measure playback', done: 'Record tests', kind: 'investigate' },
+  { op: 'addEpic', id: 'epic', title: 'Playback rollout', objective: 'objective', from: '2027Q1', to: '2027Q2', status: 'todo' },
+  { op: 'addKr', ...kr, objective: 'objective' },
+  { op: 'addObjective', id: 'objective', title: 'Faster playback' },
+]
+
+const buttonText = (label: string, root: ParentNode = document) => [...root.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!
+const discussion = () => document.querySelector<HTMLElement>('#plan-discussion')!
+const editMessage = (value: string) => {
+  const textarea = discussion().querySelector('textarea')!
+  textarea.value = value
+  textarea.dispatchEvent(new Event('input', { bubbles: true }))
+  return textarea
+}
+const keyMessage = (element: HTMLTextAreaElement, options: KeyboardEventInit = {}) =>
+  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options }))
+
+test('combines threaded text, replies, references and operations in part order and preserves repeated legacy content', () => {
+  const store = new PlanStore()
+  const draft = { ...chatFields, draft: true, parts: 2 }
+  store.append([modernIndex(['turn', 'legacy']), event({ ...draft, part: 2, text: ' play?', reply: '\nSecond line',
+    refs: ['example/player: docs/guide.md'], ops: ops.slice(2) })])
+  expect(store.snapshot.chats).toEqual([])
+  store.append([event({ ...draft, part: 1, text: 'Should we', reply: 'First line',
+    refs: ['example/player: README.md'], ops: ops.slice(0, 2) })])
+  const legacy = { ...draft, thread: '', draft: false, id: 'legacy', reply: 'Repeated', text: 'Question' }
+  store.append([event({ ...legacy, part: 2, ops: ops.slice(2) }), event({ ...legacy, part: 1, ops: ops.slice(0, 2) })])
+  expect(store.snapshot.chats.map(({ text, reply, refs }) => ({ text, reply, refs }))).toEqual([
+    { text: 'Should we play?', reply: 'First line\nSecond line', refs: ['example/player: README.md', 'example/player: docs/guide.md'] },
+    { text: 'Question', reply: 'Repeated', refs: [] },
+  ])
+  expect(store.snapshot.chats.map((chat) => chat.ops)).toEqual([ops, ops])
+})
+
+test('validates modern capability, task fields and untrusted references and strips discussion operations', () => {
+  const plan = planOf(modernIndex(['turn', 'bad'], ['task', 'wrong', 'bad-run']),
+    event({ ...chatFields, refs: ['example/player: docs/guide.md', 'example/player: /tmp/readme', 'example/player: docs/../readme', 'no repo: README.md', {}], ops }),
+    event({ ...chatFields, id: 'bad', draft: 'false' }), latestTask(),
+    latestTask({ id: 'wrong', repo: '../player' }), latestTask({ id: 'bad-run', state: 'started', run: '' }))
+  expect(plan.index?.tasks).toEqual(['task', 'wrong', 'bad-run'])
+  expect(plan.tasks.map(({ id }) => id)).toEqual(['task'])
+  expect(plan.chats).toHaveLength(1)
+  expect(plan.chats[0]).toMatchObject({ refs: ['example/player: docs/guide.md'], ops: [] })
+  expect(planOf(event({ kind: 'index', rev: 1, objectives: [], epics: [], chats: [], tasks: null }))).toBe(emptyPlan)
+  expect(encodePlanCommand({ op: 'ask', id: 'a', text: '字'.repeat(2000), auto: false, thread: 't', draft: false })).toBeDefined()
+  expect(encodePlanCommand({ op: 'ask', id: 'a', text: '字'.repeat(2001), auto: false, thread: 't', draft: false })).toBeUndefined()
+})
+
+test('keeps a draft across discussion and screen changes and sends only on a non-IME shortcut', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const plan = planOf(modernIndex(['turn']), event({ ...chatFields, ops }))
+  mount(<View plan={plan} access="available" send={send} />)
+  buttonText('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  expect(discussion().querySelector('button[aria-label="Apply suggestion"]')).toBeNull()
+  expect(buttonText('Create a proposal', discussion()).disabled).toBe(false)
+  expect(discussion().textContent).toContain('Nothing has been created')
+  const text = 'First line\nSecond line'
+  editMessage(text)
+  findButton('New discussion').click()
+  await vi.waitFor(() => expect(discussion().querySelector('textarea')!.value).toBe(''))
+  expect(buttonText('Create a proposal', discussion()).disabled).toBe(true)
+  buttonText(chatFields.text, discussion()).click()
+  await vi.waitFor(() => expect(discussion().querySelector('textarea')!.value).toBe(text))
+  findButton('Progress').click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('.roadmap')!.hidden).toBe(true))
+  findButton('Plan').click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('.roadmap')!.hidden).toBe(false))
+  const textarea = discussion().querySelector('textarea')!
+  expect(textarea.value).toBe(text)
+  expect(keyMessage(textarea)).toBe(true)
+  textarea.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+  keyMessage(textarea, { ctrlKey: true })
+  textarea.dispatchEvent(new Event('compositionend', { bubbles: true }))
+  keyMessage(textarea, { ctrlKey: true, isComposing: true })
+  expect(send).not.toHaveBeenCalled()
+  keyMessage(textarea, { metaKey: true })
+  keyMessage(textarea, { ctrlKey: true })
+  await vi.waitFor(() => expect(discussion().textContent).toContain('Reading projects and thinking'))
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'ask', id: expect.any(String),
+    text, auto: false, thread: 'discussion', draft: false })
+  expect(buttonText('Create a proposal', discussion()).disabled).toBe(true)
+})
+
+test('creates a draft request after an answer, supports failed replies and dismisses a proposal without deleting the discussion', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const plan = planOf(modernIndex(['turn', 'failed']), event(chatFields),
+    event({ ...chatFields, id: 'failed', state: 'failed', reply: 'Temporary problem', text: 'Can we try again?' }))
+  mount(<View plan={plan} access="available" send={send} />)
+  buttonText('Start a discussion').click()
+  await vi.waitFor(() => expect(buttonText('Send again', discussion())).toBeTruthy())
+  buttonText('Send again', discussion()).click()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  const retry = JSON.parse(send.mock.calls[0][0])
+  expect(retry).toMatchObject({ op: 'ask', text: 'Can we try again?', draft: false })
+  expect(retry.id).not.toBe('failed')
+  mount(<View plan={planOf(modernIndex(['turn', retry.id]), event(chatFields), event({ ...chatFields, id: retry.id }))}
+    access="available" send={send} />)
+  await vi.waitFor(() => expect(buttonText('Create a proposal', discussion()).disabled).toBe(false))
+  buttonText('Create a proposal', discussion()).click()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  const proposal = JSON.parse(send.mock.calls[1][0])
+  expect(proposal).toMatchObject({ op: 'ask', thread: 'discussion', draft: true, auto: false })
+  const next = (state: string) => planOf(modernIndex(['turn', retry.id, proposal.id], [], 3), event(chatFields),
+    event({ ...chatFields, id: retry.id }), event({ ...chatFields, id: proposal.id, draft: true, state, rev: state === 'ready' ? 3 : 4, ops }))
+  mount(<View plan={next('ready')} access="available" send={send} />)
+  await vi.waitFor(() => expect(buttonText('Back to discussion', discussion()).disabled).toBe(false))
+  buttonText('Back to discussion', discussion()).click()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+  expect(JSON.parse(send.mock.calls[2][0])).toEqual({ tcPlan: 1, op: 'dismiss', id: proposal.id })
+  mount(<View plan={next('dismissed')} access="available" send={send} />)
+  await vi.waitFor(() => expect(buttonText('Create a proposal', discussion()).disabled).toBe(false))
+  expect(discussion().textContent).toContain(chatFields.text)
+})
+
+test('selects nested dependencies and sends only the checked operation IDs once until a Bot update', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const draft = { ...chatFields, id: 'draft', draft: true, ops }
+  mount(<View plan={planOf(modernIndex(['turn', 'draft']), event(chatFields), event(draft))} access="available" send={send} />)
+  buttonText('Start a discussion').click()
+  const choices = () => [...discussion().querySelectorAll<HTMLInputElement>('.plan-proposal-choice input')]
+  await vi.waitFor(() => expect(choices()).toHaveLength(4))
+  expect(choices().map((node) => node.closest('label')?.textContent)).toEqual([
+    expect.stringContaining('Faster playback'), expect.stringContaining('Playback rollout'),
+    expect.stringContaining('Investigate playback'), expect.stringContaining(kr.text),
+  ])
+  choices()[0].click()
+  await vi.waitFor(() => expect(choices().every((node) => !node.checked)).toBe(true))
+  expect(buttonText('Create 0 selected items', discussion()).disabled).toBe(true)
+  choices()[2].click()
+  await vi.waitFor(() => expect(choices().map((node) => node.checked)).toEqual([true, true, true, false]))
+  const apply = buttonText('Create 3 selected items', discussion())
+  apply.click()
+  apply.click()
+  await vi.waitFor(() => expect(apply.disabled).toBe(true))
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'apply', id: 'draft', only: ['task', 'epic', 'objective'] })
+  expect(discussion().querySelector('[aria-current="step"]')?.textContent).toBe('Proposal')
+  mount(<View plan={planOf(modernIndex(['turn', 'draft'], ['task'], 3), event(chatFields), latestTask(),
+    event({ ...draft, rev: 3, state: 'applied', ops: ops.filter((op) => op.op !== 'addKr') }))} access="available" send={send} />)
+  await vi.waitFor(() => expect(discussion().querySelector('[aria-current="step"]')?.textContent).toBe('Create'))
+})
+
+test('requires a task start confirmation and waits for Bot receipts before allowing an error retry', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const plan = (task = latestTask()) => planOf(modernIndex([], ['task']), task)
+  mount(<View plan={plan()} access="available" send={send} />)
+  const card = () => document.querySelector<HTMLElement>('.plan-task')!
+  buttonText('Start task', card()).click()
+  const dialog = () => document.querySelector<HTMLDialogElement>('#plan-start-task')!
+  await vi.waitFor(() => expect(dialog().open).toBe(true))
+  expect(dialog().textContent).toContain(taskFields.repo)
+  expect(dialog().textContent).toContain(taskFields.goal)
+  expect(dialog().textContent).toContain(taskFields.done)
+  expect(dialog().textContent).toContain('Discord')
+  expect(send).not.toHaveBeenCalled()
+  const start = buttonText('Start task', dialog())
+  start.click()
+  start.click()
+  await vi.waitFor(() => expect(dialog().open).toBe(false))
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'startTask', id: 'task' })
+  expect(buttonText('Start task', card()).disabled).toBe(true)
+  mount(<View plan={plan(latestTask({ rev: 3, state: 'starting' }))} access="available" send={send} />)
+  await vi.waitFor(() => expect(card().textContent).toContain('Starting'))
+  expect(buttonText('Start task', card()).disabled).toBe(true)
+  mount(<View plan={plan(latestTask({ rev: 4, error: 'Discord unavailable' }))} access="available" send={send} />)
+  await vi.waitFor(() => expect(buttonText('Retry start', card()).disabled).toBe(false))
+  expect(card().textContent).toContain('Discord unavailable')
+})
+
+test('hides modern operations on old Bots and renders modern shared and demo data read-only', async () => {
+  const send = vi.fn()
+  mount(<View plan={planOf(index(1))} access="available" send={send} />)
+  expect(buttonText('Start a discussion')).toBeUndefined()
+  expect(document.querySelector('.plan-task-section')).toBeNull()
+  expect(findButton('Plan consultation')).toBeTruthy()
+  const plan = planOf(modernIndex(['draft'], ['task']), latestTask(), event({ ...chatFields, id: 'draft', draft: true, ops }))
+  for (const access of ['demo', 'shared'] as const) {
+    mount(<View plan={plan} access={access} send={send} />)
+    buttonText('View discussions').click()
+    await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+    expect(buttonText('Create 4 selected items', discussion()).disabled).toBe(true)
+    expect(buttonText('Back to discussion', discussion()).disabled).toBe(true)
+    expect(discussion().querySelector('textarea')).toBeNull()
+    expect(buttonText('Start task', document.querySelector('.plan-task')!)).toBeUndefined()
+    expect(buttonText('Edit task definition')).toBeUndefined()
+    findButton('Close consultation').click()
+    await vi.waitFor(() => expect(discussion().hidden).toBe(true))
+  }
+  expect(send).not.toHaveBeenCalled()
+})
+
+test('deduplicates started runs shared by an epic link and a task definition', () => {
+  const plan = planOf(event({ kind: 'index', rev: 2, objectives: [], epics: ['epic'], tasks: ['task', 'todo'], chats: [] }),
+    event({ kind: 'epic', id: 'epic', rev: 2, title: 'Playback', objective: '', from: '2027Q1', to: '2027Q2',
+      status: 'doing', tasks: ['run1', 'run1', 'run2'] }),
+    latestTask({ epic: 'epic', state: 'started', run: 'run1' }), latestTask({ epic: 'epic', id: 'todo' }))
+  expect(epicTaskCounts(plan.epics[0], plan.tasks)).toEqual({ definitions: 2, started: 2 })
+})
+
+test('renders discussion answers as text and confirms before removing a thread', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const answer = '<img src=invalid>\nSecond line'
+  const plan = planOf(modernIndex(['turn']), event({ ...chatFields, reply: answer }))
+  mount(<View plan={plan} access="available" send={send} />)
+  buttonText('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  expect(discussion().querySelector('.plan-answer')?.textContent).toBe(answer)
+  expect(discussion().querySelector('.plan-answer img')).toBeNull()
+  findButton('Delete discussion').click()
+  const dialog = document.querySelector<HTMLDialogElement>('#plan-remove-thread')!
+  await vi.waitFor(() => expect(dialog.open).toBe(true))
+  expect(send).not.toHaveBeenCalled()
+  buttonText('Delete', dialog).click()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'removeThread', id: 'discussion' })
+  mount(<View plan={planOf(modernIndex([], [], 3))} access="available" send={send} />)
+  await vi.waitFor(() => expect(discussion().textContent).not.toContain(chatFields.text))
+})
+
+test('stops waiting after ten minutes and lets the user retry the same message', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const expired = new Date(Date.now() - 601_000).toISOString()
+  const plan = planOf(modernIndex(['turn']), event({ ...chatFields, at: expired, state: 'pending', reply: '' }))
+  mount(<View plan={plan} access="available" send={send} />)
+  buttonText('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().textContent).toContain('The response timed out.'))
+  expect(discussion().querySelector('[role="timer"]')).toBeNull()
+  buttonText('Send again', discussion()).click()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', text: chatFields.text, thread: chatFields.thread, draft: false })
+})

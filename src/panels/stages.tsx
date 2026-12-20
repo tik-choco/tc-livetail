@@ -4,7 +4,7 @@ import { Panel } from '../components/Panel'
 import { Value } from '../components/Value'
 import { visitDurations } from '../entities'
 import { outcomeOrder, outcomeTotals } from '../entity-metrics'
-import { useFormats, useT } from '../lib/i18n'
+import { useFormats, useLocale, useT } from '../lib/i18n'
 import type { PanelSpec } from '../view'
 import { outcomeName, stageColor, stageName, usePanelTitle } from './shared'
 
@@ -45,13 +45,14 @@ function StageRow({ frame, name, open, bottleneck }: {
   frame: PanelFrame; name: string; open?: OpenStage; bottleneck: boolean
 }) {
   const t = useT()
+  const { locale } = useLocale()
   const { number, duration } = useFormats()
   const { model, settings, start, end } = frame
   const visits = model.completed.get(name)!.between(start, end)
   const { median, p90 } = useMemo(() => visitDurations(visits), [visits])
   return <tr class={bottleneck ? 'bottleneck' : undefined}>
     <th scope="row"><span class="stage-tag" style={stageColor(settings.entity, name)}>
-      <span class="swatch" aria-hidden="true" /><Value value={stageName(settings.entity, name, t)} /></span>
+      <span class="swatch" aria-hidden="true" /><Value value={stageName(settings.entity, name, t, locale)} /></span>
       {bottleneck && <span class="bottleneck-badge">{t('panels.bottleneck')}</span>}
     </th>
     <td>{number.format(open?.count ?? 0)}</td>

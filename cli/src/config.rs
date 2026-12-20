@@ -316,6 +316,10 @@ fn validate_view(view: &Value) -> Result<()> {
                                 && !on.as_array().unwrap().is_empty()),
                     "Each view stage needs a name and event types"
                 );
+                ensure!(
+                    stage.get("title").is_none_or(view_title),
+                    "Invalid view stage title"
+                );
             }
         }
         if let Some(done) = entity.get("done") {
@@ -396,6 +400,18 @@ fn validate_view(view: &Value) -> Result<()> {
                         .is_some_and(|tiles| view_list(tiles, 16, view_kpi_tile)
                             && !tiles.as_array().unwrap().is_empty()),
                     "Invalid KPI tiles"
+                );
+            }
+            if panel.get("kind").and_then(Value::as_str) == Some("graph") {
+                ensure!(
+                    panel.get("groupBy").is_none_or(view_path),
+                    "Invalid graph groupBy"
+                );
+                ensure!(
+                    panel
+                        .get("recent")
+                        .is_none_or(|value| view_number(value, 50)),
+                    "Invalid graph recent"
                 );
             }
             ensure!(
@@ -663,5 +679,41 @@ mod tests {
         assert_eq!(config.allow_roots, [root]);
         assert!(Config::parse(r#"allow_roots = ["did:key:invalid"]"#).is_err());
         assert!(Config::parse("").unwrap().allow_roots.is_empty());
+    }
+
+    #[test]
+    fn validates_graph_options_and_stage_titles() {
+        assert!(validate_view(&json!({"panels": [{"kind": "graph"}]})).is_ok());
+        assert!(validate_view(&json!({
+            "entity": {"stages": [
+                {"name": "queued", "on": ["enqueued"], "title": {"en": "Queued", "ja": "待機中", "zh": "排队中"}},
+                {"name": "running", "on": ["started"], "title": "Running"}
+            ]},
+            "panels": [
+                {"kind": "graph", "groupBy": "job.repo", "recent": 50, "title": "Flow"},
+                {"kind": "graph", "recent": 1, "title": {"en": "Flow"}}
+            ]
+        })).is_ok());
+        for panel in [
+            json!({"kind": "graph", "groupBy": "repo..name"}),
+            json!({"kind": "graph", "groupBy": ["repo"]}),
+            json!({"kind": "graph", "recent": 0}),
+            json!({"kind": "graph", "recent": 51}),
+            json!({"kind": "graph", "recent": 1.5}),
+            json!({"kind": "graph", "title": {"ja": true}}),
+        ] {
+            assert!(validate_view(&json!({"panels": [panel]})).is_err());
+        }
+        for title in [
+            json!(" "),
+            json!({}),
+            json!({"fr": "Attente"}),
+            json!({"ja": 7}),
+        ] {
+            assert!(validate_view(&json!({"entity": {"stages": [
+                {"name": "queued", "on": ["enqueued"], "title": title}
+            ]}}))
+            .is_err());
+        }
     }
 }

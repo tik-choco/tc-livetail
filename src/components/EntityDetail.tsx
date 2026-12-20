@@ -2,7 +2,7 @@ import { memo } from 'preact/compat'
 import { useMemo, useState } from 'preact/hooks'
 import type { PanelFrame } from './Dashboard'
 import type { Entity, IndexedEvent } from '../entities'
-import { useFormats, useT } from '../lib/i18n'
+import { useFormats, useLocale, useT } from '../lib/i18n'
 import { collectLinks } from '../links'
 import { eventValue, valueLabel, type Settings } from '../view'
 import { ActorChip, EntityFlags, outcomeName, Pagination, stageName, usePagination } from '../panels/shared'
@@ -55,6 +55,7 @@ const EventItem = memo(function EventItem({ item, settings, fields }: {
 function DetailContent({ entity, frame }: { entity: Entity; frame: PanelFrame }) {
   const { model, settings, end } = frame
   const t = useT()
+  const { locale } = useLocale()
   const { compact, dateTime, duration, number } = useFormats()
   const config = settings.entity
   const fields = config.detailFields ?? config.fields
@@ -68,7 +69,7 @@ function DetailContent({ entity, frame }: { entity: Entity; frame: PanelFrame })
   const links = useMemo(() => collectLinks(events.slice(0, eventCount).map(({ event }) => event.data)), [events, eventCount])
   const pagination = usePagination(eventCount)
   const status = entity.closed ? outcomeName(entity.closed.outcome, t)
-    : entity.current ? stageName(config, entity.current.stage, t) : t('panels.unspecified')
+    : entity.current ? stageName(config, entity.current.stage, t, locale) : t('panels.unspecified')
   return <div class="detail-content">
     <div class="detail-meta">
       <Value className="type" value={status} />
@@ -90,7 +91,7 @@ function DetailContent({ entity, frame }: { entity: Entity; frame: PanelFrame })
     {entity.visits.length > 0 && <section>
       <h3>{t('detail.visits')}</h3>
       <ol class="detail-visits">{entity.visits.map(({ stage, start, end: finished }, index) =>
-        <li key={index}><strong><Value value={stageName(config, stage, t)} /></strong>
+        <li key={index}><strong><Value value={stageName(config, stage, t, locale)} /></strong>
           <time dateTime={new Date(start).toISOString()}>{dateTime.format(start)}</time><span aria-hidden="true"> → </span>
           {finished === undefined ? t('panels.now') : <time dateTime={new Date(finished).toISOString()}>{dateTime.format(finished)}</time>}
           <span class="detail-duration">{duration((finished ?? end) - start)}</span>

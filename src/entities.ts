@@ -70,6 +70,7 @@ export class EntityModel {
       }
       if (panel.kind === 'outcomes' && panel.by && !flagName(panel.by)) this.fields.add(panel.by)
       if (panel.kind === 'timeline') this.fields.add(panel.laneBy)
+      if (panel.kind === 'graph') this.fields.add(panel.groupBy)
       if (panel.kind === 'active') {
         for (const column of panel.columns) {
           if (!['id', 'label', 'stage', 'elapsed', 'total', 'entered', 'flags'].includes(column)

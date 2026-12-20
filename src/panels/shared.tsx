@@ -102,7 +102,9 @@ export function colorStyle(index: number): CSSProperties {
   return { '--series-color': `var(--series-${index % 8})` }
 }
 
-export function stageName(settings: EntitySettings, stage: string, t: TFunc) {
+export function stageName(settings: EntitySettings, stage: string, t: TFunc, locale: Locale) {
+  const title = localizedTitle(settings.stages.find(({ name }) => name === stage)?.title, locale)
+  if (title) return title
   if (settings.defaultStages) {
     if (stage === 'queued') return t('panels.queued')
     if (stage === 'running') return t('panels.running')

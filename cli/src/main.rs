@@ -1,6 +1,8 @@
+mod inbox;
 mod ipc;
 mod net;
 mod service;
+mod share;
 
 // The executable owns the transport and local control socket.
 use anyhow::{ensure, Result};
@@ -13,10 +15,7 @@ use livetail::{
 use std::{collections::HashSet, path::PathBuf};
 
 #[derive(Parser)]
-#[command(
-    name = "livetail",
-    about = "Stream local JSONL logs to paired browsers"
-)]
+#[command(name = "livetail", about = "Stream local JSONL logs to browsers")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -24,25 +23,51 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Follow JSONL files and serve paired browsers.
+    /// Follow JSONL files and serve paired or shared browsers.
     Serve {
         /// JSONL file to follow. Repeat for multiple sources.
         #[arg(long, required = true, allow_hyphen_values = true)]
         file: Vec<PathBuf>,
+        /// Append requests from paired browsers to this private JSONL file.
+        #[arg(long)]
+        inbox: Option<PathBuf>,
         /// Comma-separated fields to forward.
         #[arg(long, allow_hyphen_values = true)]
         fields: Option<String>,
         /// Maximum characters in each forwarded string (1 to 8192).
         #[arg(long, value_parser = clap::value_parser!(u16).range(1..=8192))]
         max_string_chars: Option<u16>,
+        /// Enable a shared, read-only viewing room and print its invite link.
+        #[arg(long)]
+        share: bool,
+        /// Maximum simultaneous shared viewing sessions.
+        #[arg(long, requires = "share", default_value_t = 30, value_parser = clap::value_parser!(u16).range(1..=100))]
+        share_limit: u16,
+        /// Override mistlib's connection limit when sharing (engine default: 30).
+        #[arg(long, requires = "share", value_parser = clap::value_parser!(u32).range(1..))]
+        share_max_connections: Option<u32>,
+        /// Override mistlib's relay hop count when sharing (engine default: 2).
+        #[arg(long, requires = "share")]
+        share_hops: Option<u32>,
     },
     /// Show a code and approve a browser.
     Pair,
+    /// Manage the running shared viewing room.
+    Share {
+        #[command(subcommand)]
+        command: ShareCommand,
+    },
     /// Manage paired browsers.
     Peers {
         #[command(subcommand)]
         command: PeerCommand,
     },
+}
+
+#[derive(Subcommand)]
+enum ShareCommand {
+    /// Replace the room and keys and print a new invite link.
+    Rotate,
 }
 
 #[derive(Subcommand)]
@@ -61,8 +86,13 @@ fn main() -> Result<()> {
         }
         Some(Command::Serve {
             file,
+            inbox,
             fields,
             max_string_chars,
+            share,
+            share_limit,
+            share_max_connections,
+            share_hops,
         }) => {
             let dir = state::config_dir()?;
             let config = Config::load(&dir)?;
@@ -80,6 +110,9 @@ fn main() -> Result<()> {
                     Ok(allowed)
                 })
                 .transpose()?;
+            let inbox = inbox
+                .map(|path| inbox::Inbox::new(path, &file))
+                .transpose()?;
             let tails = Tails::new(
                 file,
                 Filter {
@@ -89,7 +122,22 @@ fn main() -> Result<()> {
                 },
                 config.history_hours,
             )?;
-            service::run(&dir, config, tails)?;
+            service::run(
+                &dir,
+                config,
+                tails,
+                inbox,
+                share.then_some(usize::from(share_limit)),
+                net::TransportOverrides {
+                    max_connections: share_max_connections,
+                    hops: share_hops,
+                },
+            )?;
+        }
+        Some(Command::Share {
+            command: ShareCommand::Rotate,
+        }) => {
+            println!("{}", ipc::rotate(&state::config_dir()?)?);
         }
         Some(Command::Pair) => ipc::pair(&state::config_dir()?)?,
         Some(Command::Peers {
@@ -123,6 +171,84 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parses_shared_viewing_commands() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args);
+        let Some(Command::Serve {
+            share: true,
+            share_limit,
+            ..
+        }) = parse(&["livetail", "serve", "--file", "events.jsonl", "--share"])
+            .unwrap()
+            .command
+        else {
+            panic!("expected shared serving");
+        };
+        assert_eq!(share_limit, 30);
+        assert!(parse(&[
+            "livetail",
+            "serve",
+            "--file",
+            "events.jsonl",
+            "--share",
+            "--share-limit",
+            "20"
+        ])
+        .is_ok());
+        assert!(parse(&[
+            "livetail",
+            "serve",
+            "--file",
+            "events.jsonl",
+            "--share-limit",
+            "20"
+        ])
+        .is_err());
+        assert!(parse(&["livetail", "share", "rotate"]).is_ok());
+    }
+
+    #[test]
+    fn forwards_only_explicit_share_transport_overrides() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args);
+        let settings = |options: &[&str]| {
+            let mut args = vec!["livetail", "serve", "--file", "events.jsonl", "--share"];
+            args.extend_from_slice(options);
+            let Some(Command::Serve {
+                share_max_connections,
+                share_hops,
+                ..
+            }) = parse(&args).unwrap().command
+            else {
+                panic!("expected shared serving");
+            };
+            net::TransportOverrides {
+                max_connections: share_max_connections,
+                hops: share_hops,
+            }
+            .settings()
+        };
+        let default = settings(&[]);
+        assert!(default.get("maxConnectionCount").is_none());
+        assert!(default.get("hopCount").is_none());
+        let configured = settings(&["--share-max-connections", "64", "--share-hops", "0"]);
+        assert_eq!(configured["maxConnectionCount"], 64);
+        assert_eq!(configured["hopCount"], 0);
+        assert_eq!(configured["signaling"], default["signaling"]);
+        for option in ["--share-max-connections", "--share-hops"] {
+            assert!(parse(&["livetail", "serve", "--file", "events.jsonl", option, "4"]).is_err());
+        }
+        assert!(parse(&[
+            "livetail",
+            "serve",
+            "--file",
+            "events.jsonl",
+            "--share",
+            "--share-max-connections",
+            "0"
+        ])
+        .is_err());
+    }
+
+    #[test]
     fn parses_existing_commands_and_serve_options() {
         let cli = Cli::try_parse_from([
             "livetail",
@@ -131,6 +257,8 @@ mod tests {
             "-events.jsonl",
             "--file",
             "changes.jsonl",
+            "--inbox",
+            "requests.jsonl",
             "--fields",
             "type,id",
             "--max-string-chars",
@@ -139,8 +267,10 @@ mod tests {
         .unwrap();
         let Some(Command::Serve {
             file,
+            inbox,
             fields,
             max_string_chars,
+            ..
         }) = cli.command
         else {
             panic!("expected serve");
@@ -153,6 +283,7 @@ mod tests {
             ]
         );
         assert_eq!(fields.as_deref(), Some("type,id"));
+        assert_eq!(inbox, Some(PathBuf::from("requests.jsonl")));
         assert_eq!(max_string_chars, Some(8192));
         assert!(Cli::try_parse_from(["livetail", "pair"]).is_ok());
         assert!(Cli::try_parse_from(["livetail", "peers", "list"]).is_ok());

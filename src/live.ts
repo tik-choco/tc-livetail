@@ -4,10 +4,12 @@ import { acquireRoom, currentNodeId, ensureMistNode, subscribeRoom } from './lib
 import { errorKey, UiError, type Key } from './lib/i18n/errors'
 import {
   type Bytes, type Cursor, type Event, type Signer, type Wire, type Channel,
-  ClientHello, decode, did, encode, fingerprint, integer, maxWire, object, pairPsk,
+  binary, ClientHello, decode, did, encode, fingerprint, integer, maxPlaintext, maxWire, object, pairPsk,
   parseWire, roomFor, streamView, string, validId, wireBytes,
 } from './protocol'
 import { identity, savePair, type Pair } from './store'
+import { SharedConnection } from './share-live'
+import type { ShareAccess } from './share-protocol'
 
 export interface PeerCheck {
   did: string
@@ -20,13 +22,16 @@ interface Callbacks {
   status: (key: Key, reason?: Key) => void
   check: (peer: PeerCheck, decide: (allow: boolean) => void) => void
   paired: (peer: Pair) => void
-  view: (settings: unknown, cursor: Cursor, gap: boolean, replaying?: boolean) => void
+  view: (settings: unknown, cursor: Cursor, gap: boolean, replaying?: boolean, requests?: boolean) => void
   events: (events: Event[], cursor: Cursor, replayDone: boolean) => void
   removed: (did: string) => void
 }
 
 type Options = { pairing: true } | { pairing: false; pair: Pair; cursor?: Cursor }
 type End = { pair?: Pair; reason?: Key; terminal?: boolean }
+
+export const requestLimit = 4_000
+const requestTimeoutMs = 20_000
 
 const closeReasons = new Map<string, Key>([
   ['Pair expired', 'status.pairExpired'],
@@ -58,6 +63,8 @@ class Attempt {
   private replayUntil?: number
   private approved = false
   private remoteApproved = false
+  private requestsEnabled = false
+  private readonly pendingRequests = new Map<string, (error?: Error) => void>()
 
   private readonly input: {
     room: string
@@ -92,6 +99,7 @@ class Attempt {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    for (const finish of this.pendingRequests.values()) finish(new Error('Host disconnected'))
     this.candidates.clear()
     this.unsubscribe?.()
     if (delay && this.release) setTimeout(this.release, delay)
@@ -188,7 +196,7 @@ class Attempt {
     } else if (this.input.options.pairing) {
       await this.pairRecord(record)
     } else {
-      this.deadline(25, 'status.hostUnresponsive')
+      if (record.t !== 'request_result') this.deadline(25, 'status.hostUnresponsive')
       await this.privateRecord(record)
     }
   }
@@ -211,14 +219,23 @@ class Attempt {
   }
 
   private async privateRecord(record: Record<string, unknown>) {
+    if (record.t === 'request_result') {
+      if (typeof record.id === 'string' && typeof record.ok === 'boolean') {
+        this.pendingRequests.get(record.id)?.(record.ok ? undefined : new Error('Host rejected request'))
+      }
+      return
+    }
     const view = streamView(record, this.cursor)
     if (view) {
+      const firstView = view.initial && this.cursor === undefined
       this.cursor = view.cursor
       if (view.initial) {
         const { replayUntil } = view
         this.replayUntil = replayUntil !== undefined && replayUntil > view.cursor.cursor ? replayUntil : undefined
       }
-      this.input.callbacks.view(view.settings, view.cursor, view.gap, view.initial ? this.replayUntil !== undefined : undefined)
+      if (firstView) this.requestsEnabled = record.requests === true
+      this.input.callbacks.view(view.settings, view.cursor, view.gap, view.initial ? this.replayUntil !== undefined : undefined,
+        firstView ? this.requestsEnabled : undefined)
       if (view.initial) this.input.callbacks.status('status.connected')
       return
     }
@@ -244,6 +261,30 @@ class Attempt {
     if (replayDone) this.replayUntil = undefined
     this.input.callbacks.events(events, this.cursor, replayDone)
     await this.send({ t: 'ack', cursor })
+  }
+
+  get acceptsRequests() {
+    return !this.closed && this.requestsEnabled
+  }
+
+  request(id: string, text: string): Promise<void> {
+    if (!this.acceptsRequests) return Promise.reject(new Error('Host does not accept requests'))
+    if (this.pendingRequests.has(id)) return Promise.reject(new Error('Request already pending'))
+    const record = { t: 'request', id, text }
+    if (binary(record).length > maxPlaintext) return Promise.reject(new Error('Request frame is too large'))
+    return new Promise((resolve, reject) => {
+      const finish = (error?: Error) => {
+        clearTimeout(timer)
+        this.pendingRequests.delete(id)
+        if (error) reject(error)
+        else resolve()
+      }
+      const timer = setTimeout(() => finish(new Error('Request timed out')), requestTimeoutMs)
+      this.pendingRequests.set(id, finish)
+      this.enqueue(async () => {
+        if (this.pendingRequests.get(id) === finish) await this.send(record)
+      })
+    })
   }
 
   private approve(allow: boolean) {
@@ -276,6 +317,8 @@ class Attempt {
 export class LiveClient {
   private generation = 0
   private attempt?: Attempt
+  private shared?: SharedConnection
+  private readonly retryIds = new Map<string, string>()
 
   private readonly callbacks: Callbacks
 
@@ -287,10 +330,31 @@ export class LiveClient {
     this.generation++
     this.attempt?.end()
     this.attempt = undefined
+    this.shared?.stop()
+    this.shared = undefined
+    this.retryIds.clear()
+  }
+
+  async request(input: string): Promise<void> {
+    const text = input.trim()
+    if (!text || [...text].length > requestLimit) throw new Error('Invalid request text')
+    const attempt = this.attempt
+    if (!attempt?.acceptsRequests) throw new Error('Host does not accept requests')
+    const id = this.retryIds.get(text) ?? crypto.randomUUID()
+    this.retryIds.set(text, id)
+    await attempt.request(id, text)
+    if (this.retryIds.get(text) === id) this.retryIds.delete(text)
   }
 
   revoke(did: string) {
     return this.attempt?.requestRevoke(did) ?? false
+  }
+
+  share(access: ShareAccess) {
+    this.stop()
+    const shared = new SharedConnection(access, this.callbacks)
+    this.shared = shared
+    shared.start()
   }
 
   pair(code: string) {

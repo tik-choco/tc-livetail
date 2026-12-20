@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 pub const MAX_WIRE: usize = 24_576;
-const MAX_PLAINTEXT: usize = 16_384;
+pub const MAX_PLAINTEXT: usize = 16_384;
 const VERSION: u8 = 1;
 const CONTEXT: &str = "livetail/v1/";
 
@@ -257,6 +257,8 @@ pub enum Record {
         gap: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         replay_until: Option<u64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        requests: bool,
     },
     ViewUpdate {
         settings: Value,
@@ -267,6 +269,14 @@ pub enum Record {
     },
     Ack {
         cursor: u64,
+    },
+    Request {
+        id: String,
+        text: String,
+    },
+    RequestResult {
+        id: String,
+        ok: bool,
     },
     Close {
         reason: String,
@@ -478,6 +488,37 @@ mod tests {
             client.agree(s, &client_psk, hash, Role::Client).unwrap(),
             server.agree(c, &psk, hash, Role::Server).unwrap(),
         )
+    }
+
+    #[test]
+    fn advertises_requests_only_for_enabled_views() {
+        for requests in [false, true] {
+            let record = Record::View {
+                settings: json!({}),
+                stream: "stream".into(),
+                cursor: 0,
+                gap: false,
+                replay_until: None,
+                requests,
+            };
+            let json = serde_json::to_value(record).unwrap();
+            assert_eq!(json.get("requests"), requests.then_some(&Value::Bool(true)));
+            assert!(matches!(serde_json::from_value::<Record>(json).unwrap(),
+                Record::View { requests: enabled, .. } if enabled == requests));
+        }
+    }
+
+    #[test]
+    fn seals_request_records_within_the_existing_plaintext_cap() {
+        let (mut client, mut server) = channels(pair_psk("0123-4567-89AB-CDEF").unwrap());
+        let request = |text| json!({"t": "request", "id": "r1", "text": text});
+        assert!(client.seal(&request("\u{0001}".repeat(4000))).is_err());
+        let text = "😀".repeat(4000);
+        let frame = client.seal(&request(text.clone())).unwrap();
+        assert!(
+            matches!(server.open(frame).unwrap(), Record::Request { id, text: received }
+            if id == "r1" && received == text)
+        );
     }
 
     #[test]
