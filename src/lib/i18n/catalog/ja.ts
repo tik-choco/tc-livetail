@@ -210,6 +210,8 @@ export default {
     share: "委譲実績",
     workerName: "worker-{n}",
     workerCount: "worker",
+    moreWorkers: "残り{count}件",
+    fewerWorkers: "worker を折りたたむ",
     worker_running: "実行中",
     worker_done: "完了",
     worker_failed: "失敗",

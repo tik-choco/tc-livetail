@@ -210,6 +210,8 @@ export default {
     share: "Delegation share",
     workerName: "Worker {n}",
     workerCount: "Workers",
+    moreWorkers: "{count} more",
+    fewerWorkers: "Show fewer workers",
     worker_running: "Running",
     worker_done: "Done",
     worker_failed: "Failed",

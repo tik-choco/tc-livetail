@@ -94,6 +94,16 @@ export function workerName(worker: Worker, t: ReturnType<typeof useT>) {
   return worker.n === undefined ? worker.id : t('workbench.workerName', { n: worker.n })
 }
 
+export function workerPreview(workers: readonly Worker[], expanded: boolean) {
+  const limit = 3
+  const remaining = Math.max(0, workers.length - limit)
+  if (!remaining) return { visible: workers, remaining }
+  // Worker events carry a snapshot time and elapsed duration.
+  const started = (worker: Worker) => worker.at - (worker.elapsedMs ?? 0)
+  const newest = [...workers].sort((a, b) => started(b) - started(a))
+  return { visible: expanded ? newest : newest.slice(0, limit), remaining }
+}
+
 export function workerElapsed(worker: Worker, now: number, format: ReturnType<typeof useWorkbenchFormats>) {
   const elapsed = worker.state === 'running' ? (worker.elapsedMs ?? 0) + Math.max(0, now - worker.at) : worker.elapsedMs
   if (worker.limitMinutes === undefined) return format.elapsed(elapsed)

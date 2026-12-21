@@ -210,6 +210,8 @@ export default {
     share: "委派占比",
     workerName: "工作器 {n}",
     workerCount: "工作器",
+    moreWorkers: "还有{count}个",
+    fewerWorkers: "收起工作器",
     worker_running: "运行中",
     worker_done: "完成",
     worker_failed: "失败",

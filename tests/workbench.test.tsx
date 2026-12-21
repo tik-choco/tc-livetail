@@ -11,6 +11,7 @@ import { LocaleProvider } from '../src/lib/i18n'
 import type { Event } from '../src/protocol'
 import { settingsFrom } from '../src/view'
 import { filterTasks, groupTasks, latestTelemetry, minute, modelBadge, taskIssues, workbenchData, workbenchMetrics } from '../src/workbench/data'
+import { workbenchDemoEvents, workbenchDemoView } from '../src/workbench/demo'
 import { Requests, requestAccess, useRequestHistory } from '../src/workbench/Requests'
 import { Workbench } from '../src/workbench/Workbench'
 import { PlanStore } from '../src/workbench/plan'
@@ -34,14 +35,14 @@ function frameFor(events: readonly Event[], input: unknown = view): PanelFrame {
   return { settings, model, start: now - 60 * minute, end: now, open: [...model.open], visible, series, incoming: new Set() }
 }
 
-function mount(element: Parameters<typeof render>[0]) {
-  localStorage.setItem('tc-livetail:locale', 'en')
+function mount(element: Parameters<typeof render>[0], locale = 'en') {
+  localStorage.setItem('tc-livetail:locale', locale)
   render(<LocaleProvider>{element}</LocaleProvider>, document.body)
 }
 
-function mountWorkbench(frame: PanelFrame) {
+function mountWorkbench(frame: PanelFrame, locale?: string) {
   mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null}
-    requests={{ session: 0, access: 'demo', send: vi.fn(), entries: [] }} />)
+    requests={{ session: 0, access: 'demo', send: vi.fn(), entries: [] }} />, locale)
 }
 
 afterEach(() => {
@@ -226,6 +227,112 @@ function stepEvent(ago: number, id: string, state: unknown, extra: object = {}, 
   return activityEvent(ago, { type: 'step', task, repo: 'owner/web', step: { id, kind: 'test', state, ...extra } })
 }
 
+test('highlights only a hovered or focused graph node and its immediate connections', async () => {
+  mountWorkbench(frameFor([
+    ...workbenchDemoEvents(now),
+    event(4, { task: 'publishing', name: 'Publish without workers', type: 'publishing' }),
+  ], workbenchDemoView))
+  const graph = document.querySelector('.wb-graph')!
+  const nodes = [...graph.querySelectorAll<HTMLButtonElement>('.wb-node, .wb-child-node')]
+  const system = (name: string) => graph.querySelector<HTMLButtonElement>(`.wb-node[data-tone="${name}"]:not(.wb-task-node)`)!
+  const taskNodes = nodes.filter((node) => node.matches('.wb-task-node'))
+  const worker = graph.querySelector<HTMLButtonElement>('.wb-worker-node')!
+  const workerTask = worker.parentElement!.querySelector<HTMLButtonElement>('.wb-task-node')!
+  const report = graph.querySelector<HTMLButtonElement>('.wb-child-node[data-tone="report"]')!
+  const action = graph.querySelector<HTMLButtonElement>('.wb-action-node')!
+  const publishTask = taskNodes.find((node) => node.title.startsWith('Publish without workers'))!
+
+  function expectNear(expected: HTMLButtonElement[], pathCount: number) {
+    expect(nodes.filter((node) => node.hasAttribute('data-near'))).toEqual(nodes.filter((node) => expected.includes(node)))
+    expect(graph.querySelectorAll('.wb-edges path[data-near]')).toHaveLength(pathCount)
+  }
+  async function hover(node: HTMLButtonElement, expected: HTMLButtonElement[], pathCount: number) {
+    node.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
+    await vi.waitFor(() => expectNear(expected, pathCount))
+    expect(graph.hasAttribute('data-focus')).toBe(true)
+    node.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }))
+    await vi.waitFor(() => expect(graph.hasAttribute('data-focus')).toBe(false))
+    expectNear([], 0)
+  }
+  const queue = system('queue')
+  await hover(queue, [queue, system('intake'), system('balancer'), ...taskNodes], taskNodes.length + 2)
+  const children = [...workerTask.parentElement!.querySelectorAll<HTMLButtonElement>('.wb-child-node')]
+  await hover(workerTask, [workerTask, queue, ...children], children.length + 1)
+  await hover(publishTask, [publishTask, queue, system('develop')], 2)
+  const returns = Number(!!graph.querySelector('.wb-edges .wb-return'))
+  await hover(system('discord'), [system('discord'), system('intake'), ...(returns ? [system('develop')] : [])], 1 + returns)
+  await hover(system('deploy'), [system('deploy'), system('main')], 1)
+
+  for (const child of [worker, report, action]) {
+    child.focus()
+    const parent = child.parentElement!.querySelector<HTMLButtonElement>('.wb-task-node')!
+    await vi.waitFor(() => expectNear([child, parent], 1))
+    expect(graph.hasAttribute('data-focus')).toBe(true)
+    child.blur()
+    await vi.waitFor(() => expect(graph.hasAttribute('data-focus')).toBe(false))
+    expectNear([], 0)
+  }
+  queue.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  worker.focus()
+  await vi.waitFor(() => expectNear([worker, workerTask], 1))
+  worker.blur()
+  await vi.waitFor(() => expect(graph.getAttribute('data-focus')).toBe('queue'))
+  worker.focus()
+  await vi.waitFor(() => expectNear([worker, workerTask], 1))
+  graph.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 20, clientY: 20 }))
+  graph.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 50, clientY: 50 }))
+  await vi.waitFor(() => expect(graph.hasAttribute('data-moving')).toBe(true))
+  expect(graph.hasAttribute('data-focus')).toBe(false)
+  expectNear([], 0)
+  graph.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 1 }))
+  await vi.waitFor(() => expectNear([worker, workerTask], 1))
+})
+
+test('expands and collapses a task’s latest worker preview independently in the graph and tree', async () => {
+  const worker = (n: number, at: number, elapsedMs?: number, task = 'batch') =>
+    activityEvent(at, { task, type: 'worker', worker: { id: `worker-${n}`, n, state: 'done', elapsedMs } })
+  mountWorkbench(frameFor([
+    event(20, { task: 'batch', repo: 'owner/web', name: 'Batch', type: 'working' }),
+    event(19, { task: 'other', repo: 'owner/web', name: 'Other', type: 'working' }),
+    worker(1, 8), worker(2, 1, 11 * minute), worker(3, 6), worker(4, 3), worker(5, 2),
+    ...[1, 2, 3, 4, 5].map((n) => worker(n, n, undefined, 'other')),
+  ]), 'ja')
+
+  const graph = document.querySelector('.wb-task-node[title^="Batch"]')!.parentElement!
+  const tree = document.querySelector('.wb-task-row[title^="Batch"]')!.closest('li')!
+  const other = document.querySelector('.wb-task-node[title^="Other"]')!.parentElement!
+  const otherTree = document.querySelector('.wb-task-row[title^="Other"]')!.closest('li')!
+  const scene = document.querySelector<HTMLElement>('.wb-scene')!
+  await vi.waitFor(() => expect(scene.hasAttribute('data-compact')).toBe(true))
+  const collapsedHeight = parseFloat(scene.style.height)
+
+  for (const [scope, rows, toggle] of [
+    [graph, '.wb-worker-node', '.wb-worker-more-node'], [tree, '.wb-worker-row', '.wb-worker-more'],
+  ] as const) {
+    const names = () => [...scope.querySelectorAll(rows)].map((row) => row.textContent?.match(/worker-\d+/)?.[0])
+    const button = scope.querySelector<HTMLButtonElement>(toggle)!
+    expect(names()).toEqual(['worker-5', 'worker-4', 'worker-3'])
+    expect(button.textContent).toBe('残り2件')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    button.click()
+    await vi.waitFor(() => expect(names()).toEqual(['worker-5', 'worker-4', 'worker-3', 'worker-1', 'worker-2']))
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(other.querySelectorAll('.wb-worker-node')).toHaveLength(3)
+    expect(otherTree.querySelectorAll('.wb-worker-row')).toHaveLength(3)
+    if (scope === graph) {
+      expect(parseFloat(scene.style.height)).toBeGreaterThan(collapsedHeight)
+      expect(tree.querySelectorAll('.wb-worker-row')).toHaveLength(3)
+    } else {
+      expect(graph.querySelectorAll('.wb-worker-node')).toHaveLength(3)
+    }
+    button.click()
+    await vi.waitFor(() => expect(names()).toEqual(['worker-5', 'worker-4', 'worker-3']))
+    expect(button.textContent).toBe('残り2件')
+  }
+  expect(tree.querySelector('.wb-worker-row .wb-dot')).toBeNull()
+  expect(tree.querySelector('.wb-worker-row svg[aria-hidden="true"]')).not.toBeNull()
+})
+
 test('validates step records and keeps the latest valid step per task and ID', () => {
   const store = new ActivityStore()
   store.append([
@@ -329,9 +436,11 @@ test('names each work phase in the flow, tree and details while retaining the co
   mountWorkbench(frameFor(phases.map(([type], index) => event(index + 1, { task: type, name: type, type }))))
   for (const [, label] of phases) {
     expect([...document.querySelectorAll('.wb-task-node small')].some((node) => node.textContent?.startsWith(label + ' · '))).toBe(true)
-    expect(document.querySelector(`.wb-task-row[aria-description="${label}"]`)).not.toBeNull()
+    const row = document.querySelector<HTMLButtonElement>(`.wb-task-row[aria-description="Running · ${label}"]`)!
+    expect(row.querySelector('.wb-dot')).toBeNull()
+    expect(row.querySelector('.wb-stage-icon')?.getAttribute('title')).toBe(`Running · ${label}`)
   }
-  document.querySelector<HTMLButtonElement>('.wb-task-row[aria-description="Checking"]')!.click()
+  document.querySelector<HTMLButtonElement>('.wb-task-row[aria-description="Running · Checking"]')!.click()
   await vi.waitFor(() => expect(document.querySelector('.wb-detail dd')?.textContent).toBe('Checking'))
 })
 

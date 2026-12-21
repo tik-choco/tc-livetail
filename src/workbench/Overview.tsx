@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, JSX } from 'preact'
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
@@ -6,13 +6,15 @@ import type { EntitySettings } from '../view'
 import type { Step, Worker } from './activity'
 import { dash, milestones, type Milestone, type Task, type workbenchData } from './data'
 import { Icon, type IconName } from './Icon'
-import { phaseLabel, repoName, stepIcon, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerTone } from './presentation'
+import { phaseLabel, repoName, stepIcon, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
 import { graphStep, stepElapsed } from './steps'
 
 export type SystemNode = 'discord' | 'intake' | 'queue' | 'balancer' | Milestone
 export type InspectChild = (task: Task, child: { worker: string } | { report: true } | { steps: true }, element: HTMLElement) => void
 type Point = { x: number; y: number }
 type Pan = Point & { zoom: number }
+type Edge = { from: string; to: string; d: string; tone?: string; animated?: boolean; returnPath?: boolean }
+type NodeInteraction = Pick<JSX.IntrinsicElements['button'], 'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'> & { 'data-near'?: boolean }
 const desktopWidth = 980
 const flow = (from: Point, to: Point) => {
   const offset = (to.x - from.x) / 2
@@ -20,7 +22,7 @@ const flow = (from: Point, to: Point) => {
 }
 
 function layoutTasks(tasks: readonly Task[], compact: boolean, workers: ReadonlyMap<string, readonly Worker[]>,
-  steps: ReadonlyMap<string, readonly Step[]>) {
+  steps: ReadonlyMap<string, readonly Step[]>, allWorkers: Readonly<Record<string, boolean>>) {
   const repos = new Map<string, Task[]>()
   for (const task of [...tasks].sort((a, b) => (a.started ?? 0) - (b.started ?? 0))) {
     if (!repos.has(task.repo ?? '')) repos.set(task.repo ?? '', [])
@@ -36,8 +38,9 @@ function layoutTasks(tasks: readonly Task[], compact: boolean, workers: Readonly
   const groups = [...repos.values()].map((items) => {
     const groupTop = top
     const nodes = items.map((task) => {
-      const children = workers.get(task.runId) ?? []
-      const count = children.length + Number(task.research)
+      const expanded = allWorkers[task.key] ?? false
+      const { visible, remaining } = workerPreview(workers.get(task.runId) ?? [], expanded)
+      const count = visible.length + Number(remaining > 0) + Number(task.research)
       const action = actions.get(task.key)
       const gap = compact || action ? 52 : 84
       const actionSlot = action ? 88 : 0
@@ -49,9 +52,11 @@ function layoutTasks(tasks: readonly Task[], compact: boolean, workers: Readonly
       const childPoint = (index: number) => ({ x: childX, y: point.y - childHeight / 2 + (index + .5) * gap })
       const bottom = top + height
       top += Math.max(baseGap + 5, height + 2)
-      return { task, point, bottom, children: children.map((worker, index) => ({ worker, point: childPoint(index) })),
-        report: task.research ? childPoint(children.length) : undefined,
-        action: action && { ...action, point: { x: childX, y: point.y + count * gap / 2 - 8 } } }
+      return { task, id: `task:${task.key}`, point, bottom,
+        children: visible.map((worker, index) => ({ worker, point: childPoint(index), id: `worker:${JSON.stringify([task.key, worker.id])}` })),
+        more: remaining ? { id: `more:${task.key}`, point: childPoint(visible.length), expanded, remaining } : undefined,
+        report: task.research ? { id: `report:${task.key}`, point: childPoint(visible.length + Number(remaining > 0)) } : undefined,
+        action: action && { ...action, id: `action:${task.key}`, point: { x: childX, y: point.y + count * gap / 2 - 8 } } }
     })
     return { key: items[0].repo ?? '', top: groupTop, nodes, height: nodes.at(-1)!.bottom - groupTop }
   })
@@ -80,9 +85,13 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   const [size, setSize] = useState({ x: desktopWidth, y: 640 })
   const compact = size.x < 500
   const sceneWidth = compact ? 416 : desktopWidth
-  const { groups, hasActions, sceneHeight } = useMemo(() => layoutTasks(active, compact, workers, steps), [active, compact, workers, steps])
+  const [allWorkers, setAllWorkers] = useState<Record<string, boolean>>({})
+  const { groups, hasActions, sceneHeight } = useMemo(() => layoutTasks(active, compact, workers, steps, allWorkers), [active, compact, workers, steps, allWorkers])
   const [pan, setPan] = useState<Pan>()
   const [moving, setMoving] = useState(false)
+  const [hovered, setHovered] = useState<string>()
+  const [focused, setFocused] = useState<string>()
+  const [pointerLast, setPointerLast] = useState(false)
   const [smooth, setSmooth] = useState(false)
   const drag = useRef<{ id: number; start: Point; origin: Pan }>()
   const centered = size.x >= sceneWidth && size.y >= sceneHeight + 30
@@ -104,6 +113,51 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
     develop: { x: 375, y: 228 }, main: { x: 375, y: 339 }, deploy: { x: 375, y: 450 },
   } : {
     develop: { x: 900, y: baseline + 15 }, main: { x: 900, y: baseline + 125 }, deploy: { x: 900, y: baseline + 218 },
+  }
+
+  const edges: Edge[] = [
+    { from: 'discord', to: 'intake', d: flow(discord, intake) },
+    { from: 'intake', to: 'queue', d: flow(intake, queue) },
+  ]
+  if (balancer) edges.push({ from: 'balancer', to: 'queue', d: flow(balance, queue) })
+  for (const { nodes } of groups) {
+    for (const { task, id, point, children, more, report, action } of nodes) {
+      const icon = taskIcon(task)
+      edges.push({ from: 'queue', to: id, tone: icon === 'working' ? 'active-work' : icon, animated: true,
+        d: compact ? `M ${queue.x} ${queue.y + 25} V 148 H 24 V ${point.y} H ${point.x - 30}`
+          : flow({ x: queue.x + 28, y: queue.y }, { x: point.x - 30, y: point.y }) })
+      const connect = (child: { id: string; point: Point }, tone?: string, animated?: boolean, inset = 16) => {
+        edges.push({ from: id, to: child.id, tone, animated,
+          d: flow({ x: point.x + 30, y: point.y }, { x: child.point.x - inset, y: child.point.y }) })
+      }
+      for (const child of children) connect(child, workerTone(child.worker, now), child.worker.state === 'running')
+      if (more) connect(more)
+      if (report) connect(report, 'report', true)
+      if (action) connect(action, 'working', action.step.state === 'running')
+      if (task.milestone && !children.length && !report && !action) {
+        connect({ id: task.milestone, point: targets[task.milestone] }, task.milestone, true, 20)
+      }
+    }
+  }
+  edges.push(
+    { from: 'develop', to: 'main', tone: 'main', animated: !!data.delivery.get('main')?.size, d: deliveryPath(targets.develop, targets.main) },
+    { from: 'main', to: 'deploy', tone: 'deploy', animated: !!data.delivery.get('deploy')?.size, d: deliveryPath(targets.main, targets.deploy) },
+  )
+  if (data.delivery.get('develop')?.size) {
+    edges.push({ from: 'develop', to: 'discord', tone: 'deploy', animated: true, returnPath: true,
+      d: compact ? `M ${targets.develop.x} ${targets.develop.y - 25} C 406 177 428 31 371 31 H 78 Q 51 31 51 ${discord.y - 25}`
+        : `M ${targets.develop.x} ${targets.develop.y - 26} Q ${targets.develop.x} 67 650 67 Q 110 70 ${discord.x} ${discord.y - 26}` })
+  }
+
+  const touches = ({ from, to }: Edge, id?: string) => from === id || to === id
+  const candidates = pointerLast ? [hovered, focused] : [focused, hovered]
+  const focus = moving ? undefined : candidates.find((id) => id !== undefined && edges.some((edge) => touches(edge, id)))
+  const near = new Set<string>()
+  if (focus) for (const edge of edges) {
+    if (touches(edge, focus)) {
+      near.add(edge.from)
+      near.add(edge.to)
+    }
   }
 
   useEffect(() => {
@@ -135,8 +189,22 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
     setPan((current) => zoomAt(current ?? frame, factor, center))
   }
 
+  function interaction(id: string): NodeInteraction {
+    return {
+      'data-near': near.has(id) || undefined,
+      onPointerEnter: (event) => {
+        if (event.pointerType === 'touch') return
+        setHovered(id)
+        setPointerLast(true)
+      },
+      onPointerLeave: () => setHovered((current) => current === id ? undefined : current),
+      onFocus: () => { setFocused(id); setPointerLast(false) },
+      onBlur: () => setFocused((current) => current === id ? undefined : current),
+    }
+  }
+
   function node(point: Point, id: SystemNode, label: string, caption: ComponentChildren, icon: IconName, lit: boolean, model?: string, description?: string) {
-    return <button key={id} type="button" class="wb-node" data-tone={icon} data-live={lit || undefined}
+    return <button key={id} type="button" class="wb-node" {...interaction(id)} data-tone={icon} data-live={lit || undefined}
       style={{ left: point.x, top: point.y }} aria-current={selectedSystem === id || undefined} title={description ?? label}
       aria-label={t('workbench.details', { name: label })} aria-description={description} aria-haspopup="dialog"
       onClick={(event) => inspectSystem(id, event.currentTarget)}>
@@ -146,7 +214,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
     </button>
   }
 
-  return <div class="wb-graph" ref={viewport} tabIndex={0} role="region" aria-label={t('workbench.overview')} aria-describedby="wb-graph-keys"
+  return <div class="wb-graph" ref={viewport} tabIndex={0} role="region" aria-label={t('workbench.overview')} aria-describedby="wb-graph-keys" data-focus={focus}
     onPointerDown={(event) => {
       if (event.button !== 0 || (event.target as Element).closest('button, .wb-zoom')) return
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -159,6 +227,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
       const dx = event.clientX - state.start.x
       const dy = event.clientY - state.start.y
       if (Math.hypot(dx, dy) < 4 && !moving) return
+      setHovered(undefined)
       setMoving(true)
       setPan({ x: state.origin.x + dx, y: state.origin.y + dy, zoom: state.origin.zoom })
     }}
@@ -181,29 +250,9 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
       transform: `translate(${frame.x}px, ${frame.y}px) scale(${frame.zoom})` }}>
       {groups.map((group) => <div class="wb-lane" key={group.key} style={{ top: group.top, height: group.height }} />)}
       <svg aria-hidden="true" class="wb-edges" width={sceneWidth} height={sceneHeight}>
-        <path d={flow(discord, intake)} />
-        <path d={flow(intake, queue)} />
-        {balancer !== undefined && <path d={flow(balance, queue)} />}
-
-        {groups.flatMap(({ nodes }) => nodes.map(({ task, point, children, report, action }) => {
-          const target = task.milestone && targets[task.milestone]
-          const icon = taskIcon(task)
-          return <g key={task.key}>
-            <path class="wb-flow" data-tone={icon === 'working' ? 'active-work' : icon} d={compact ? `M ${queue.x} ${queue.y + 25} V 148 H 24 V ${point.y} H ${point.x - 30}` : flow({ x: queue.x + 28, y: queue.y }, { x: point.x - 30, y: point.y })} />
-            {children.map(({ point: child, worker }) => <path key={worker.id} class={worker.state === 'running' ? 'wb-flow' : undefined}
-              data-tone={workerTone(worker, now)} d={flow({ x: point.x + 30, y: point.y }, { x: child.x - 16, y: child.y })} />)}
-            {report && <path class="wb-flow" data-tone="report" d={flow({ x: point.x + 30, y: point.y }, { x: report.x - 16, y: report.y })} />}
-            {action && <path class={action.step.state === 'running' ? 'wb-flow' : undefined} data-tone="working"
-              d={flow({ x: point.x + 30, y: point.y }, { x: action.point.x - 16, y: action.point.y })} />}
-            {target && !children.length && !report && !action && <path class="wb-flow" data-tone={task.milestone}
-              d={flow({ x: point.x + 30, y: point.y }, { x: target.x - 20, y: target.y })} />}
-          </g>
-        }))}
-        <path class={data.delivery.get('main')?.size ? 'wb-flow' : undefined} data-tone="main" d={deliveryPath(targets.develop, targets.main)} />
-        <path class={data.delivery.get('deploy')?.size ? 'wb-flow' : undefined} data-tone="deploy" d={deliveryPath(targets.main, targets.deploy)} />
-        {!!data.delivery.get('develop')?.size && <path class="wb-return wb-flow" data-tone="deploy"
-          d={compact ? `M ${targets.develop.x} ${targets.develop.y - 25} C 406 177 428 31 371 31 H 78 Q 51 31 51 ${discord.y - 25}`
-            : `M ${targets.develop.x} ${targets.develop.y - 26} Q ${targets.develop.x} 67 650 67 Q 110 70 ${discord.x} ${discord.y - 26}`} />}
+        {edges.map((edge) => <path key={JSON.stringify([edge.from, edge.to])} d={edge.d} data-tone={edge.tone}
+          class={edge.returnPath ? 'wb-return wb-flow' : edge.animated ? 'wb-flow' : undefined}
+          data-near={touches(edge, focus) || undefined} />)}
       </svg>
       {node(discord, 'discord', t('workbench.discord'), t('workbench.discordCaption'), 'discord', false)}
       {node(intake, 'intake', t('workbench.intake'), t('workbench.intakeCount', { count: format.count(data.intake) }), 'intake', !!data.intake, data.intakeModel)}
@@ -219,35 +268,56 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
         const count = data.delivery.get(name)?.size ?? 0
         return node(targets[name], name, t(`workbench.milestone_${name}`), t('workbench.taskCount', { count: format.count(count) }), name, !!count)
       })}
-      {groups.flatMap(({ nodes }) => nodes.map(({ task, point, children, report, action }) => <div key={task.key}><button type="button" key={task.key} class="wb-node wb-task-node"
-        title={task.title} aria-label={t('workbench.details', { name: task.title })} aria-haspopup="dialog"
-        data-tone={taskIcon(task) === 'working' ? 'active-work' : taskIcon(task)} data-live="true" aria-current={selected === task.key && !selectedChild || undefined}
-        style={{ left: point.x, top: point.y }} onClick={(event) => inspect(task, event.currentTarget)}>
-        <span class="wb-node-circle"><Icon name={taskIcon(task)} size={24} /></span>
-        <strong><span class="wb-ellipsis">{repoName(task.repo) || task.title}</span>{task.model && <span class="wb-model">{task.model}</span>}</strong>
-        <small>{phaseLabel(task.type, t) ?? format.stage(settings, task.stage)} · {format.elapsed(taskElapsed(task, now))}</small>
-      </button>
-        {children.map(({ worker, point }) => <button key={worker.id} type="button" class="wb-child-node"
-          data-tone={workerTone(worker, now)} data-live={worker.state === 'running' || undefined} style={{ left: point.x, top: point.y }}
-          aria-current={selected === task.key && selectedChild && 'worker' in selectedChild && selectedChild.worker === worker.id || undefined}
-          title={worker.title} aria-label={t('workbench.details', { name: workerName(worker, t) })} aria-haspopup="dialog"
-          onClick={(event) => inspectChild(task, { worker: worker.id }, event.currentTarget)}>
-          <span class="wb-node-circle"><Icon name="worker" /></span>
-          <span class="wb-child-copy"><strong>{workerName(worker, t)}</strong>{worker.model && <span class="wb-model">{worker.model}</span>}
-            <small><span class="wb-ellipsis">{worker.title}</span><span>{worker.title && ' · '}{worker.state === 'running'
-              ? workerElapsed(worker, now, format) : t(`workbench.worker_${worker.state}`)}</span></small></span>
-        </button>)}
-        {report && <button type="button" class="wb-child-node" data-tone="report" style={{ left: report.x, top: report.y }}
-          aria-current={selected === task.key && selectedChild && 'report' in selectedChild || undefined}
-          aria-label={t('workbench.researchReport')} aria-haspopup="dialog"
-          onClick={(event) => inspectChild(task, { report: true }, event.currentTarget)}>
-          <span class="wb-node-circle"><Icon name="report" /></span>
-          <span class="wb-child-copy"><strong>{t('workbench.researchReport')}</strong></span>
-        </button>}
-        {action && <ActionNode action={action} now={now}
-          selected={selected === task.key && selectedChild && 'steps' in selectedChild}
-          inspect={(element) => inspectChild(task, { steps: true }, element)} />}
-      </div>))}
+      {groups.flatMap(({ nodes }) => nodes.map(({ task, id, point, children, more, report, action }) => {
+        const icon = taskIcon(task)
+        const stage = phaseLabel(task.type, t) ?? format.stage(settings, task.stage)
+        const description = `${t(`workbench.${task.status}`)} · ${stage}`
+        const moreLabel = more?.expanded ? t('workbench.fewerWorkers') : more && t('workbench.moreWorkers', { count: format.count(more.remaining) })
+        return <div key={task.key}>
+          <button type="button" class="wb-node wb-task-node" {...interaction(id)}
+            title={`${task.title} · ${description}`} aria-label={t('workbench.details', { name: task.title })}
+            aria-description={description} aria-haspopup="dialog"
+            data-tone={icon === 'working' ? 'active-work' : icon} data-live="true" aria-current={selected === task.key && !selectedChild || undefined}
+            style={{ left: point.x, top: point.y }} onClick={(event) => inspect(task, event.currentTarget)}>
+            <span class="wb-node-circle"><Icon name={icon} size={24} /></span>
+            <strong><span class="wb-ellipsis">{repoName(task.repo) || task.title}</span>{task.model && <span class="wb-model">{task.model}</span>}</strong>
+            <small>{stage} · {format.elapsed(taskElapsed(task, now))}</small>
+          </button>
+          {children.map(({ worker, point, id }) => {
+            const name = workerName(worker, t)
+            const state = t(`workbench.worker_${worker.state}`)
+            return <button key={id} type="button" class="wb-child-node wb-worker-node" {...interaction(id)}
+              data-tone={workerTone(worker, now)} data-live={worker.state === 'running' || undefined} style={{ left: point.x, top: point.y }}
+              aria-current={selected === task.key && selectedChild && 'worker' in selectedChild && selectedChild.worker === worker.id || undefined}
+              title={[name, worker.title, state].filter(Boolean).join(' · ')}
+              aria-label={t('workbench.details', { name })} aria-description={state} aria-haspopup="dialog"
+              onClick={(event) => inspectChild(task, { worker: worker.id }, event.currentTarget)}>
+              <span class="wb-node-circle"><Icon name="worker" /></span>
+              <span class="wb-child-copy"><strong>{name}</strong>{worker.model && <span class="wb-model">{worker.model}</span>}
+                <small><span class="wb-ellipsis">{worker.title}</span><span>{worker.title && ' · '}{worker.state === 'running'
+                  ? workerElapsed(worker, now, format) : state}</span></small></span>
+            </button>
+          })}
+          {more && <button key={more.id} type="button" class="wb-child-node wb-worker-more-node" {...interaction(more.id)} data-tone="wait"
+            style={{ left: more.point.x, top: more.point.y }} aria-expanded={more.expanded}
+            aria-label={moreLabel} aria-description={task.title} title={moreLabel}
+            onClick={() => setAllWorkers((previous) => ({ ...previous, [task.key]: !previous[task.key] }))}>
+            <span class="wb-node-circle"><Icon name={more.expanded ? 'collapse' : 'expand'} /></span>
+            <span class="wb-child-copy"><strong>{moreLabel}</strong></span>
+          </button>}
+          {report && <button type="button" class="wb-child-node" data-tone="report" {...interaction(report.id)}
+            style={{ left: report.point.x, top: report.point.y }}
+            aria-current={selected === task.key && selectedChild && 'report' in selectedChild || undefined}
+            aria-label={t('workbench.researchReport')} title={t('workbench.researchReport')} aria-haspopup="dialog"
+            onClick={(event) => inspectChild(task, { report: true }, event.currentTarget)}>
+            <span class="wb-node-circle"><Icon name="report" /></span>
+            <span class="wb-child-copy"><strong>{t('workbench.researchReport')}</strong></span>
+          </button>}
+          {action && <ActionNode action={action} now={now} interaction={interaction(action.id)}
+            selected={selected === task.key && selectedChild && 'steps' in selectedChild}
+            inspect={(element) => inspectChild(task, { steps: true }, element)} />}
+        </div>
+      }))}
     </div>
     {!active.length && <p class="wb-graph-empty">{t('workbench.noActive')}</p>}
     <div class="wb-zoom">
@@ -259,11 +329,12 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   </div>
 })
 
-function ActionNode({ action, now, selected, inspect }: {
+function ActionNode({ action, now, selected, inspect, interaction }: {
   action: NonNullable<ReturnType<typeof graphStep>> & { point: Point }
   now: number
   selected?: boolean
   inspect: (element: HTMLElement) => void
+  interaction: NodeInteraction
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
@@ -274,12 +345,12 @@ function ActionNode({ action, now, selected, inspect }: {
   const label = running ? t(`workbench.actionLive_${step.kind}`) : result(step.kind, step.state)
   const elapsed = format.elapsed(stepElapsed(step, step.state, now))
   const extra = more ? t('workbench.moreRunningActions', { count: format.count(more) }) : undefined
-  return <button type="button" class="wb-child-node wb-action-node" data-state={step.state}
+  return <button type="button" class="wb-child-node wb-action-node" data-state={step.state} {...interaction}
     data-tone={running ? 'working' : 'wait'} data-live={running || undefined} style={{ left: point.x, top: point.y }}
     aria-current={selected || undefined} aria-haspopup="dialog"
     aria-label={[t('workbench.currentAction'), label, step.detail, elapsed, extra].filter(Boolean).join(' · ')}
     aria-description={history.map(({ kind, state }) => result(kind, state)).join(' · ') || undefined}
-    title={step.detail} onClick={(event) => inspect(event.currentTarget)}>
+    title={step.detail ? `${label} · ${step.detail}` : label} onClick={(event) => inspect(event.currentTarget)}>
     <span class="wb-node-circle"><Icon name={stepIcon[step.kind]} /></span>
     <span class="wb-action-copy">
       <strong>{label}</strong>
