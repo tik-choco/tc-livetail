@@ -135,8 +135,8 @@
 .roadmap .plan-chat-log { flex: 1; overflow: auto; padding: 12px 16px; }
 .roadmap .plan-chat-entry { display: flex; flex-direction: column; align-items: start; gap: 4px; margin-bottom: 12px; }
 .roadmap .plan-chat-entry time { align-self: end; font: 11px Inter, system-ui, sans-serif; color: var(--tv-mu); }
-.roadmap :is(.plan-question, .plan-answer) { max-width: 92%; padding: 10px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.roadmap .plan-question { align-self: end; background: color-mix(in srgb, var(--wb-accent) 16%, var(--plan-panel)); }
+.roadmap :is(.plan-question, .plan-answer) { max-width: 92%; padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }
+.roadmap .plan-question { align-self: end; background: color-mix(in srgb, var(--wb-accent) 16%, var(--plan-panel)); white-space: pre-wrap; }
 .roadmap .plan-answer { margin-top: 8px; background: var(--plan-input); }
 .roadmap .plan-proposal { padding: 8px 10px; border: 1px dashed var(--c28); border-radius: 8px; max-width: 92%; font-size: 12px; overflow-wrap: anywhere; }
 .roadmap .plan-proposal strong { color: var(--plan-amber-ink); font-weight: 500; }

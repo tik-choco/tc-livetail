@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { TimedEvent } from '../entities'
 import { useT } from '../lib/i18n'
+import { Markdown } from '../lib/markdown'
 import { outcomeName } from '../panels/shared'
 import type { Settings } from '../view'
 import { discordPrefix, type Message, type Step, type Worker, type WorkLog } from './activity'
@@ -123,7 +124,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
       onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
       {id === 'balancer' ? <QuotaDetails data={quota} activity={providerActivity} />
         : worker ? worker.state === 'running' && <Activity time={worker.at} />
-        : report ? report.reply ? <p class="wb-report-text">{report.reply.text}</p> : last !== undefined && <Activity time={last} />
+        : report ? report.reply ? <Markdown class="wb-report-text" text={report.reply.text} /> : last !== undefined && <Activity time={last} />
         : logs?.length ? <ol class="wb-work-log">{logs.map((entry, index) => <li key={index} data-role={entry.role}>
           <span class="wb-log-icon" title={t(`workbench.role_${entry.role}`)} aria-label={t(`workbench.role_${entry.role}`)}>
             <Icon name={roleIcons[entry.role]} size={13} />

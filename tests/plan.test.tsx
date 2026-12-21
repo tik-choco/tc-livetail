@@ -411,14 +411,15 @@ test('deduplicates started runs shared by an epic link and a task definition', (
   expect(epicTaskCounts(plan.epics[0], plan.tasks)).toEqual({ definitions: 2, started: 2 })
 })
 
-test('renders discussion answers as text and confirms before removing a thread', async () => {
+test('renders raw HTML as text in discussion answers and confirms before removing a thread', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const answer = '<img src=invalid>\nSecond line'
   const plan = planOf(modernIndex(['turn']), event({ ...chatFields, reply: answer }))
   mount(<View plan={plan} access="available" send={send} />)
   buttonText('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
-  expect(discussion().querySelector('.plan-answer')?.textContent).toBe(answer)
+  expect(discussion().querySelector('.plan-answer')?.textContent).toBe(answer.replace('\n', ''))
+  expect(discussion().querySelector('.plan-answer br')).not.toBeNull()
   expect(discussion().querySelector('.plan-answer img')).toBeNull()
   findButton('Delete discussion').click()
   const dialog = document.querySelector<HTMLDialogElement>('#plan-remove-thread')!
@@ -429,6 +430,15 @@ test('renders discussion answers as text and confirms before removing a thread',
   expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'removeThread', id: 'discussion' })
   mount(<View plan={planOf(modernIndex([], [], 3))} access="available" send={send} />)
   await vi.waitFor(() => expect(discussion().textContent).not.toContain(chatFields.text))
+})
+
+test('renders Markdown in discussion replies while preserving plain-text questions', async () => {
+  const plan = planOf(modernIndex(['turn']), event({ ...chatFields, text: '**question**', reply: '**answer**' }))
+  mount(<View plan={plan} access="available" send={vi.fn()} />)
+  buttonText('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().querySelector('.plan-answer strong')?.textContent).toBe('answer'))
+  expect(discussion().querySelector('.plan-question')?.textContent).toBe('**question**')
+  expect(discussion().querySelector('.plan-question strong')).toBeNull()
 })
 
 test('stops waiting after ten minutes and lets the user retry the same message', async () => {

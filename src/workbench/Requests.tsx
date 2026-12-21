@@ -2,6 +2,7 @@ import { memo } from 'preact/compat'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { RequestForm } from '../components/RequestForm'
 import { useFormats, useT } from '../lib/i18n'
+import { Markdown } from '../lib/markdown'
 import { conversationEntries, isResearchReply, researchDecisions, type Message } from './activity'
 import type { Task } from './data'
 import { repoName, taskIcon, useWorkbenchFormats } from './presentation'
@@ -78,10 +79,11 @@ export const Requests = memo(function Requests({ access, session, send, entries,
         const researchKey = message && researchThreadKey(message)
         const approval = researchKey && reports.get(researchKey) === message?.id && repo
         const state = approval && researchKey ? replies.state(researchKey) : undefined
+        const displayText = text + (message?.truncated && !/[….]$/.test(text) ? '…' : '')
         const taskState = settings && task?.status === 'run' ? format.stage(settings, task.research ? 'research' : task.stage) : task && t(`workbench.${task.status}`)
         return <div class="wb-message" key={key} data-from={from}>
           <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
-          <p>{text}{message?.truncated && !/[….]$/.test(text) && '…'}</p>
+          {from === 'bot' ? <Markdown text={displayText} /> : <p>{displayText}</p>}
           {!message && <small>{t('requests.accepted')}</small>}
           {approval && researchKey && repo && (!state || state === 'sending') && <div class="wb-message-actions">
             <button type="button" class="wb-approve" disabled={access !== 'available' || !!state} onClick={() => {

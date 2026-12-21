@@ -459,7 +459,35 @@
 .workbench .wb-reply { color: var(--tv-mu); font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .workbench .wb-message { display: grid; justify-items: end; gap: 3px; margin-top: 12px; }
 .workbench .wb-message time { color: var(--tv-mu); font-size: 10px; }
-.workbench .wb-message p { padding: 10px 12px; max-width: 90%; border-radius: 12px; background: var(--c24); color: var(--c64); white-space: pre-wrap; overflow-wrap: anywhere; }
+.workbench .wb-message > :is(p, .md) { padding: 10px 12px; max-width: 90%; border-radius: 12px; overflow-wrap: anywhere; }
+.workbench .wb-message > p { background: var(--c24); color: var(--c64); white-space: pre-wrap; }
+.workbench .wb-message > .md { background: var(--c10); color: var(--tv-fg); }
+.workbench .md { min-width: 0; overflow-wrap: anywhere; }
+.workbench .md :is(p, ul, ol, pre, blockquote, hr, .md-table) { margin: 0.5em 0; }
+.workbench .md :first-child { margin-block-start: 0; }
+.workbench .md :last-child { margin-block-end: 0; }
+.workbench .md :is(ul, ol) { padding-inline-start: 1.5em; }
+.workbench .md li + li { margin-block-start: 0.25em; }
+.workbench .md .md-task { list-style: none; }
+.workbench .md .md-task input { margin: 0 0.4em 0 0; vertical-align: middle; accent-color: var(--wb-accent); }
+.workbench .md .md-h1 { font-size: 1.25em; }
+.workbench .md .md-h2 { font-size: 1.15em; }
+.workbench .md .md-h3 { font-size: 1.08em; }
+.workbench .md :is(code, pre) {
+  background: color-mix(in srgb, var(--tv-fg) 8%, transparent);
+  border-radius: 4px;
+  font-family: var(--wb-mono);
+}
+.workbench .md code { padding: 0.12em 0.3em; white-space: break-spaces; }
+.workbench .md pre { padding: 0.65em 0.8em; overflow-x: auto; white-space: pre; }
+.workbench .md pre code { padding: 0; background: transparent; white-space: inherit; }
+.workbench .md blockquote { padding-inline-start: 0.8em; border-inline-start: 3px solid var(--c28); color: var(--tv-mu); }
+.workbench .md hr { border: 0; border-top: 1px solid var(--c28); }
+.workbench .md .md-table { overflow-x: auto; }
+.workbench .md table { border-collapse: collapse; }
+.workbench .md :is(th, td) { padding: 0.3em 0.6em; border: 1px solid var(--c28); text-align: start; }
+.workbench .md th { background: color-mix(in srgb, var(--tv-fg) 6%, transparent); }
+.workbench .md a { color: color-mix(in srgb, var(--wb-accent) 80%, var(--tv-fg)); text-decoration: underline; }
 .workbench .wb-compose {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 34px;
@@ -597,7 +625,8 @@
 .workbench .wb-work-log { display: grid; gap: 8px; }
 .workbench .wb-work-log li { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 8px; }
 .workbench .wb-work-log time { display: block; font: 10px var(--wb-mono); color: var(--tv-mu); margin: 0 0 4px; }
-.workbench .wb-work-log p, .workbench .wb-report-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.workbench .wb-work-log p, .workbench .wb-report-text { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
+.workbench .wb-work-log p { white-space: pre-wrap; }
 .workbench .wb-log-icon {
   --log-color: var(--tv-mu);
   display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
@@ -620,7 +649,6 @@
 .workbench .wb-thread { overscroll-behavior: contain; }
 .workbench .wb-message:first-child { margin-top: 0; }
 .workbench .wb-message[data-from="bot"] { justify-items: start; }
-.workbench .wb-message[data-from="bot"] p { background: var(--c10); color: var(--tv-fg); }
 .workbench .wb-message-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .workbench .wb-approve { background: var(--wb-accent); color: var(--wb-accent-ink); border-color: var(--wb-accent); }
 .workbench .wb-approve:enabled:hover { background: color-mix(in srgb, var(--wb-accent) 85%, var(--tv-fg)); }
@@ -687,7 +715,7 @@
 .workbench .wb-child-copy small > :last-child { flex: none; }
 .workbench .wb-steps > li { flex-basis: 132px; }
 .workbench .wb-message { margin-top: 9px; }
-.workbench .wb-message p { font-size: 13px; line-height: 1.45; }
+.workbench .wb-message > :is(p, .md) { font-size: 13px; line-height: 1.45; }
 .workbench .wb-records .wb-table { table-layout: fixed; }
 .workbench .wb-records .wb-table th:nth-child(1) { width: 12%; }
 .workbench .wb-records .wb-table th:nth-child(2) { width: 18%; }

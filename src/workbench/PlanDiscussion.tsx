@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
+import { Markdown } from '../lib/markdown'
 import { Icon } from './Icon'
 import { PlanReferences, ProposalSummary } from './PlanChat'
 import { ObjectiveSelect, PlanButton, planId, type PlanActions } from './PlanEditors'
@@ -45,7 +46,7 @@ function ProposalReview({ chat, plan, actions }: { chat: Chat; plan: Plan; actio
   }
   return <section class="talk-review" aria-label={t('plan.reviewProposal')}>
     <div class="talk-review-content" tabIndex={0}>
-      {chat.reply && <p class="plan-answer">{chat.reply}</p>}
+      {chat.reply && <Markdown class="plan-answer" text={chat.reply} />}
       <PlanReferences refs={chat.refs} />
       <h3>{t('plan.reviewProposal')}</h3>
       {!chat.ops.length && <p class="plan-muted">{t('plan.noProposal')}</p>}
@@ -216,7 +217,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               return <article class="plan-chat-entry" key={chat.id}>
                 <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
                 <p class="plan-question">{chat.text}</p>
-                {chat.reply && <p class="plan-answer">{chat.reply}</p>}
+                {chat.reply && <Markdown class="plan-answer" text={chat.reply} />}
                 <PlanReferences refs={chat.refs} />
                 {failed && <div class="plan-row-actions">
                   <span class="plan-error">{t(chat.state === 'failed' ? 'plan.chat_failed' : 'plan.discussionTimedOut')}</span>

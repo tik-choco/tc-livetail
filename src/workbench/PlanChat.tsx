@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFormats, useT } from '../lib/i18n'
+import { Markdown } from '../lib/markdown'
 import { Icon } from './Icon'
 import { ObjectiveSelect, PlanButton, PlanForm, planId, type PlanActions } from './PlanEditors'
 import { planLimits, type Chat, type Epic, type Objective, type Proposal } from './plan'
@@ -85,7 +86,7 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
         return <article key={chat.id} class="plan-chat-entry">
           <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
           <p class="plan-question">{chat.text}</p>
-          {chat.reply && <p class="plan-answer">{chat.reply}</p>}
+          {chat.reply && <Markdown class="plan-answer" text={chat.reply} />}
           <PlanReferences refs={chat.refs} />
           {(!!chat.ops.length || chat.state === 'ready') && <div class="plan-proposal"><ul>
             {chat.ops.map((op, i) => <li key={`${op.id}-${i}`}><ProposalSummary op={op} objectives={objectives} /></li>)}
