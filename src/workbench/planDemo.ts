@@ -68,12 +68,12 @@ export function planDemoEvents(now: number): Event[] {
     ...tasks.map((task) => add({ kind: 'task', ...task })),
     add({
       ...discussion, id: 'talk-1', thread: 'mobile-talk', objective: 'mobile', text: '画面共有の再生が遅い原因を切り分けたい。\nまず、どこから測るとよさそう？',
-      reply: '共有リンクを開いてから最初のフレームが出るまでを測ると、端末間で比較できます。\n\nまず Wi-Fi とモバイル回線でそれぞれ測り、接続が確立するまでの時間と、そこから映像が表示されるまでの時間を分けましょう。',
+      reply: '共有リンクを開いてから**最初のフレームが出るまで**を測ると、端末間で比較できます。\n\nまず Wi-Fi とモバイル回線でそれぞれ測り、次の 2 つを分けましょう。\n\n1. 接続が確立するまでの時間\n2. そこから映像が表示されるまでの時間\n\n計測点は `src/player/metrics.ts` にまとまっています。',
       refs: ['example/screen-share: docs/playback.md', 'example/screen-share: src/player/metrics.ts'],
     }),
     add({
       ...discussion, id: 'talk-2', thread: 'mobile-talk', objective: 'mobile', text: '試用時には何を記録すればいい？',
-      reply: '端末と回線に加えて、初回表示までの時間と再接続の成否を記録しましょう。\n試用者の回答も合わせると、時間が長い場合に実際にどんな不便があったか確認できます。',
+      reply: '次の項目を記録しましょう。\n\n- 端末と回線\n- **初回表示までの時間**\n- 再接続の成否\n\n> 試用者の回答も合わせると、時間が長い場合に実際にどんな不便があったか確認できます。',
       refs: ['example/screen-share: docs/trial.md'],
     }),
     add({

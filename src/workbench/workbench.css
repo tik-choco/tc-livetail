@@ -467,6 +467,9 @@
 .workbench .md :first-child { margin-block-start: 0; }
 .workbench .md :last-child { margin-block-end: 0; }
 .workbench .md :is(ul, ol) { padding-inline-start: 1.5em; }
+.workbench .md ul { list-style: disc; }
+.workbench .md ul ul { list-style: circle; }
+.workbench .md ol { list-style: decimal; }
 .workbench .md li + li { margin-block-start: 0.25em; }
 .workbench .md .md-task { list-style: none; }
 .workbench .md .md-task input { margin: 0 0.4em 0 0; vertical-align: middle; accent-color: var(--wb-accent); }
