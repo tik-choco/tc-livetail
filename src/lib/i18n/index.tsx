@@ -97,12 +97,16 @@ export function formatsFor(locale: Locale) {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
     ...zone, timeZoneName: 'short',
   })
+  const short = new Intl.DateTimeFormat(tag, {
+    ...zone, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
   return {
     number: new Intl.NumberFormat(tag),
     compact: new Intl.NumberFormat(tag, { notation: 'compact' }),
     percent: new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 }),
     time: new Intl.DateTimeFormat(tag, { ...zone, hour: '2-digit', minute: '2-digit' }),
     dateTime: {
+      short: (at: number) => short.format(at),
       format: (at: number) => locale === 'ja'
         ? full.formatToParts(at).map((part) => part.type === 'timeZoneName' ? 'JST' : part.value).join('')
         : full.format(at),

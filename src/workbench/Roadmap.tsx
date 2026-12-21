@@ -48,7 +48,13 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const color = (id: string) => colors[(order(id) - 1) % colors.length]
   const filtered = plan.objectives.filter(({ title, krs }) =>
     [title, ...krs.map(({ text }) => text)].some((text) => text.toLowerCase().includes(query.trim().toLowerCase())))
-  if (sort !== 'default') filtered.sort((a, b) => (sort === 'asc' ? 1 : -1) * (objectiveProgress(a) - objectiveProgress(b)))
+  if (sort !== 'default') filtered.sort((a, b) => {
+    const first = objectiveProgress(a)
+    const second = objectiveProgress(b)
+    if (first === undefined) return second === undefined ? 0 : 1
+    if (second === undefined) return -1
+    return (sort === 'asc' ? 1 : -1) * (first - second)
+  })
   const status = actions.sending ? t('requests.sending')
     : actions.waiting.some((item) => item.op !== 'ask' || !item.thread) ? t('plan.waiting') : undefined
   const feedback = actions.error ? t(actions.error) : status

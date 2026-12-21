@@ -6,7 +6,7 @@ import { useT } from '../lib/i18n'
 import { dash, modelBadge, telemetryAge, type latestTelemetry } from './data'
 import { Icon, type IconName } from './Icon'
 import { useWorkbenchFormats } from './presentation'
-import { providerPaused, remainingPercent, representativeQuota } from './quota'
+import { nextQuotaReset, providerPaused, remainingPercent, representativeQuota } from './quota'
 
 type Readings = ReturnType<typeof latestTelemetry>
 
@@ -15,7 +15,7 @@ export type ProviderActivity = ReadonlyMap<string, { running: number; models: Re
 export function Telemetry({ host, quota, now, activity }: Readings & { now: number; activity: ProviderActivity }) {
   if (!host && !quota) return null
   return <div class="wb-telemetry">
-    {quota && <Quota data={quota} activity={activity} stale={now - quota.at >= telemetryAge} />}
+    {quota && <Quota data={quota} activity={activity} now={now} stale={now - quota.at >= telemetryAge} />}
     {host && <Host data={host} stale={now - host.at >= telemetryAge} />}
   </div>
 }
@@ -70,12 +70,15 @@ function QuotaMeter({ name, remaining, reset }: { name?: string; remaining?: num
   </div>
 }
 
-const Quota = memo(function Quota({ data, stale, activity }: { data: NonNullable<Readings['quota']>; stale: boolean; activity: ProviderActivity }) {
+const Quota = memo(function Quota({ data, stale, activity, now }: {
+  data: NonNullable<Readings['quota']>; stale: boolean; activity: ProviderActivity; now: number
+}) {
   const t = useT()
   const format = useWorkbenchFormats()
   return <ReadingsCard kind="quota" stale={stale} at={data.at} summary={
     data.providers.length ? <ul class="wb-providers">{data.providers.map((provider, index) => {
       const window = representativeQuota(provider.windows)
+      const reset = nextQuotaReset(provider.windows, now)
       const badge = modelBadge(provider.name)
       return <li key={index}>
         <div class="wb-provider-heading">
@@ -84,6 +87,9 @@ const Quota = memo(function Quota({ data, stale, activity }: { data: NonNullable
           {provider.share !== undefined && <small class="wb-provider-share">{t('workbench.share')} {format.percent.format(provider.share / 100)}</small>}
         </div>
         <QuotaMeter name={window?.name} remaining={window?.remaining} />
+        {reset !== undefined && <time class="wb-quota-reset" dateTime={new Date(reset).toISOString()}>
+          {t('workbench.nextReset', { value: format.dateTime.short(reset) })}
+        </time>}
       </li>
     })}</ul> : <p class="wb-empty">{t('workbench.telemetryEmpty')}</p>
   } details={<QuotaDetails data={data} activity={activity} />} />

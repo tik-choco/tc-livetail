@@ -114,12 +114,15 @@ function KrEditor({ objective, kr, currentOnly, actions, close }: {
   const disabled = actions.sending || !!actions.reason
   return <PlanForm className="plan-kr-form" disabled={disabled} label={t(currentOnly ? 'plan.updateCurrent' : kr ? 'plan.editKr' : 'plan.addKr')}
     save={(data) => {
-      const values: KrFields = currentOnly && kr ? { text: kr.text, base: kr.base, cur: decimal(data, 'cur'), target: kr.target,
-        unit: kr.unit, source: kr.source } : {
-        text: input(data, 'text'), base: decimal(data, 'base'), cur: decimal(data, 'cur'),
+      const current = input(data, 'cur')
+      const cur = current === '' ? null : Number(current)
+      const values: KrFields = currentOnly && kr ? {
+        text: kr.text, base: kr.base, cur, target: kr.target, unit: kr.unit, source: kr.source,
+      } : {
+        text: input(data, 'text'), base: decimal(data, 'base'), cur,
         target: decimal(data, 'target'), unit: input(data, 'unit'), source: input(data, 'source'),
       }
-      const changes = kr && changedFields<KrFields>(kr, values)
+      const changes = kr && changedFields<KrFields>({ ...kr, cur: kr.cur ?? null }, values)
       if (changes && !Object.keys(changes).length) { close(); return }
       const command: PlanCommand = changes ? { op: 'editKr', objective, id, ...changes } : { op: 'addKr', objective, id, ...values }
       void actions.submit(command).then((ok) => { if (ok) close() })
@@ -129,8 +132,8 @@ function KrEditor({ objective, kr, currentOnly, actions, close }: {
         maxLength={planLimits.text * 2} /></label>}
       <div class="plan-kr-values">
         {(currentOnly ? ['cur'] as const : ['base', 'cur', 'target'] as const).map((field) =>
-          <label key={field}>{t(`plan.${field}`)}<input name={field} type="number" step="any" required
-            autoFocus={currentOnly} defaultValue={kr?.[field] ?? (field === 'target' ? undefined : 0)} /></label>)}
+          <label key={field}>{t(`plan.${field}`)}<input name={field} type="number" step="any" required={field !== 'cur'}
+            autoFocus={currentOnly} defaultValue={kr?.[field] ?? (field === 'base' ? 0 : undefined)} /></label>)}
         {!currentOnly && <label>{t('plan.unit')}<input name="unit" defaultValue={kr?.unit} maxLength={planLimits.unit * 2} /></label>}
       </div>
       {!currentOnly && <label>{t('plan.source')}<input name="source" defaultValue={kr?.source} maxLength={planLimits.source * 2} /></label>}
@@ -155,11 +158,13 @@ export function ObjectiveCard({ objective, color, order, actions, remove, taskCo
   const waiting = actions.waiting.some((item) => item.key === `objectives:${objective.id}`)
   return <article class="wb-card plan-objective" data-color={color} data-expanded={expanded || undefined}>
     <header>
-      <div class="plan-ring wb-mono" role="img" aria-label={t('plan.progress', { percent: percent.format(ratio) })}
+      {ratio !== undefined && <div class="plan-ring wb-mono" role="img" aria-label={t('plan.progress', { percent: percent.format(ratio) })}
         style={{ '--progress': `${ratio * 100}%` }}>
         <span aria-hidden="true">{number.format(Math.round(ratio * 100))}</span>
+      </div>}
+      <div><small class="plan-objective-order wb-mono">O{order}</small><h3>{objective.title}</h3>
+        {ratio === undefined && <small class="plan-unmeasured">{t('plan.unmeasured')}</small>}
       </div>
-      <div><small class="plan-objective-order wb-mono">O{order}</small><h3>{objective.title}</h3></div>
     </header>
     {editing && <ObjectiveEditor objective={objective} actions={actions} close={() => setEditing(false)} />}
     <ul>{objective.krs.map((kr) => {
@@ -167,12 +172,14 @@ export function ObjectiveCard({ objective, color, order, actions, remove, taskCo
       return <li key={kr.id}>
         <div class="plan-kr">
           <span class={expanded ? undefined : 'wb-ellipsis'} title={kr.text}>{kr.text}</span>
-          <span class="wb-meter" aria-hidden="true"><span style={{ width: `${value * 100}%` }} /></span>
-          <span class="wb-mono">{percent.format(value)}</span>
+          {value === undefined ? <span class="plan-unmeasured">{t('plan.unmeasured')}</span> : <>
+            <span class="wb-meter" aria-hidden="true"><span style={{ width: `${value * 100}%` }} /></span>
+            <span class="wb-mono">{percent.format(value)}</span>
+          </>}
         </div>
         {expanded && <>
           <div class="plan-kr-detail">
-            <span>{number.format(kr.cur)} / {number.format(kr.target)} {kr.unit} · {t('plan.base')} {number.format(kr.base)}</span>
+            <span>{kr.cur == null ? t('plan.unmeasured') : number.format(kr.cur)} / {number.format(kr.target)} {kr.unit} · {t('plan.base')} {number.format(kr.base)}</span>
             {kr.source && <span>{t('plan.source')} · {kr.source}</span>}
             {!actions.reason && <div class="plan-row-actions">
               <button type="button" disabled={disabled || waiting} onClick={() => setKrEdit({ key: kr.id, currentOnly: true })}>{t('plan.updateCurrent')}</button>

@@ -38,6 +38,7 @@ test('formats Japanese times in Tokyo and includes JST in full timestamps', asyn
   const date = Date.parse('2026-01-26T17:05:42Z')
   const ja = formatsFor('ja')
   expect(ja.time.format(date)).toBe('02:05')
+  expect(ja.dateTime.short(date)).toBe('1/27 02:05')
   expect(ja.dateTime.format(date)).toContain('2026/01/27')
   expect(ja.dateTime.format(date)).toContain('02:05:42')
   expect(ja.dateTime.format(date)).toContain('JST')

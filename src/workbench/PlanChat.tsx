@@ -24,7 +24,9 @@ export function ProposalSummary({ op, objectives, epics = [], nested }: {
   const values = op.op === 'addEpic'
     ? [op.title, `${op.from} – ${op.to}`, t(`plan.${op.status}`)]
     : [op.text ?? kr?.text ?? op.id, ...(['base', 'cur', 'target'] as const).flatMap((key) =>
-      op[key] === undefined ? [] : [`${t(`plan.${key}`)} ${number.format(op[key])}`]),
+      op[key] === undefined && op.op === 'editKr' ? [] : [
+        `${t(`plan.${key}`)} ${op[key] == null ? t('plan.unmeasured') : number.format(op[key])}`,
+      ]),
     op.unit === undefined ? '' : `${t('plan.unit')} ${op.unit}`, op.source === undefined ? '' : `${t('plan.source')} ${op.source}`]
   return <><strong>{t(`plan.${op.op}`)}</strong> {[nested ? '' : objective?.title ?? op.objective, ...values].filter(Boolean).join(' · ')}</>
 }

@@ -439,6 +439,32 @@ test('renders remaining quota with matching values, tones, and a limit scoped to
   expect(card.querySelector('time')?.dateTime).toBe('2026-12-21T01:00:00.000Z')
 })
 
+test('shows each provider’s earliest future reset in the collapsed quota card', async () => {
+  const first = '2026-12-20T02:00:00Z'
+  const later = '2026-12-27T01:00:00Z'
+  const frame = frameFor([activityEvent(1, { type: 'quota', providers: [
+    { name: 'Claude', windows: [
+      { name: '7d', usedPercent: 95, resetsAt: later },
+      { name: '5h', usedPercent: 20, resetsAt: first },
+      { name: 'past', resetsAt: '2026-12-19T23:00:00Z' },
+      { name: 'invalid', resetsAt: 'Monday' },
+    ] },
+    { name: 'Codex', windows: [{ name: '7d', resetsAt: later }] },
+    { name: 'agy', windows: [{ name: 'invalid', resetsAt: 'Monday' }] },
+  ] })])
+  mountWorkbench(frame)
+  const resets = () => [...document.querySelectorAll<HTMLTimeElement>('.wb-providers > li time')]
+  expect(resets().map(({ dateTime }) => dateTime)).toEqual([new Date(first).toISOString(), new Date(later).toISOString()])
+  expect(resets()[0].textContent).toMatch(/^Resets \d+\/\d+,? \d{2}:\d{2}$/)
+  expect(resets()[1].closest('li')?.textContent).toContain('Codex')
+  mountWorkbench({ ...frame, end: Date.parse(first) })
+  expect(resets().map(({ dateTime }) => dateTime)).toEqual([new Date(later).toISOString(), new Date(later).toISOString()])
+  document.querySelector<HTMLButtonElement>('.wb-quota .wb-reading-toggle')!.click()
+  const details = () => document.querySelectorAll('.wb-quota .wb-reading-details time')
+  await vi.waitFor(() => expect(details()).toHaveLength(4))
+  expect(details()[0].textContent).toContain('2026')
+})
+
 test('validates optional telemetry and preserves per-core positions', () => {
   const frame = frameFor([
     event(1, { type: 'host', cores: [22, 101, '15', 0], processes: '88', running: 5, uptime: -1, procs: [

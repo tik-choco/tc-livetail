@@ -97,6 +97,8 @@
 .roadmap .plan-kr { display: grid; grid-template-columns: minmax(0, 1fr) 48px 32px; gap: 8px; align-items: center; font-size: 12px; margin-top: 4px; color: var(--c52); }
 .roadmap .plan-kr .wb-meter { height: 4px; background: var(--plan-track); }
 .roadmap .plan-kr .wb-mono { color: var(--tv-mu); text-align: right; font-size: 11px; }
+.roadmap .plan-unmeasured { color: var(--tv-mu); font-size: 11px; }
+.roadmap .plan-kr .plan-unmeasured { grid-column: 2 / -1; text-align: end; }
 .roadmap .plan-kr-detail { display: grid; gap: 4px; color: var(--tv-mu); font-size: 11px; overflow-wrap: anywhere; }
 .roadmap .plan-objective footer { padding-top: 6px; border-top: 1px solid var(--plan-border); }
 .roadmap .plan-objective footer button { min-height: 26px; border: 0; color: var(--plan-ink); }

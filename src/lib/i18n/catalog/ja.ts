@@ -110,6 +110,7 @@ export default {
     descending: '達成率が高い順',
     details: '目標の詳細',
     progress: '達成率 {percent}',
+    unmeasured: '未計測',
     kr: 'KR の内容',
     base: '初期値',
     cur: 'いまの値',
@@ -340,6 +341,7 @@ export default {
     used: "使用 {value}",
     total: "合計 {value}",
     resets: "リセット {value}",
+    nextReset: "{value} リセット",
     now: "今",
   },
   requests: {

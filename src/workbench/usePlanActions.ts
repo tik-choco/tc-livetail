@@ -44,7 +44,8 @@ function receipt(plan: Plan, command: PlanCommand) {
         case 'editKr': {
           const kr = item.kind === 'objective' && item.krs.find((kr) => kr.id === id)
           return !!kr && Object.entries(command).every(([field, value]) =>
-            field === 'op' || field === 'objective' || kr[field as keyof typeof kr] === value)
+            field === 'op' || field === 'objective' || (field === 'cur' && value === null && kr.cur === undefined)
+            || kr[field as keyof typeof kr] === value)
         }
         case 'editObjective': return item.kind === 'objective' && item.title === command.title
         case 'startTask': return item.kind === 'task' && (item.state !== 'todo' || !!item.error)

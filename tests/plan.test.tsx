@@ -114,6 +114,18 @@ test('measures progress in both directions, handles equality and extreme finite 
   expect(quarterSpan('2027Q4', '2027Q4', q)).toBeUndefined()
 })
 
+test('retains unmeasured KRs and averages progress across measured KRs only', () => {
+  const { cur: _cur, ...missing } = { ...kr, id: 'missing' }
+  const unmeasured = [{ ...kr, id: 'null', cur: null, target: kr.base }, missing]
+  const plan = planOf(index(1, ['a', 'b']),
+    event({ kind: 'objective', rev: 1, id: 'a', title: 'Mixed', krs: [...unmeasured, kr, { ...kr, id: 'zero', cur: 0 }] }),
+    event({ kind: 'objective', rev: 1, id: 'b', title: 'Unmeasured', krs: [...unmeasured, { ...kr, cur: '5' }] }))
+  expect(plan.objectives[1].krs).toEqual(unmeasured)
+  expect(unmeasured.map(krProgress)).toEqual([undefined, undefined])
+  expect(objectiveProgress(plan.objectives[0])).toBe(.75)
+  expect(objectiveProgress(plan.objectives[1])).toBeUndefined()
+})
+
 test('serializes every operation with the reserved marker first and validates length and fields', () => {
   const commands: PlanCommand[] = [
     { op: 'addObjective', id: 'a', title: 'One' }, { op: 'editObjective', id: 'a', title: 'Two' }, { op: 'removeObjective', id: 'a' },
@@ -146,6 +158,37 @@ const editInput = (element: HTMLInputElement, value: string) => {
   element.dispatchEvent(new Event('input', { bubbles: true }))
 }
 const submit = (form: HTMLFormElement) => form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+
+test('clears a measured KR and accepts a Bot receipt without a current value', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const rows = index(1, ['a'])
+  mount(<View plan={planOf(rows, objective('a', 1, 'Find notes'))} access="available" send={send} />)
+  findButton('Objective details').click()
+  await vi.waitFor(() => expect(buttonText('Update current value')).toBeDefined())
+  buttonText('Update current value').click()
+  const currentInput = () => document.querySelector<HTMLInputElement>('.plan-kr-form input[name="cur"]')
+  await vi.waitFor(() => expect(currentInput()?.value).toBe('5'))
+  const current = currentInput()!
+  current.value = ''
+  expect(current.form!.checkValidity()).toBe(true)
+  submit(current.form!)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'editKr', id: kr.id, objective: 'a', cur: null })
+  await vi.waitFor(() => expect(buttonText('Update current value').disabled).toBe(true))
+
+  const { cur: _cur, ...missing } = kr
+  const updated = event({ kind: 'objective', rev: 2, id: 'a', title: 'Find notes', krs: [missing] })
+  mount(<View plan={planOf(rows, updated)} access="available" send={send} />)
+  await vi.waitFor(() => expect(buttonText('Update current value').disabled).toBe(false))
+  expect(document.querySelector('.plan-objective header')?.textContent).toContain('Unmeasured')
+  expect(document.querySelector('.plan-kr')?.textContent).toContain('Unmeasured')
+  expect(document.querySelector('.plan-kr-detail')?.textContent).toContain('Unmeasured / 0')
+  expect(document.querySelector('.plan-objective :is(.plan-ring, .wb-meter)')).toBeNull()
+  buttonText('Update current value').click()
+  await vi.waitFor(() => expect(currentInput()?.value).toBe(''))
+  submit(currentInput()!.form!)
+  expect(send).toHaveBeenCalledTimes(1)
+})
 
 test('never sends without an index or for demo, shared or request-disabled connections', () => {
   const send = vi.fn()
@@ -217,6 +260,22 @@ const ops = [
 
 const buttonText = (label: string, root: ParentNode = document) => [...root.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!
 const discussion = () => document.querySelector<HTMLElement>('#plan-discussion')!
+
+test('shows threaded KR proposals with either null or missing current values', async () => {
+  const { cur: _cur, ...missing } = kr
+  const proposals = [
+    { op: 'addKr', ...missing, objective: 'objective' },
+    { op: 'addKr', ...missing, id: 'other', objective: 'objective', cur: null },
+  ]
+  const draft = event({ ...chatFields, id: 'draft', draft: true, ops: [...proposals, ops[3]] })
+  const plan = planOf(modernIndex(['turn', 'draft']), event(chatFields), draft)
+  expect(plan.chats[1].ops).toEqual([...proposals, ops[3]])
+  mount(<View plan={plan} access="available" send={vi.fn()} />)
+  buttonText('Start a discussion').click()
+  const labels = () => [...discussion().querySelectorAll('.plan-proposal-choice')].map((node) => node.textContent)
+  await vi.waitFor(() => expect(labels().filter((label) => label?.includes('Current Unmeasured'))).toHaveLength(2))
+})
+
 const editMessage = (value: string) => {
   const textarea = discussion().querySelector('textarea')!
   textarea.value = value

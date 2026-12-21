@@ -110,6 +110,7 @@ export default {
     descending: 'Highest progress first',
     details: 'Objective details',
     progress: 'Progress {percent}',
+    unmeasured: 'Unmeasured',
     kr: 'Key result',
     base: 'Baseline',
     cur: 'Current',
@@ -340,6 +341,7 @@ export default {
     used: "Used {value}",
     total: "Total {value}",
     resets: "Resets {value}",
+    nextReset: "Resets {value}",
     now: "Now",
   },
   requests: {

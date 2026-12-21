@@ -696,6 +696,7 @@
 .workbench .wb-quota-value { color: var(--tv-fg); white-space: nowrap; }
 .workbench .wb-quota-status { color: var(--wb-error); font-size: 10px; }
 .workbench .wb-quota-reset { flex: 0 0 100%; font-size: 10px; }
+.workbench .wb-providers .wb-quota-reset { display: block; padding-left: 33px; color: var(--tv-mu); }
 .workbench .wb-host-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 12px; }
 .workbench .wb-host-grid ul { border: 1px solid var(--tv-bd); background: var(--tv-bg); padding: 10px; border-radius: 8px; }
 .workbench .wb-host-grid li { display: grid; grid-template-columns: minmax(2ch, auto) minmax(24px, 1fr) auto; align-items: center; gap: 7px; font: 11px var(--wb-mono); }

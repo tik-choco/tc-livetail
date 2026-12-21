@@ -8,7 +8,7 @@ export const epicStatuses = ['todo', 'doing', 'review', 'done'] as const
 export const taskKinds = ['investigate', 'implement'] as const
 const taskStates = ['todo', 'starting', 'started'] as const
 const chatStates = ['pending', 'ready', 'applied', 'dismissed', 'failed'] as const
-export type KrFields = { text: string; base: number; cur: number; target: number; unit: string; source: string }
+export type KrFields = { text: string; base: number; cur?: number | null; target: number; unit: string; source: string }
 export type EpicFields = { title: string; objective: string; from: string; to: string; status: typeof epicStatuses[number] }
 type Revision = { rev: number }
 export type Kr = KrFields & { id: string }
@@ -99,6 +99,7 @@ export function quarterSpan(from: string, to: string, start: number) {
 }
 
 export function krProgress({ base, cur, target }: KrFields) {
+  if (cur == null) return
   if (target === base) return cur >= target ? 1 : 0
   const delta = target - base
   const distance = cur - base
@@ -109,13 +110,22 @@ export function krProgress({ base, cur, target }: KrFields) {
 }
 
 export function objectiveProgress({ krs }: Objective) {
-  return krs.length ? krs.reduce((sum, kr) => sum + krProgress(kr), 0) / krs.length : 0
+  let total = 0
+  let measured = 0
+  for (const kr of krs) {
+    const progress = krProgress(kr)
+    if (progress !== undefined) {
+      total += progress
+      measured++
+    }
+  }
+  return measured ? total / measured : undefined
 }
 
 const fields = {
   title: (value: unknown) => planText(value, planLimits.title),
   text: (value: unknown) => planText(value, planLimits.text),
-  base: finite, cur: finite, target: finite,
+  base: finite, cur: (value: unknown) => value === null || finite(value), target: finite,
   unit: (value: unknown) => planText(value, planLimits.unit, true),
   source: (value: unknown) => planText(value, planLimits.source, true),
   objective: objectiveId,
@@ -131,14 +141,15 @@ const fields = {
   only: (value: unknown) => Array.isArray(value) && value.length <= 100 && value.every(id),
 }
 type Field = keyof typeof fields
-const krKeys = ['text', 'base', 'cur', 'target', 'unit', 'source'] as const
+const requiredKrKeys = ['text', 'base', 'target', 'unit', 'source'] as const
+const krKeys = [...requiredKrKeys, 'cur'] as const
 const epicKeys = ['title', 'objective', 'from', 'to', 'status'] as const
 const taskKeys = ['epic', 'repo', 'title', 'goal', 'done', 'kind'] as const
 const schemas: Record<PlanCommand['op'], { required: readonly Field[]; optional?: readonly Field[] }> = {
   addObjective: { required: ['title'] },
   editObjective: { required: ['title'] },
   removeObjective: { required: [] },
-  addKr: { required: ['objective', ...krKeys] },
+  addKr: { required: ['objective', ...requiredKrKeys], optional: ['cur'] },
   editKr: { required: ['objective'], optional: krKeys },
   removeKr: { required: ['objective'] },
   addEpic: { required: epicKeys },
@@ -215,7 +226,8 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
   if (kind === 'objective' && planText(p.title, planLimits.title)) {
     const krs = entries(p.krs, planLimits.krs, (item) => {
       const k = record(item)
-      if (!k || !id(k.id) || !krKeys.every((key) => fields[key](k[key]))) return
+      if (!k || !id(k.id) || !requiredKrKeys.every((key) => fields[key](k[key]))
+        || (Object.hasOwn(k, 'cur') && !fields.cur(k.cur))) return
       return k as Kr
     })
     if (krs) return { ...common, kind, title: p.title, krs }

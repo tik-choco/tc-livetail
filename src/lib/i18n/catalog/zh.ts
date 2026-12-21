@@ -110,6 +110,7 @@ export default {
     descending: '达成率降序',
     details: '目标详情',
     progress: '达成率 {percent}',
+    unmeasured: '未测量',
     kr: '关键结果',
     base: '基准值',
     cur: '当前值',
@@ -340,6 +341,7 @@ export default {
     used: "已用 {value}",
     total: "总计 {value}",
     resets: "重置于 {value}",
+    nextReset: "{value} 重置",
     now: "现在",
   },
   requests: {
