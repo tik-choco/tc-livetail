@@ -45,7 +45,7 @@ For example, a file can contain this event.
 {"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
 ```
 
-The default timestamp field is `timestamp`. It accepts RFC 3339 strings and nonnegative integer Unix times, interpreted as seconds below 100 billion and milliseconds at or above that threshold. Missing or invalid timestamps use the file modification time during the initial read when available, and the read time otherwise. Use `--fields type,id,service` to forward only those top-level fields, and `--max-string-chars 128` to limit string values recursively. Timestamp extraction happens before field selection.
+The default timestamp field is `timestamp`. It accepts RFC 3339 strings and nonnegative integer Unix times, interpreted as seconds below 100 billion and milliseconds at or above that threshold. Missing or invalid timestamps use the file modification time during the initial read when available, and the read time otherwise. Use `--fields type,id,service` to forward only those top-level fields. The `string_chars` setting limits string values recursively and defaults to 8192 characters. Override it with an option such as `--max-string-chars 128`. The limit includes the `…` added to shortened strings. Timestamp extraction happens before field selection.
 
 In another terminal under the same account, run:
 
@@ -97,7 +97,7 @@ history_hours = 6
 history_events = 10000
 pair_seconds = 120
 peer_days = 30
-string_chars = 512
+string_chars = 8192
 
 view = '''
 {

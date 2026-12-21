@@ -391,7 +391,10 @@ fn history_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use livetail::protocol::Event;
+    use livetail::{
+        protocol::{encode, Event, MAX_PLAINTEXT, MAX_WIRE},
+        tail::{Filter, Tails},
+    };
 
     fn sample(limit: usize, count: u64) -> History {
         let mut history = History::new(limit);
@@ -428,6 +431,60 @@ mod tests {
         assert_eq!(first["t"], "share_host");
         assert_eq!(last["t"], "share_host");
         assert_ne!(first["nonce"], last["nonce"]);
+    }
+
+    #[test]
+    fn sends_a_maximum_size_event_in_shared_live_and_history_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        let line = json!({"text": format!("{}{}", "日".repeat(5_000), "x".repeat(3_000))});
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let config = Config::default();
+        let filter = Filter {
+            fields: None,
+            string_chars: config.string_chars,
+            timestamp_field: config.timestamp_field.clone(),
+        };
+        let mut history = History::new(4);
+        Tails::new(vec![path], filter, 1)
+            .unwrap()
+            .poll(&mut history);
+        let mut share = Share::new(1, 0, Instant::now());
+        share
+            .live("host", &history, &mut |to, wire| {
+                assert_eq!(to, "");
+                assert!(wire.len() <= MAX_WIRE);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(share.diag.live_broadcasts, 1);
+        assert_eq!(share.cursor, 1);
+
+        let mut reply = history_reply(
+            &history,
+            &config,
+            &encode([1; 16]),
+            (1 << 53) - 1,
+            RequestKind::History {
+                stream: history.stream.clone(),
+                after: 0,
+                through: 1,
+                cutoff: None,
+            },
+        );
+        assert_eq!(reply["t"], "history");
+        assert_eq!(reply["events"].as_array().unwrap().len(), 1);
+        // Exercise the maximum decimal widths of both cursor fields.
+        reply["start"] = json!(u64::MAX - 1);
+        reply["end"] = json!(u64::MAX);
+        assert_eq!(serde_json::to_vec(&reply).unwrap().len(), MAX_PLAINTEXT);
+        share
+            .reply("host", "viewer", reply, &mut |to, wire| {
+                assert_eq!(to, "viewer");
+                assert!(wire.len() <= MAX_WIRE);
+                Ok(())
+            })
+            .unwrap();
     }
 
     #[test]

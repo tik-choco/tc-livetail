@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+pub const MAX_STRING_CHARS: u16 = 8192;
+
 pub struct Config {
     pub allow_roots: Vec<String>,
     pub view: Value,
@@ -28,7 +30,7 @@ impl Default for Config {
             history_events: 10_000,
             pair_seconds: 120,
             peer_days: 30,
-            string_chars: 512,
+            string_chars: usize::from(MAX_STRING_CHARS),
         }
     }
 }
@@ -85,7 +87,7 @@ impl Config {
                 && (1..=100_000).contains(&config.history_events)
                 && (1..=120).contains(&config.pair_seconds)
                 && (1..=365).contains(&config.peer_days)
-                && (1..=8192).contains(&config.string_chars),
+                && (1..=usize::from(MAX_STRING_CHARS)).contains(&config.string_chars),
             "Configuration value outside supported range"
         );
         Ok(config)

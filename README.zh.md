@@ -37,7 +37,7 @@ livetail serve --file events.jsonl
 {"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
 ```
 
-默认时间戳字段是 `timestamp`，接受 RFC 3339 字符串和非负整数 Unix 时间。低于 1000 亿的整数按秒处理，其余整数按毫秒处理。时间戳缺失或无效时，初次读取优先使用文件修改时间，其他情况使用读取时间。用 `--fields type,id,service` 限制转发的顶层字段，用 `--max-string-chars 128` 限制字符串值的长度。CLI 在筛选字段前读取时间戳。
+默认时间戳字段是 `timestamp`，接受 RFC 3339 字符串和非负整数 Unix 时间。低于 1000 亿的整数按秒处理，其余整数按毫秒处理。时间戳缺失或无效时，初次读取优先使用文件修改时间，其他情况使用读取时间。用 `--fields type,id,service` 限制转发的顶层字段。`string_chars` 限制字符串值的长度，包括嵌套字符串，默认为 8192 个字符。可以用 `--max-string-chars 128` 等选项覆盖设置。截断后添加的 `…` 也计入长度上限。CLI 在筛选字段前读取时间戳。
 
 使用同一账号在另一个终端运行以下命令。
 
@@ -71,7 +71,7 @@ history_hours = 6
 history_events = 10000
 pair_seconds = 120
 peer_days = 30
-string_chars = 512
+string_chars = 8192
 
 view = '''
 {

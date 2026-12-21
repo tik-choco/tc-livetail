@@ -1,10 +1,11 @@
 use crate::{
-    protocol::{encode, random, Event, Record},
+    protocol::{encode, random, Event, Record, MAX_PLAINTEXT},
     state::now,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, HashSet, VecDeque},
     fs::{File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom},
@@ -15,7 +16,12 @@ use std::{
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_LINE: usize = 262_144;
-const MAX_EVENT: usize = 8_192;
+// The largest record envelope is share history with 22-byte stream/session IDs,
+// a 16-digit request sequence and two 20-digit u64 cursors. Even at full
+// plaintext size, the encoded private and signed share packets fit MAX_WIRE.
+const MAX_EVENT: usize = MAX_PLAINTEXT - 179;
+const BATCH_BYTES: usize = 15_000;
+const ELLIPSIS: char = '…';
 const HISTORY_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -41,25 +47,76 @@ impl Filter {
         if let Some(fields) = &self.fields {
             object.retain(|key, _| fields.contains(key));
         }
-        self.truncate(&mut data);
+        visit_strings(&mut data, &mut |text| {
+            if let Some((end, _)) = text.char_indices().nth(self.string_chars) {
+                if let Some((last, _)) = text[..end].char_indices().next_back() {
+                    text.truncate(last);
+                    text.push(ELLIPSIS);
+                } else {
+                    text.clear();
+                }
+            }
+        });
         if let Some(source) = source {
             data[source_field] = Value::String(source.into());
         }
-        let event = Event { at, data };
-        (serde_json::to_vec(&event).ok()?.len() <= MAX_EVENT).then_some(event)
-    }
+        let mut event = Event { at, data };
+        let mut excess = serde_json::to_vec(&event)
+            .ok()?
+            .len()
+            .saturating_sub(MAX_EVENT);
+        if excess == 0 {
+            return Some(event);
+        }
 
-    fn truncate(&self, value: &mut Value) {
-        match value {
-            Value::String(text) => {
-                if let Some((end, _)) = text.char_indices().nth(self.string_chars) {
+        let marker_bytes = ELLIPSIS.len_utf8();
+        let mut strings = Vec::new();
+        visit_strings(&mut event.data, &mut |text| {
+            let bytes: usize = text.chars().map(json_char_bytes).sum();
+            if bytes > marker_bytes {
+                strings.push((bytes, text));
+            }
+        });
+        strings.sort_unstable_by_key(|(bytes, _)| Reverse(*bytes));
+        for (bytes, text) in strings {
+            let target = (excess + marker_bytes).min(bytes);
+            let mut removed = 0;
+            for (end, ch) in text.char_indices().rev() {
+                removed += json_char_bytes(ch);
+                if removed >= target {
                     text.truncate(end);
+                    break;
                 }
             }
-            Value::Array(items) => items.iter_mut().for_each(|value| self.truncate(value)),
-            Value::Object(object) => object.values_mut().for_each(|value| self.truncate(value)),
-            _ => {}
+            text.push(ELLIPSIS);
+            excess = excess.saturating_sub(removed - marker_bytes);
+            if excess == 0 {
+                return Some(event);
+            }
         }
+        None
+    }
+}
+
+fn visit_strings<'a>(value: &'a mut Value, visit: &mut impl FnMut(&'a mut String)) {
+    match value {
+        Value::String(text) => visit(text),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|value| visit_strings(value, visit)),
+        Value::Object(object) => object
+            .values_mut()
+            .for_each(|value| visit_strings(value, visit)),
+        _ => {}
+    }
+}
+
+// Measure the UTF-8 bytes serde_json emits inside a string's quotes.
+fn json_char_bytes(ch: char) -> usize {
+    match ch {
+        '"' | '\\' | '\x08' | '\t' | '\n' | '\x0c' | '\r' => 2,
+        '\x00'..='\x1f' => 6,
+        _ => ch.len_utf8(),
     }
 }
 
@@ -450,7 +507,8 @@ impl History {
         let positions = replay.map_or(64, |(_, through)| (through - after).min(64) as usize);
         for (event, bytes) in self.entries.iter().skip(offset as usize).take(positions) {
             if replay.is_none_or(|(at, _)| event.at >= at) {
-                if size + bytes > 15_000 {
+                // A single filtered event can exceed the batch budget and still fit a frame.
+                if size + bytes > BATCH_BYTES && !events.is_empty() {
                     break;
                 }
                 size += bytes;
@@ -465,8 +523,115 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        config::Config,
+        protocol::{Channel, Role, Wire, WireBody, MAX_WIRE},
+    };
     use serde_json::json;
     use std::io::Write;
+
+    #[test]
+    fn forwards_long_japanese_messages_in_sealed_batches() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("activity.jsonl");
+        let message = json!({
+            "id": "m1", "from": "bot", "text": "日".repeat(6_000),
+            "task": "t1", "repo": "livetail", "kind": "investigate", "truncated": false,
+        });
+        let line = json!({"type": "message", "message": message, "extra": true});
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        let config = Config::default();
+        let filter = Filter {
+            fields: Some(["type".into(), "message".into()].into()),
+            string_chars: config.string_chars,
+            timestamp_field: config.timestamp_field,
+        };
+        let mut tails = Tails::new(vec![path], filter, 1).unwrap();
+        let mut history = History::new(4);
+        let after = u64::MAX - 2;
+        history.head = after;
+        tails.poll(&mut history);
+        history.push(Event {
+            at: 1,
+            data: json!({}),
+        });
+
+        let record = history.batch(after, None).unwrap();
+        let Record::Events { cursor, events } = &record else {
+            panic!("expected events");
+        };
+        assert_eq!(*cursor, after + 1);
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        let bytes = serde_json::to_vec(event).unwrap().len();
+        assert!((MAX_EVENT - 2..=MAX_EVENT).contains(&bytes));
+        let text = event.data["message"]["text"].as_str().unwrap();
+        let prefix = text.strip_suffix('…').unwrap();
+        assert!(prefix.chars().count() < 6_000);
+        assert!(line["message"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with(prefix));
+        let mut expected = line["message"].clone();
+        expected["text"] = json!(text);
+        assert_eq!(event.data, json!({"type": "message", "message": expected}));
+
+        assert!(serde_json::to_vec(&record).unwrap().len() <= MAX_PLAINTEXT);
+        let mut server = Channel::derive(&[1; 32], &[2; 32], [3; 32], Role::Server);
+        let mut client = Channel::derive(&[1; 32], &[2; 32], [3; 32], Role::Client);
+        let frame = server.seal(&record).unwrap();
+        let wire = Wire::bytes(WireBody::Sealed { frame }).unwrap();
+        assert!(wire.len() <= MAX_WIRE);
+        let WireBody::Sealed { frame } = Wire::parse(&wire).unwrap() else {
+            panic!("expected sealed frame");
+        };
+        let opened: Value = client.open(frame).unwrap();
+        assert_eq!(opened, serde_json::to_value(record).unwrap());
+        let Record::Events { cursor, events } = history.batch(after + 1, None).unwrap() else {
+            panic!("expected events");
+        };
+        assert_eq!(cursor, u64::MAX);
+        assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn includes_the_ellipsis_in_the_character_limit() {
+        let filter = Filter {
+            fields: None,
+            string_chars: Config::default().string_chars,
+            timestamp_field: "timestamp".into(),
+        };
+        let at_limit = "x".repeat(8_192);
+        for (text, expected) in [
+            (at_limit.clone(), at_limit.clone()),
+            (format!("{at_limit}日"), format!("{}…", "x".repeat(8_191))),
+        ] {
+            let line = json!({"nested": [{"text": text}]}).to_string();
+            let event = filter.event(line.as_bytes(), 1, None).unwrap();
+            assert_eq!(event.data["nested"][0]["text"], expected);
+        }
+    }
+
+    #[test]
+    fn shrinks_strings_in_order_of_serialized_size_and_keeps_keys() {
+        let filter = Filter {
+            fields: None,
+            string_chars: Config::default().string_chars,
+            timestamp_field: "timestamp".into(),
+        };
+        let key = "k".repeat(MAX_EVENT - 100);
+        let line = json!({(key.clone()): ["\0".repeat(4_000), "\\\n日".repeat(2_000), "ok"]});
+        let event = filter.event(line.to_string().as_bytes(), 1, None).unwrap();
+        assert_eq!(event.data[&key][0], "…");
+        let text = event.data[&key][1].as_str().unwrap();
+        assert!(text.starts_with("\\\n日") && text.ends_with('…'));
+        assert_eq!(event.data[&key][2], "ok");
+        let bytes = serde_json::to_vec(&event).unwrap().len();
+        assert!((MAX_EVENT - 2..=MAX_EVENT).contains(&bytes));
+
+        let too_large = json!({("k".repeat(MAX_EVENT)): "shortenable"}).to_string();
+        assert!(filter.event(too_large.as_bytes(), 1, None).is_none());
+    }
 
     #[test]
     fn applies_time_window_on_initial_connection_and_resume() {
@@ -714,7 +879,7 @@ mod tests {
             path.clone(),
             Filter {
                 fields: Some(["type".into(), "text".into()].into()),
-                string_chars: 1,
+                string_chars: 2,
                 timestamp_field: "timestamp".into(),
             },
             6,
@@ -730,10 +895,10 @@ mod tests {
         tail.poll(|event| events.push(event.data)).unwrap();
         assert_eq!(
             events,
-            [json!({"type":"s", "text":"é"}), json!({"type":"f"})]
+            [json!({"type":"s…", "text":"é日"}), json!({"type":"f…"})]
         );
         std::fs::write(&path, "{\"type\":\"queued\",\"extra\":42}\n").unwrap();
         tail.poll(|event| events.push(event.data)).unwrap();
-        assert_eq!(events.last().unwrap(), &json!({"type":"q"}));
+        assert_eq!(events.last().unwrap(), &json!({"type":"q…"}));
     }
 }

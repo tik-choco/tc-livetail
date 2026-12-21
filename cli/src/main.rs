@@ -34,8 +34,8 @@ enum Command {
         /// Comma-separated fields to forward.
         #[arg(long, allow_hyphen_values = true)]
         fields: Option<String>,
-        /// Maximum characters in each forwarded string (1 to 8192).
-        #[arg(long, value_parser = clap::value_parser!(u16).range(1..=8192))]
+        /// Maximum characters per string, including any ellipsis (1 to 8192, configured default: 8192).
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..=i64::from(config::MAX_STRING_CHARS)))]
         max_string_chars: Option<u16>,
         /// Enable a shared, read-only viewing room and print its invite link.
         #[arg(long)]
