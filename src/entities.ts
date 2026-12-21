@@ -1,5 +1,5 @@
 import { EventSeries } from './event-series'
-import { atPath, eventValue, matchesFilter, numericValue, valueLabel, type Settings } from './view'
+import { atPath, eventValue, valueLabel, type Settings } from './view'
 import type { Event } from './protocol'
 
 export type TimedEvent = { event: Event; at: number }
@@ -12,8 +12,6 @@ export interface Entity {
   id: string
   label?: string
   fields: Map<string, string>
-  measures: Map<string, number>
-  flags: Set<string>
   lastAt?: number
   expired?: boolean
   started?: number
@@ -25,8 +23,6 @@ export interface Entity {
 type Entry = IndexedEvent & {
   label?: string
   fields: [string, string][]
-  measures: [string, number][]
-  flags: string[]
   stage?: string
   outcome?: string
 }
@@ -50,7 +46,7 @@ export class EntityModel {
 
   constructor(settings: Settings) {
     this.settings = settings
-    this.fields = new Set([...settings.entity.fields, ...settings.entity.actor, ...(settings.entity.detailFields ?? [])])
+    this.fields = new Set(settings.entity.fields)
     this.expiry = settings.entity.expireAfterMinutes && settings.entity.expireAfterMinutes * 60_000
     for (const { name, on } of settings.entity.stages) {
       for (const type of on) if (!this.stages.has(type)) this.stages.set(type, name)
@@ -109,7 +105,7 @@ export class EntityModel {
     this.eventAliases.set(event, ids[0][0])
 
     const entry: Entry = {
-      event, at, order: ++this.order, fields: [], measures: [], flags: [],
+      event, at, order: ++this.order, fields: [],
       label: valueLabel(atPath(event.data, settings.label)),
     }
     const type = valueLabel(eventValue(event, 'type', this.settings)) ?? ''
@@ -118,13 +114,6 @@ export class EntityModel {
     for (const path of this.fields) {
       const value = valueLabel(atPath(event.data, path))
       if (value !== undefined) entry.fields.push([path, value])
-    }
-    for (const [name, path] of settings.measures) {
-      const value = numericValue(atPath(event.data, path))
-      if (value !== undefined) entry.measures.push([name, value])
-    }
-    for (const [name, { filter }] of settings.flags) {
-      if (matchesFilter(event, filter, this.settings)) entry.flags.push(name)
     }
 
     const linked = new Set<Group>()
@@ -136,7 +125,7 @@ export class EntityModel {
     const group = groups[0] ?? {
       order: entry.order,
       entity: {
-        key: ids[0][0], id: String(ids[0][1].id), fields: new Map(), measures: new Map(), flags: new Set(), visits: [],
+        key: ids[0][0], id: String(ids[0][1].id), fields: new Map(), visits: [],
       },
       aliases: new Map<string, Alias>(), entries: [],
     }
@@ -175,8 +164,6 @@ export class EntityModel {
     this.open.delete(entity)
     if (entity.closed) this.closed.remove(entity)
     entity.fields.clear()
-    entity.measures.clear()
-    entity.flags.clear()
     entity.visits = []
     entity.label = entity.started = entity.closed = entity.current = undefined
     entity.lastAt = entity.expired = undefined
@@ -191,8 +178,6 @@ export class EntityModel {
     entity.lastAt = at
     if (label !== undefined) entity.label = label
     for (const [path, value] of fields) entity.fields.set(path, value)
-    for (const [name, value] of entry.measures) entity.measures.set(name, (entity.measures.get(name) ?? 0) + value)
-    for (const name of entry.flags) entity.flags.add(name)
     if (entity.expired && outcome) {
       this.closed.remove(entity)
       entity.closed = undefined

@@ -135,7 +135,7 @@ view = '''
 - `entity.staleAfterMinutes` lists an open task under issues once it has stayed in its current stage that long. The default is 30.
 - `entity.expireAfterMinutes` closes an open task as `lost` after that much inactivity. Every linked event refreshes the deadline. If a terminal event subsequently arrives, it supplies the final outcome and end time.
 
-Without `stages` and `done`, the dashboard uses built-in event types such as `queued`, `started`, `verifying`, `publishing`, `done` and `failed`. The CLI also accepts `panels`, `entity.fields`, `entity.detail`, `entity.actor`, `entity.flags` and `entity.measures`, but the current dashboard displays nothing based on them.
+Without `stages` and `done`, the dashboard uses built-in event types such as `queued`, `started`, `verifying`, `publishing`, `done` and `failed`. The dashboard ignores `panels`, `layout`, `entity.detail`, `entity.actor`, `entity.flags` and `entity.measures`.
 
 The task tree groups tasks by repository, using `repo` values in the form `owner/name`, and shows their workers. The center switches between the flow graph, the selected task's stages and events, and records: a timeline, issues, costs and recent events. Select a task to open its details. Chat and requests sit alongside, with host and quota readings when the log contains them. The plan view (`?screen=plan`) shows the roadmap and plan chat. Sending requests or plan changes requires a paired browser and `--inbox`.
 

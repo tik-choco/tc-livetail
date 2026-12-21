@@ -2,20 +2,14 @@ import type { Event } from './protocol'
 import { LOCALES, type Locale } from './lib/i18n/types'
 
 type Data = Record<string, unknown>
-export type Scalar = string | number | boolean | null
-export type Filter = ReadonlyMap<string, readonly Scalar[]>
 type Stage = { name: string; on: string[]; title?: Title }
 type Title = string | Partial<Record<Locale, string>>
 export interface EntitySettings {
   id: string[]
   label: string
   fields: string[]
-  detailFields?: string[]
-  actor: string[]
-  flags: ReadonlyMap<string, { title?: Title; filter: Filter }>
   stages: Stage[]
   done: ReadonlyMap<string, string>
-  measures: ReadonlyMap<string, string>
   staleAfterMinutes: number
   expireAfterMinutes?: number
 }
@@ -57,21 +51,6 @@ function titleFrom(value: unknown): Title | undefined {
 
 export function localizedTitle(title: Title | undefined, locale: Locale) {
   return typeof title === 'string' ? title : title?.[locale] ?? title?.en ?? Object.values(title ?? {})[0]
-}
-
-function scalar(value: unknown): value is Scalar {
-  return value === null || typeof value === 'boolean' || typeof value === 'string'
-    || (typeof value === 'number' && Number.isFinite(value))
-}
-
-function filterFrom(value: unknown): Filter {
-  const filter = new Map<string, Scalar[]>()
-  for (const [key, allowed] of Object.entries(object(value)).slice(0, 32)) {
-    if (!path(key) || !Array.isArray(allowed)) continue
-    const valid = allowed.filter(scalar).slice(0, 128)
-    if (valid.length || !allowed.length) filter.set(key, valid)
-  }
-  return filter
 }
 
 export function settingsFrom(value: unknown): Settings {
@@ -120,20 +99,6 @@ export function settingsFrom(value: unknown): Settings {
   const ids = strings(entity.id, path, 16)
   const fields = Array.isArray(entity.fields) ? strings(entity.fields, path, 32) : groupBy
   const typeFields = strings(typeof settings.typeField === 'string' ? [settings.typeField] : settings.typeField, path, 16)
-  const measures = new Map<string, string>()
-  for (const [key, value] of Object.entries(object(entity.measures)).slice(0, 16)) {
-    const field = path(value)
-    if (path(key) && field) measures.set(key, field)
-  }
-  const detail = object(entity.detail)
-  const flags = new Map<string, { title?: Title; filter: Filter }>()
-  for (const [name, value] of Object.entries(object(entity.flags)).slice(0, 16)) {
-    const flag = object(value)
-    if (path(name) && flag.filter && typeof flag.filter === 'object' && !Array.isArray(flag.filter)) {
-      const filter = filterFrom(flag.filter)
-      if (filter.size === Object.keys(flag.filter).length) flags.set(name, { title: titleFrom(flag.title), filter })
-    }
-  }
   return {
     typeField: typeFields.length ? typeFields : ['type'],
     time: path(settings.time) ?? 'at',
@@ -143,12 +108,8 @@ export function settingsFrom(value: unknown): Settings {
       id: ids.length ? ids : [path(duration.idField) ?? 'task'],
       label: path(entity.label) ?? 'name',
       fields,
-      detailFields: Array.isArray(detail.fields) ? strings(detail.fields, path, 32) : undefined,
-      actor: strings(entity.actor, path, 16),
-      flags,
       stages: stages.size ? [...stages.values()] : defaultStages,
       done,
-      measures,
       staleAfterMinutes: range(entity.staleAfterMinutes, 10_080, 30),
       expireAfterMinutes: range(entity.expireAfterMinutes, 10_080, 0) || undefined,
     },
@@ -191,11 +152,4 @@ export function eventValue(event: Event, field: string, settings: Settings): unk
 
 export function numericValue(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value
-}
-
-export function matchesFilter(event: Event, filter: Filter, settings: Settings): boolean {
-  for (const [field, allowed] of filter) {
-    if (!allowed.some((value) => value === eventValue(event, field, settings))) return false
-  }
-  return true
 }

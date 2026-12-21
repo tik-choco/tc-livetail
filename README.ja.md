@@ -111,7 +111,7 @@ view = '''
 - 進行中のタスクが `entity.staleAfterMinutes` 以上同じステージにとどまると、問題の一覧に表示します。既定は 30 分です。
 - `entity.expireAfterMinutes` の間、関連イベントが届かない進行中タスクは `lost` として終了します。関連イベントが届くたびに期限は延びます。後から終了イベントが届いた場合は、その結果と終了時刻を使います。
 
-`stages` と `done` を省略すると、`queued`、`started`、`verifying`、`publishing`、`done`、`failed` などの組み込みのイベント種類を使います。CLI は `panels`、`entity.fields`、`entity.detail`、`entity.actor`、`entity.flags`、`entity.measures` も受け付けますが、現在のダッシュボードではこれらに基づく表示はありません。
+`stages` と `done` を省略すると、`queued`、`started`、`verifying`、`publishing`、`done`、`failed` などの組み込みのイベント種類を使います。ダッシュボードは `panels`、`layout`、`entity.detail`、`entity.actor`、`entity.flags`、`entity.measures` を無視します。
 
 タスクツリーは `owner/name` 形式の `repo` でタスクをリポジトリごとにまとめ、ワーカーも表示します。中央の画面は、フローグラフ、選択したタスクのステージとイベント、記録（タイムライン、問題、コスト、最近のイベント）を切り替えます。タスクを選ぶと詳細が開きます。横にはチャットと依頼があり、ログに情報があればホストと利用枠の状況も表示します。プラン画面（`?screen=plan`）にはロードマップとプランのチャットがあります。依頼やプランの変更を送るには、ペアリング済みのブラウザーと `--inbox` が必要です。
 

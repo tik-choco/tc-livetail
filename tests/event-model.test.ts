@@ -3,7 +3,7 @@ import { durationStats, EntityModel } from '../src/entities'
 import { EventSeries } from '../src/event-series'
 import { jsonl } from '../src/lib/jsonl'
 import type { Event } from '../src/protocol'
-import { atPath, eventTime, eventValue, localizedTitle, matchesFilter, settingsFrom } from '../src/view'
+import { atPath, eventTime, eventValue, localizedTitle, settingsFrom } from '../src/view'
 
 const settings = settingsFrom({
   typeField: 'kind',
@@ -134,21 +134,6 @@ test('resolves the first present event type path for entity transitions', () => 
   expect(model.closed.between(0, 200_000)[0].closed?.outcome).toBe('failed')
 })
 
-test('sums every linked record through aliases before and after an entity closes', () => {
-  const view = settingsFrom({ entity: { id: ['job', 'run'], measures: { tokens: 'total', input: 'usage.input' } } })
-  const model = new EntityModel(view)
-  model.append([
-    at(1, { job: 'a', type: 'started', total: 2 }),
-    at(2, { run: 'b', type: 'usage', total: 3, usage: { input: 8 } }),
-    at(3, { job: 'a', run: 'b', type: 'finished', total: 5 }),
-    at(4, { run: 'b', type: 'usage', total: 7 }),
-    at(5, { run: 'b', type: 'usage', total: '9' }),
-    at(6, { run: 'other', type: 'usage', total: 100 }),
-  ])
-  const [entity] = model.closed.between(0, Infinity)
-  expect(entity.measures).toEqual(new Map([['tokens', 17], ['input', 8]]))
-})
-
 test('expires at the inactivity deadline and replaces a synthetic close when a terminal record arrives', () => {
   const view = settingsFrom({ entity: { id: ['job', 'run'], staleAfterMinutes: 1, expireAfterMinutes: 3 } })
   const model = new EntityModel(view)
@@ -178,27 +163,34 @@ test('accepts time window options from the selector and ignores malformed defaul
   }
 })
 
-test('matches exact scalar event filters, including dotted fields and the configured type', () => {
-  const settings = settingsFrom({ typeField: 'kind', entity: { flags: {
-    retryable: { filter: { type: ['failure', 'retry'], 'checks.ok': [false], attempts: [2] } },
-  } } })
-  const filter = settings.entity.flags.get('retryable')!.filter
-  const input = event(1_000, { kind: 'failure', checks: { ok: false }, attempts: 2 })
-  expect(matchesFilter(input, filter, settings)).toBe(true)
-  expect(matchesFilter(event(1_000, { ...input.data, attempts: '2' }), filter, settings)).toBe(false)
-  expect(matchesFilter(event(1_000, { ...input.data, kind: 'success' }), filter, settings)).toBe(false)
+test('reads only own properties at an event path', () => {
   expect(atPath({}, '__proto__.constructor')).toBeUndefined()
 })
 
-test('ignores panel settings and falls back for invalid view fields', () => {
+test('falls back for invalid view fields', () => {
   const defaults = settingsFrom({})
   for (const invalid of [null, 2, [], { panels: false }, { panels: [null, { kind: 'unknown' }] }]) {
     expect(settingsFrom(invalid)).toEqual(defaults)
   }
   expect(settingsFrom({
     time: ['at'], typeField: 'meta..kind', entity: { id: [null], stages: [false], staleAfterMinutes: -1 },
-    panels: [{ kind: 'active', columns: ['repo'] }],
   })).toEqual(defaults)
+})
+
+test('ignores legacy dashboard settings and uses workbench defaults', () => {
+  const settings = settingsFrom({
+    panels: [{ kind: 'active', columns: ['repo'] }],
+    layout: 'standard',
+    entity: {
+      flags: { retryable: { filter: { type: ['failed'] } } },
+      measures: { tokens: 'usage.total' },
+      actor: ['model'],
+      detail: { fields: ['pr'] },
+    },
+  })
+  expect(settings).toEqual(settingsFrom({}))
+  expect(settings.entity.id).toEqual(['task'])
+  expect(settings.entity.label).toBe('name')
 })
 
 test('counts invalid JSONL lines and keeps event timestamps', () => {
@@ -223,10 +215,10 @@ test('parses localized stage titles with fallback to English and then any transl
 })
 
 test('projects a 24,000-event window with alias-linked usage', () => {
-  const settings = settingsFrom({ entity: { id: ['job', 'run'], measures: { tokens: 'total' } } })
+  const settings = settingsFrom({ entity: { id: ['job', 'run'] } })
   const events = Array.from({ length: 8_000 }, (_, job) => [
     at(job, { job, run: job, type: 'started' }),
-    at(job + 1, { run: job, type: 'usage', total: 2 }),
+    at(job + 1, { run: job, type: 'usage' }),
     at(job + 2, { run: job, type: 'finished' }),
   ]).flat()
   const series = new EventSeries<(typeof events)[number]>(({ at }) => at)
@@ -235,5 +227,5 @@ test('projects a 24,000-event window with alias-linked usage', () => {
   model.append(series.between(0, Infinity))
   const closed = model.closed.between(0, Infinity)
   expect(closed).toHaveLength(8_000)
-  expect(closed.every((entity) => entity.closed?.outcome === 'succeeded' && entity.measures.get('tokens') === 2)).toBe(true)
+  expect(closed.every((entity) => entity.closed?.outcome === 'succeeded' && model.entityEvents(entity).length === 3)).toBe(true)
 })

@@ -109,7 +109,7 @@ view = '''
 - 进行中的任务在当前阶段停留达到 `entity.staleAfterMinutes` 时，会列入问题清单。默认值为 30 分钟。
 - 进行中的任务在 `entity.expireAfterMinutes` 内未收到关联事件时，会以 `lost` 结束。每个关联事件都会顺延期限。若之后收到结束事件，则以它的结果和结束时间为准。
 
-未配置 `stages` 和 `done` 时，仪表板使用 `queued`、`started`、`verifying`、`publishing`、`done`、`failed` 等内置事件类型。CLI 也接受 `panels`、`entity.fields`、`entity.detail`、`entity.actor`、`entity.flags` 和 `entity.measures`，但当前仪表板不会据此显示任何内容。
+未配置 `stages` 和 `done` 时，仪表板使用 `queued`、`started`、`verifying`、`publishing`、`done`、`failed` 等内置事件类型。仪表板忽略 `panels`、`layout`、`entity.detail`、`entity.actor`、`entity.flags` 和 `entity.measures`。
 
 任务树根据 `owner/name` 形式的 `repo` 按仓库分组任务，并显示其执行者。中间区域可在流程图、所选任务的阶段与事件、记录（时间线、问题、费用和最新事件）之间切换。选择任务即可打开详情。旁边是聊天与请求；日志中有相应数据时，还会显示主机和配额读数。计划视图（`?screen=plan`）展示路线图和计划聊天。发送请求或修改计划需要已配对的浏览器和 `--inbox`。
 

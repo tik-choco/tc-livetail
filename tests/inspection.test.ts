@@ -6,7 +6,7 @@ import { settingsFrom } from '../src/view'
 const at = (at: number, data: Event['data']) => ({ at, event: { at, data } })
 
 test('indexes events through existing aliases with late events, equal timestamps and multiple files', () => {
-  const settings = settingsFrom({ entity: { id: ['job', 'run'], actor: ['model'], detail: { fields: ['pr'] } } })
+  const settings = settingsFrom({ entity: { id: ['job', 'run'], fields: ['model', 'pr'] } })
   const model = new EntityModel(settings)
   const queued = at(2, { job: 'a', type: 'queued', file: 'pipeline', model: 'first' })
   const started = at(4, { run: 'b', type: 'started', file: 'pipeline', model: 'second' })
@@ -39,24 +39,4 @@ test('keeps IDs scoped to their configured fields and resolves the higher-priori
   expect(run.id).toBe(job.id)
   expect(run.key).not.toBe(job.key)
   expect(model.findEntity('29')).toBe(job)
-})
-
-test('replays flags from any linked event', () => {
-  const settings = settingsFrom({
-    typeField: ['type', 'action'],
-    entity: { id: ['job', 'run'], flags: {
-      reviewed: { title: { en: 'Reviewed', ja: 'レビュー済み' }, filter: { type: ['review'], 'meta.origin': ['owner'] } },
-    } },
-  })
-  const model = new EntityModel(settings)
-  model.append([
-    at(1, { job: 'a', type: 'started' }), at(2, { job: 'b', type: 'started' }),
-    at(3, { job: 'a', type: 'finished' }), at(4, { job: 'b', type: 'failed' }),
-    at(5, { run: 'review-1', action: 'review', meta: { origin: 'owner' } }),
-    at(6, { job: 'b', action: 'review', meta: { origin: true } }),
-    at(7, { job: 'a', run: 'review-1', type: 'linked' }),
-  ])
-  const closed = model.closed.between(0, 10)
-  expect(closed[0].flags).toEqual(new Set(['reviewed']))
-  expect(closed[1].flags.size).toBe(0)
 })
