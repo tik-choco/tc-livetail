@@ -41,6 +41,17 @@ export function repoName(repo?: string) {
   return repo?.slice(repo.indexOf('/') + 1)
 }
 
+export function outcomeName(outcome: string, t: ReturnType<typeof useT>) {
+  switch (outcome) {
+    case 'succeeded': return t('outcome.succeeded')
+    case 'failed': return t('outcome.failed')
+    case 'parked': return t('outcome.parked')
+    case 'lost': return t('outcome.lost')
+    case 'open': return t('outcome.open')
+    default: return outcome
+  }
+}
+
 export function phaseLabel(type: string | undefined, t: ReturnType<typeof useT>) {
   switch (type) {
     case 'checking': case 'fixing': case 'verifying': case 'preparing': case 'recovering':

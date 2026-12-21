@@ -41,18 +41,14 @@ function mount(locale: Locale) {
   return callbacks
 }
 
-// Text a sighted user can see: the header status and the waiting-screen heading, each only when its phase is shown.
 function visibleStatuses() {
-  const header = document.querySelector<HTMLElement>('#status')!
-  const waiting = document.querySelector<HTMLElement>('#connection')!
-  return [
-    ...(header.classList.contains('visually-hidden') ? [] : [header.textContent]),
-    ...(waiting.classList.contains('current') ? [document.querySelector('#connection-heading')!.textContent] : []),
-  ]
+  return [...document.querySelectorAll('.wb-header [role=status]:not([hidden])')]
+    .filter((element) => element.textContent)
+    .map((element) => element.textContent)
 }
 
 function retained(title: string) {
-  return { at: Date.now() - 1_000, data: { type: 'started', id: 'job-1', title } }
+  return { at: Date.now() - 1_000, data: { type: 'started', task: 'job-1', name: title } }
 }
 
 test.each(['en', 'ja', 'zh'] as const)('shows one status while a saved host connects with an empty dashboard (%s)', async (locale) => {
@@ -62,7 +58,7 @@ test.each(['en', 'ja', 'zh'] as const)('shows one status while a saved host conn
   const connecting = translate(locale, 'status.connectingHost')
   act(() => callbacks.status('status.connectingHost'))
   await vi.waitFor(() => expect(visibleStatuses()).toEqual([connecting]))
-  expect(document.querySelector('#connection-heading')?.textContent).toBe(connecting)
+  expect(document.querySelectorAll('.workbench:not([hidden])')).toHaveLength(1)
   expect(document.querySelector('#status')).toBe(header)
   expect(header?.getAttribute('role')).toBe('status')
   expect(header?.getAttribute('aria-live')).toBe('polite')
@@ -73,7 +69,7 @@ test.each(['en', 'ja', 'zh'] as const)('shows one status while a saved host conn
   expect(document.querySelector('#status')).toBe(header)
 
   act(() => callbacks.events([retained('Retained job')], { stream: 'retained', cursor: 1 }, false))
-  await vi.waitFor(() => expect(document.querySelector('#connection')?.classList.contains('current')).toBe(false))
+  await vi.waitFor(() => expect(document.querySelector('.wb-task-row')?.textContent).toContain('Retained job'))
   expect(visibleStatuses()).toEqual([reconnecting])
   expect(document.querySelector('#status')?.classList.contains('status')).toBe(true)
   expect(document.querySelector('#status')).toBe(header)
@@ -89,11 +85,11 @@ test.each(['en', 'ja', 'zh'] as const)('shows one status while a saved host conn
 test.each(['en', 'ja', 'zh'] as const)('keeps the header status when a saved host connects with retained events (%s)', async (locale) => {
   const callbacks = mount(locale)
   act(() => callbacks.events([retained('Retained job')], { stream: 'retained', cursor: 1 }, false))
-  await vi.waitFor(() => expect(document.querySelector('.latest tbody')?.textContent).toContain('Retained job'))
+  await vi.waitFor(() => expect(document.querySelector('.wb-task-row')?.textContent).toContain('Retained job'))
 
   const connecting = translate(locale, 'status.connectingHost')
   act(() => callbacks.status('status.connectingHost'))
   await vi.waitFor(() => expect(visibleStatuses()).toEqual([connecting]))
   expect(document.querySelector('#status')?.classList.contains('status')).toBe(true)
-  expect(document.querySelector('#connection')?.classList.contains('current')).toBe(false)
+  expect(document.querySelector('.wb-task-row')?.textContent).toContain('Retained job')
 })

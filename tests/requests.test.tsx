@@ -161,7 +161,8 @@ test('requires the initial paired view to advertise requests', async () => {
   await wire.emit({ t: 'view_update', settings: {}, requests: true })
   await wire.emit({ t: 'ping' })
   expect(await wire.read()).toEqual({ t: 'pong' })
-  expect(document.querySelector('.request-form')).toBeNull()
+  expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(true)
+  expect(document.querySelector('#request-reason')?.textContent).toBe('This connection does not accept requests.')
 })
 
 test('keeps failed text, blocks IME and duplicate submissions, and clears after acceptance', async () => {
@@ -170,7 +171,7 @@ test('keeps failed text, blocks IME and duplicate submissions, and clears after 
   await vi.waitFor(() => expect(document.querySelector('.request-form textarea')).not.toBeNull())
   const textarea = document.querySelector<HTMLTextAreaElement>('.request-form textarea')!
   const form = textarea.form!
-  const button = form.querySelector('button')!
+  const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!
   const input = async (value: string) => {
     textarea.value = value
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
@@ -186,7 +187,8 @@ test('keeps failed text, blocks IME and duplicate submissions, and clears after 
   expect(button.disabled).toBe(true)
   await input('  調べてください  ')
   await vi.waitFor(() => expect(button.disabled).toBe(false))
-  expect(enter()).toBe(false)
+  expect(enter({ shiftKey: true })).toBe(false)
+  expect(enter({ altKey: true })).toBe(false)
   textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
   expect(enter({ ctrlKey: true })).toBe(false)
   textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
@@ -207,19 +209,20 @@ test('keeps failed text, blocks IME and duplicate submissions, and clears after 
   expect(textarea.value).toBe('')
 })
 
-test('selects the workbench from the paired view and keeps its connection controls', async () => {
+test('keeps workbench controls when paired views include legacy settings', async () => {
   const wire = await mountPaired()
-  await wire.emit({ ...initialView, settings: { layout: 'workbench' }, requests: true })
-  await vi.waitFor(() => expect(document.querySelector('.wb-requests')).not.toBeNull())
-  expect(document.querySelector('#panels')).toBeNull()
+  const workbench = document.querySelector('.workbench')
+  expect(workbench).not.toBeNull()
+  await wire.emit({ ...initialView, settings: { layout: 'standard', panels: [{ kind: 'latest' }] }, requests: true })
+  await vi.waitFor(() => expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(false))
+  expect(document.querySelector('.workbench')).toBe(workbench)
   expect(document.querySelector('#connect')).not.toBeNull()
   expect(document.querySelector('#settings')).not.toBeNull()
-  expect(document.querySelector('#window')).not.toBeNull()
-  expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(false)
 
-  await wire.emit({ t: 'view_update', settings: { layout: 'unknown' } })
-  await vi.waitFor(() => expect(document.querySelector('#panels')).not.toBeNull())
-  expect(document.querySelector('.workbench')).toBeNull()
+  await wire.emit({ t: 'view_update', settings: { layout: 'unknown', panels: [], window: '6h' } })
+  await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('#window')?.value).toBe('21600000'))
+  expect(document.querySelector('.workbench')).toBe(workbench)
+  expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(false)
 })
 
 const chunkBytes = 11_264
@@ -371,7 +374,7 @@ function fileEvent(target: HTMLElement, type: 'paste' | 'dragover' | 'drop', ...
 
 test('pastes, drops and picks files, sends nonempty fallback text, then shows chips in local history', async () => {
   const wire = await mountPaired()
-  await wire.emit({ ...uploadView, settings: { layout: 'workbench' } })
+  await wire.emit(uploadView)
   await vi.waitFor(() => expect(document.querySelector('.request-attach')).not.toBeNull())
   const form = document.querySelector<HTMLFormElement>('.wb-compose')!
   const textarea = form.querySelector('textarea')!
@@ -426,11 +429,11 @@ test('pastes, drops and picks files, sends nonempty fallback text, then shows ch
   revoke.mockRestore()
 })
 
-test('classic form checks count, size and sealed request length before sending, and keeps files on refusal', async () => {
+test('checks count, size and sealed request length before sending, and keeps files on refusal', async () => {
   const wire = await mountPaired()
   await wire.emit({ ...uploadView, attachments: { max_files: 1, max_bytes: 3 } })
   await vi.waitFor(() => expect(document.querySelector('.request-attach')).not.toBeNull())
-  const form = document.querySelector<HTMLFormElement>('.request-form')!
+  const form = document.querySelector<HTMLFormElement>('.wb-compose')!
   const send = form.querySelector<HTMLButtonElement>('button[type=submit]')!
   const note = () => form.querySelector('.request-status')?.textContent
   const file = new File(['abc'], 'binary')

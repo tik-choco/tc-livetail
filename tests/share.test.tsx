@@ -2,6 +2,7 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 import { IDBFactory } from 'fake-indexeddb'
 import { EVENT_RAW } from '@tik-choco/mistseed/mistai'
 import { render } from 'preact'
+import { act } from 'preact/test-utils'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from '../src/app'
 import { LocaleProvider } from '../src/lib/i18n'
@@ -155,7 +156,9 @@ async function mountShared(credentials = invite) {
   mist.subscribe.mockReturnValue(mist.unsubscribe)
   const showInvite = async (next: ShareInvite | 'invalid') => {
     const view = next === 'invalid' ? { error: 'status.shareInvalid' as const } : { access: await shareAccess(next) }
-    render(<LocaleProvider><App shared={Promise.resolve(view)} /></LocaleProvider>, document.getElementById('app')!)
+    await act(async () => {
+      render(<LocaleProvider><App shared={Promise.resolve(view)} /></LocaleProvider>, document.getElementById('app')!)
+    })
   }
   await showInvite(credentials)
   await vi.waitFor(() => expect(mist.subscribe).toHaveBeenCalledOnce())
@@ -303,7 +306,8 @@ test('allows admission after a late first head and times out 10 seconds after th
   await advanceTo(firstHeadAt + 200)
   await emit({ t: 'presence', session: join.session, request: join.seq, accepted: true })
   await vi.waitFor(() => expect(document.getElementById('status')?.textContent).toBe('Shared view connected'), { interval: 0 })
-  expect(document.querySelector('.request-form')).toBeNull()
+  expect(document.querySelector('.workbench')).not.toBeNull()
+  expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(true)
 
   const newest = head(0, 2)
   await emitHeadAt(firstHeadAt + 3_000, newest)

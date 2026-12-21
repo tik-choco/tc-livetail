@@ -3,14 +3,12 @@ import { useEvents } from '../src/hooks/useEvents'
 import { ActivityStore, conversationEntries, discordPrefix } from '../src/workbench/activity'
 import { render } from 'preact'
 import { afterEach, expect, test, vi } from 'vitest'
-import { App } from '../src/app'
-import type { PanelFrame } from '../src/components/Dashboard'
 import { EntityModel } from '../src/entities'
 import { EventSeries } from '../src/event-series'
 import { LocaleProvider } from '../src/lib/i18n'
 import type { Event } from '../src/protocol'
 import { settingsFrom } from '../src/view'
-import { filterTasks, groupTasks, latestTelemetry, minute, modelBadge, taskIssues, workbenchData, workbenchMetrics } from '../src/workbench/data'
+import { filterTasks, groupTasks, latestTelemetry, minute, modelBadge, taskIssues, workbenchData, workbenchMetrics, type WorkbenchFrame } from '../src/workbench/data'
 import { workbenchDemoEvents, workbenchDemoView } from '../src/workbench/demo'
 import { Requests, requestAccess, useRequestHistory } from '../src/workbench/Requests'
 import { Workbench } from '../src/workbench/Workbench'
@@ -19,12 +17,11 @@ import { providerPaused, remainingPercent, representativeQuota } from '../src/wo
 import { graphStep, stepElapsed, stepState } from '../src/workbench/steps'
 
 const now = Date.parse('2026-12-20T01:00:00Z')
-const view = { layout: 'workbench' }
 
 const event = (minutesAgo: number, data: Event['data']): Event => ({ at: now - minutesAgo * minute, data })
 const work = (task: string, repo: string, name: string, model: string) => ({ task, repo, name, model })
 
-function frameFor(events: readonly Event[], input: unknown = view): PanelFrame {
+function frameFor(events: readonly Event[], input: unknown = {}): WorkbenchFrame {
   const settings = settingsFrom(input)
   const model = new EntityModel(settings)
   const visible = events.map((event) => ({ event, at: event.at })).sort((a, b) => a.at - b.at)
@@ -32,7 +29,7 @@ function frameFor(events: readonly Event[], input: unknown = view): PanelFrame {
   for (const row of visible) series.add(row)
   model.append(visible)
   model.expire(now)
-  return { settings, model, start: now - 60 * minute, end: now, open: [...model.open], visible, series, incoming: new Set() }
+  return { settings, model, start: now - 60 * minute, end: now, open: [...model.open], visible, series }
 }
 
 function mount(element: Parameters<typeof render>[0], locale = 'en') {
@@ -40,7 +37,7 @@ function mount(element: Parameters<typeof render>[0], locale = 'en') {
   render(<LocaleProvider>{element}</LocaleProvider>, document.body)
 }
 
-function mountWorkbench(frame: PanelFrame, locale?: string) {
+function mountWorkbench(frame: WorkbenchFrame, locale?: string) {
   mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null}
     requests={{ session: 0, access: 'demo', send: vi.fn(), entries: [] }} />, locale)
 }
@@ -52,22 +49,25 @@ afterEach(() => {
   history.replaceState(null, '', '/tc-livetail/')
 })
 
-test('opts in with the exact layout value and honors explicit entity settings', () => {
+test('uses workbench defaults and honors explicit entity settings', () => {
   const settings = settingsFrom({
-    ...view, time: 'timestamp', entity: {
+    time: 'timestamp', entity: {
       id: ['ticket'], label: 'title',
       stages: [{ name: 'acceptance', on: ['testing'] }], done: { succeeded: ['accepted'] },
     },
   })
-  expect(settings.layout).toBe('workbench')
   expect(settings.time).toBe('timestamp')
   expect(settings.entity.id).toEqual(['ticket'])
   expect(settings.entity.stages.map(({ name }) => name)).toEqual(['acceptance'])
   expect(settings.entity.done.get('accepted')).toBe('succeeded')
-  const defaults = settingsFrom(view)
+  const defaults = settingsFrom({})
+  expect(defaults.time).toBe('at')
   expect(defaults.entity.id).toEqual(['task'])
+  expect(defaults.entity.label).toBe('name')
+  expect(defaults.entity.stages.map(({ name }) => name)).toEqual(['queued', 'working', 'verifying', 'waiting', 'develop', 'main', 'deploy'])
   expect(defaults.entity.done.get('done')).toBe('succeeded')
-  for (const layout of [undefined, false, [], 'Workbench', { name: 'workbench' }]) {
+  expect(defaults.entity.done.get('cancelled')).toBe('cancelled')
+  for (const layout of ['workbench', 'standard', undefined, false, [], 'Workbench', { name: 'workbench' }]) {
     expect(settingsFrom({ layout })).toEqual(settingsFrom({}))
   }
 })
@@ -178,19 +178,6 @@ test('shortcuts populate the request composer and only accepted submits appear i
   expect(send.mock.calls).toEqual([['Continue'], ['Continue']])
 })
 
-test('keeps the generic layout at the existing demo entry and opts in with the demo query', async () => {
-  history.replaceState(null, '', '/tc-livetail/?demo')
-  mount(<App />)
-  await vi.waitFor(() => expect(document.querySelector('.graph-panel')).not.toBeNull())
-  expect(document.querySelector('.workbench')).toBeNull()
-
-  render(null, document.body)
-  history.replaceState(null, '', '/tc-livetail/?demo&layout=workbench')
-  mount(<App />)
-  await vi.waitFor(() => expect(document.querySelector('.wb-graph .wb-task-node')).not.toBeNull())
-  expect(document.querySelector('#panels')).toBeNull()
-})
-
 test('keeps every running task in the overview for a larger stream', () => {
   mountWorkbench(frameFor(Array.from({ length: 25 }, (_, index) =>
     event(index, { task: String(index), name: `Task ${index}`, repo: `owner/repo-${index % 4}`, type: 'working' }))))
@@ -207,7 +194,7 @@ test('preserves configured stages and intake costs when kind is a fallback type'
     event(10, { task: 'named', type: 'checkpoint', stage: 'working' }),
     event(6, { task: 'legacy-01', type: 'failed', repo: 'owner/notes' }),
     event(2, { type: 'quota', providers: [{ name: 'agy', windows: [] }] }),
-  ], { ...view, typeField: ['type', 'kind'] })
+  ], { typeField: ['type', 'kind'] })
   const data = workbenchData(frame, [])
   expect(data).toMatchObject({ intake: 1, intakeModel: 'sonnet', total: 3, costs: [['work', 2], ['intake', 1]] })
   expect(data.tasks.find(({ key }) => key.includes('named'))).toMatchObject({
@@ -480,7 +467,7 @@ test('keeps lifecycle, metrics and other activity separate from a step and log f
     return null
   }
   mount(<Harness />)
-  api.updateView(view, false, true)
+  api.updateView({}, false, true)
   api.append([
     activityEvent(30, { ...work('stream.1', 'owner/notes', 'Check sync', 'sonnet'), type: 'started', branch: 'feature/sync' }),
     activityEvent(20, { task: 'stream.1', type: 'done', durationMs: 600_000 }),

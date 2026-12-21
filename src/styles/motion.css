@@ -1,22 +1,6 @@
 a, button, .button, .status {
   transition: color 220ms var(--ease), background-color 220ms var(--ease);
 }
-.current .in-viewport .meter span { transition: transform var(--motion) var(--ease-out); }
-.phase-stack { position: relative; isolation: isolate; }
-.phase {
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity var(--motion) var(--ease-out), visibility var(--motion) step-end;
-}
-.phase:not(.current) { position: absolute; inset: 0 0 auto; pointer-events: none; }
-.phase.current { opacity: 1; visibility: visible; transition: opacity var(--motion) var(--ease-out); }
-.connection {
-  min-height: 10rem;
-  display: grid;
-  align-items: center;
-  justify-items: center;
-  padding: 1rem;
-}
 dialog {
   opacity: 0;
   transition: opacity var(--motion) var(--ease-out), display var(--motion) allow-discrete,
@@ -34,22 +18,7 @@ dialog[open]::backdrop { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .status.pending::before { animation: connection-fade 1.6s var(--ease) infinite; }
-  .current .in-viewport .meter span { transition: none; }
 }
 @keyframes connection-fade {
   50% { opacity: 0.45; }
-}
-
-dialog.entity-drawer {
-  transform: translateX(1.5rem);
-  transition: opacity var(--motion) var(--ease-out), transform var(--motion) var(--ease-out),
-    display var(--motion) allow-discrete, overlay var(--motion) allow-discrete;
-}
-dialog.entity-drawer[open] { transform: none; }
-@starting-style {
-  dialog.entity-drawer[open] { transform: translateX(1.5rem); }
-}
-@media (prefers-reduced-motion: reduce) {
-  dialog.entity-drawer { transform: none; transition: none; }
-  dialog.entity-drawer::backdrop { transition: none; }
 }

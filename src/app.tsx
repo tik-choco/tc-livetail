@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import { Dashboard } from './components/Dashboard'
 import { PairDialog } from './components/PairDialog'
-import { RequestForm } from './components/RequestForm'
 import { SettingsPanel } from './components/SettingsPanel'
 import { useEvents } from './hooks/useEvents'
 import { useLivetail } from './hooks/useLivetail'
@@ -9,8 +7,6 @@ import { useTheme } from './hooks/useTheme'
 import { useFormats, useT } from './lib/i18n'
 import type { Key } from './lib/i18n/types'
 import { timeWindows, type TimeWindow } from './view'
-import { demoEntityId } from './demo'
-import { defaultLayout } from './default-layout'
 import type { SharedView } from './share-invite'
 import { Workbench } from './workbench/Workbench'
 import { requestAccess, useRequestHistory } from './workbench/Requests'
@@ -31,9 +27,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
   const [dragging, setDragging] = useState(false)
   const [pairOpen, setPairOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [workbenchDemo] = useState(() => new URLSearchParams(location.search).get('layout') === 'workbench' || defaultLayout === 'workbench')
-  const events = useEvents(demo, workbenchDemo)
-  const workbench = events.frame.settings.layout === 'workbench'
+  const events = useEvents(demo)
   const closePaired = useCallback(() => setPairOpen(false), [])
   const live = useLivetail({
     append: events.append,
@@ -72,23 +66,17 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
   const pending = connecting || key === 'status.findingHost' || key === 'status.waitingApprovals'
   const connected = key === 'status.connected' || key === 'status.shareConnected'
   const offerConnection = !demo && !connected && !pending && (key === 'status.disconnected' || !events.hasEvents)
-  const showConnection = !demo && connecting && !events.hasEvents
-  // The waiting screen shows this status, so the header keeps only the live region for announcements.
   const url = new URL(location.href)
   if (demo) url.searchParams.delete('demo')
   else url.searchParams.set('demo', '')
   const destination = url.pathname + url.search + url.hash
 
   const { notice } = events
-  let noticeText = ''
-  if (notice && 'key' in notice) noticeText = t(notice.key)
-  else if (notice) {
-    const source = notice.sample ? t('demo.demoSample') : notice.source
-    noticeText = notice.skipped ? t('demo.invalidLines', { source, count: number.format(notice.skipped) }) : source
-  }
+  const sample = notice !== undefined && 'sample' in notice && notice.sample
+  const noticeText = !notice || sample ? '' : 'key' in notice ? t(notice.key)
+    : notice.skipped ? t('demo.invalidLines', { source: notice.source, count: number.format(notice.skipped) }) : notice.source
+  const showNotice = events.replayCount !== undefined || !!noticeText
 
-  const showWorkbenchNotice = events.replayCount !== undefined
-    || !!noticeText && !(demo && notice && 'sample' in notice && notice.sample && !notice.skipped)
   function openConnection() {
     void live.refreshPairs()
     setPairOpen(true)
@@ -106,7 +94,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
       events.reset()
       changeMode(!demo)
     }}>{t(demo ? 'app.liveMode' : 'app.demoMode')}</a>
-    <span id="status" class={showConnection && !workbench ? 'visually-hidden' : `status ${pending ? 'pending' : ''} ${connected ? 'online' : ''}`}
+    <span id="status" class={`status ${pending ? 'pending' : ''} ${connected ? 'online' : ''}`}
       role="status" aria-live="polite">{status}</span>
     {live.shared && <button type="button" onClick={() => {
       openingShare.current = false
@@ -138,13 +126,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
   </>
 
   return <>
-    {!workbench && <header class="top">
-      <a class="wordmark" href="./"><span class="mark" aria-hidden="true">∿</span> {t('app.brand')}</a>
-      <div class="top-actions">
-        {actions}
-      </div>
-    </header>}
-    <main id="drop-zone" class={[workbench && 'wb-shell', dragging && 'dragging'].filter(Boolean).join(' ') || undefined}
+    <main id="drop-zone" class={dragging ? 'wb-shell dragging' : 'wb-shell'}
       onDragOver={(event) => {
         if (demo && event.dataTransfer?.types.includes('Files')) {
           event.preventDefault()
@@ -161,31 +143,11 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
         const file = event.dataTransfer?.files[0]
         if (file) void events.loadFile(file)
       }}>
-      {workbench
-        ? <Workbench frame={events.frame} theme={theme} changeTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          controls={<>{actions}{toolbar}</>} planControls={connectionControls} connect={offerConnection ? openConnection : undefined} notice={showWorkbenchNotice ? notices : undefined}
-          requests={{ ...requestHistory, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
-          plan={events.plan} planSession={events.planSession} planPreview={demo && notice !== undefined && 'sample' in notice && notice.sample}
-          planTransport={{ access: requestAccess(demo, live.shared, live.canRequest), send: live.request }} />
-        : <div class="phase-stack">
-          <div id="dashboard" class={showConnection ? 'phase' : 'phase current'}
-            inert={showConnection} aria-hidden={showConnection ? true : undefined}>
-            <div class="intro">
-              <div>
-                <h1 tabIndex={-1}>{t('app.eventStream')}</h1>
-                <p>{t('app.intro')}</p>
-              </div>
-              {toolbar}
-            </div>
-            {notices}
-            {!demo && !live.shared && <RequestForm key={live.requestSession} available={live.canRequest} attachments={live.attachments} request={live.request} />}
-            <Dashboard {...events.frame} demoEntity={demo && notice && 'sample' in notice && notice.sample ? demoEntityId : undefined} />
-          </div>
-          <section id="connection" class={showConnection ? 'phase current connection' : 'phase connection'}
-            inert={!showConnection} aria-hidden={showConnection ? undefined : true}>
-            <h1 id="connection-heading">{status}</h1>
-          </section>
-        </div>}
+      <Workbench frame={events.frame} theme={theme} changeTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        controls={<>{actions}{toolbar}</>} planControls={connectionControls} connect={offerConnection ? openConnection : undefined} notice={showNotice ? notices : undefined}
+        requests={{ ...requestHistory, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
+        plan={events.plan} planSession={events.planSession} planPreview={demo && sample}
+        planTransport={{ access: requestAccess(demo, live.shared, live.canRequest), send: live.request }} />
     </main>
     <PairDialog open={pairOpen} status={status} live={live} close={() => {
       live.cancelPairing()

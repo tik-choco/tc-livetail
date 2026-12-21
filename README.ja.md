@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail はローカルの JSONL イベントログを追尾し、ペアリング済みのブラウザーに端から端まで暗号化して送ります。Rust CLI がファイルを読み、TypeScript ダッシュボードが進行中のジョブと現在のステージ、所要時間、イベントの発生数、最近のイベントを表示します。通信には mistlib の `nostr_auto` シグナリングを使い、ダッシュボードは静的サイトとして配信できます。
+Livetail はローカルの JSONL イベントログを追尾し、ペアリング済みのブラウザーに端から端まで暗号化して送ります。Rust CLI がファイルを読み、TypeScript ダッシュボードはワークベンチ形式で、タスクツリー、フローグラフ、チャットと依頼、ホストと利用枠の状況、プラン画面を表示します。通信には mistlib の `nostr_auto` シグナリングを使い、ダッシュボードは静的サイトとして配信できます。
 
 ## インストールとビルド
 
@@ -38,10 +38,10 @@ livetail serve --file events.jsonl
 イベントの例です。
 
 ```jsonl
-{"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
+{"timestamp":"2026-01-26T17:00:56.250Z","type":"started","task":"job-001","service":"export"}
 ```
 
-タイムスタンプの既定フィールドは `timestamp` です。RFC 3339 文字列、または非負整数の Unix 時刻を指定できます。整数は 1,000 億未満なら秒、それ以上ならミリ秒として扱います。時刻が欠落しているか無効な場合、初回読み込みでは取得できればファイルの更新時刻を、それ以外では読み込み時刻を使います。`--fields type,id,service` で送るトップレベルのフィールドを絞れます。入れ子を含む文字列値の上限は `string_chars` で指定し、既定は 8192 文字です。`--max-string-chars 128` などで上書きできます。上限には、短縮した文字列の末尾に付く `…` も含まれます。時刻はフィールドを絞る前に読み取ります。
+タイムスタンプの既定フィールドは `timestamp` です。RFC 3339 文字列、または非負整数の Unix 時刻を指定できます。整数は 1,000 億未満なら秒、それ以上ならミリ秒として扱います。時刻が欠落しているか無効な場合、初回読み込みでは取得できればファイルの更新時刻を、それ以外では読み込み時刻を使います。`--fields type,task,service` で送るトップレベルのフィールドを絞れます。入れ子を含む文字列値の上限は `string_chars` で指定し、既定は 8192 文字です。`--max-string-chars 128` などで上書きできます。上限には、短縮した文字列の末尾に付く `…` も含まれます。時刻はフィールドを絞る前に読み取ります。
 
 同じユーザーの別ターミナルで実行します。
 
@@ -79,59 +79,47 @@ string_chars = 8192
 
 view = '''
 {
-  "typeField": "type",
+  "typeField": ["type", "action"],
   "time": "timestamp",
   "window": "6h",
   "entity": {
-    "id": ["jobId", "runId"],
+    "id": ["task", "runId"],
     "label": "title",
-    "fields": ["repo", "pipeline"],
     "stages": [
       {"name": "queued", "on": ["enqueued"]},
-      {"name": "running", "on": ["started"]},
+      {"name": "working", "on": ["started"]},
       {"name": "review", "on": ["review_ready"]},
-      {"name": "merging", "on": ["merge_started"]}
+      {"name": "merging", "on": ["merge_started"], "title": {"en": "Merging", "ja": "マージ中", "zh": "合并中"}}
     ],
     "done": {"succeeded": ["merged"], "failed": ["failed"], "parked": ["parked"]},
-    "staleAfterMinutes": 30
-  },
-  "panels": [
-    {"kind": "active", "columns": ["label", "stage", "repo", "elapsed", "total"], "sort": "elapsed"},
-    {"kind": "stages"},
-    {"kind": "timeline", "laneBy": "repo", "hours": 6},
-    {"kind": "rate", "by": "type", "bucketMinutes": 5},
-    {"kind": "breakdown", "by": "error.category", "filter": {"type": ["failed"]}, "top": 10},
-    {"kind": "latest", "columns": ["at", "type", "repo", "title"]}
-  ]
+    "staleAfterMinutes": 30,
+    "expireAfterMinutes": 180
+  }
 }
 '''
 ```
 
 ### ダッシュボードのビュー（スキーマ v2）
 
-`view` は TOML の文字列に入れた JSON オブジェクトです。パネルは配列の順番で表示されます。`title` は文字列か `en`、`ja`、`zh` をキーにしたオブジェクトで指定できます。現在の言語、英語、指定済みの他の言語の順に選び、省略時は既定タイトルを表示します。有効なパネル指定がなければ標準レイアウトを使います。旧形式の `groupBy`、`duration`、`failures` は既定値に反映されます。
+`view` は TOML の文字列に入れた JSON オブジェクトで、イベントをタスクにまとめる方法を指定します。画面のレイアウトは固定です。
 
-- `typeField` はイベント種類のフィールドで、既定は `type` です。`["type", "action"]` のような配列では、最初に存在する値を使います。`time` には RFC 3339 または Unix 時刻のフィールドを指定できます。値がないか無効な場合は CLI が付けた時刻を使います。
-- `window` はダッシュボードの初期表示期間です。`5m`、`30m`、`1h`、`6h`、`24h` を指定でき、省略時は `30m` です。ブラウザーに保存されたユーザーの選択が優先されます。
-- `entity.id` は ID フィールドを優先順に並べたものです。最初に見つかった ID が新規ジョブの識別子になります。複数の ID が同じイベントに含まれていれば、以前に別々に観測されたジョブでも関連付けられます。ID の名前空間はフィールドごとに独立しています。`label` と `fields` には空でない最新の値を使います。
-- `entity.stages` に、各ステージに入るきっかけとなるイベントの種類を指定します。ステージの表示名は `title` で指定でき、パネルと同様に文字列または言語別のオブジェクトが使えます。同じステージの連続イベントでは開始時刻を維持します。`done` は終了結果ごとにイベント種類を指定し、ステージの定義より優先します。別々の実行には固有の ID を使ってください。イベント時刻順で処理し、同時刻の場合は受信順を使います。
-- `active` は保持している履歴中の進行中ジョブを表示します。`columns` と `sort` を指定できます。組み込み列は `id`、`label`、`stage`、`elapsed`（現在のステージ）、`total`（最初のステージから）、`entered` です。現在のステージが `staleAfterMinutes` に達したジョブには停滞の可能性を表示します。
-- `stages` はステージごとの進行中件数と最長経過時間、および選択期間内に終了したステージの訪問数・中央値・90 パーセンタイルを表示します。進行中件数と最長経過時間の積が最大のステージをボトルネックとして強調します。
-- `graph` は、進行中のジョブと選択期間内に終了した直近のジョブがたどったステージを表示します。`{"kind":"graph","groupBy":"repo","recent":8}` の例ではリポジトリ名を表示し、終了したジョブは最大 8 件まで表示します。`groupBy` と `recent` はどちらも省略でき、`recent` に指定できる件数は 1〜50 件です。
-- `timeline` は `hours` で指定した期間に、ジョブのバーを `laneBy` の値ごとにまとめます。各区間にフォーカスするかポインターを合わせると詳細が表示されます。
-- `rate` は `by` で分類したイベント数を `bucketMinutes` 分ごとに計測します。`breakdown` は `by` の上位 `top` 件を表示します。`latest` は検索と `columns` に対応します。`at` は適用された時刻、`type` はイベント種類、`data` は転送イベントの全体です。
-- イベントを扱う 3 種類のパネルは選択期間に従います。`filter` は `{フィールド: [許可する値]}` とし、フィールド間は AND、同じフィールド内は型も含めた値の一致で判定します。イベントフィールドにはドット区切りのパスを使えます。`type` は `typeField` の参照として使えます。
-- ジョブの行やタイムラインの区間を選択すると、ステージ履歴、ID の別名、計測値、複数の入力にまたがる関連イベントを詳細パネルで確認できます。詳細ではイベントの JSON や HTTP/HTTPS のリンクも確認できます。`entity.detail.fields` で概要のフィールドと順番を指定できます。
-- `entity.actor` に `["family", "model", "effort", "role"]` のようなフィールドを指定すると、実行担当の情報が進行中の行と詳細に表示されます。イベントに `repo` も記録し、`active.columns` に加えると、どのリポジトリでどのエージェントとモデルが実行中かを確認できます。
-- `entity.flags` はローカライズ可能な `title` とイベントの `filter` をフラグごとに指定します。いずれかの関連イベントが条件に一致するとフラグが付きます。`active.columns` の `flags` で専用列を追加できます。`outcomes` と `kpi` は `"by": "flag:reviewed"` でフラグの有無を比較し、`"filter": {"flag:reviewed": [true]}` で絞り込めます。
-- `kpi.tiles` は `successRate`、`closed`、`medianDuration`、`measurePerSuccess`、`eventCount` を `metric` に指定でき、直前の同じ長さの期間と比較します。各タイルは `better` に `higher` または `lower` を指定できます。設定例は[英語版の設定](README.md#configuration)を参照してください。
-- `entity.measures` に `{"tokens":"total"}` のように指定すると、関連付けられた全イベントから数値を合計します。`active` の列や `timeline` の詳細に指標を表示できます。`rate` と `breakdown` の `sum` には合計対象の数値フィールドを指定します。
-- `entity.expireAfterMinutes` の間、関連イベントが届かないジョブは `lost` になります。`stages` の集計には件数がある結果を表示します。`outcomes` は `by` で指定したグループを 1 行ずつ表示し、全グループで 0 件の結果列を省きます。分類値がないグループは最後に表示します。各指標には総量、成功したジョブの平均、失敗・保留・終了記録なしのジョブの合計を表示します。
-- `versions` は初回観測が新しい順に、観測時刻、変更、メモ、件数、成功率、所要時間、成功 1 件あたりの指標と主な失敗原因を表示します。7 文字以上の接頭辞で長い ID を一意に特定できる場合は同じバージョンにまとめます。メモは注釈として扱い、変更イベントは観測時刻に含めます。`timeline` で `versionMarks: true` を指定すると、初回観測と変更の目印が表示されます。設定例は [英語版](README.md#configuration) を参照してください。
+- `typeField` はイベント種類のフィールドで、既定は `type` です。`["type", "action"]` のような配列では、明示的な JSON の `null` も含め、最初に存在する値を使います。`time` は RFC 3339 または Unix 時刻のフィールドで、既定は `at` です。値がないか無効な場合は CLI が付けた時刻を使います。
+- `window` は初期表示期間です。`5m`、`30m`、`1h`、`6h`、`24h` を指定でき、省略時は `30m` です。ブラウザーに保存されたユーザーの選択が優先されます。
+- `entity.id` は ID フィールドを優先順に並べたもので、既定は `task` です。最初に見つかった ID が新規タスクの識別子になります。複数の ID が同じイベントに含まれていれば、以前に別々に観測されたタスクでも関連付けます。ID の名前空間はフィールドごとに独立しています。
+- `entity.label` はタスクのタイトルに使うフィールドで、既定は `name` です。空でない最新の値を使います。
+- `entity.stages` に、各ステージに入るきっかけとなるイベントの種類を指定します。表示名の `title` は文字列か、`en`、`ja`、`zh` をキーにしたオブジェクトです。同じステージの連続イベントでは開始時刻を維持します。`done` は終了結果ごとにイベント種類を指定して現在のステージを閉じ、ステージの定義より優先します。別々の実行には固有の ID を使ってください。イベント時刻順で処理し、同時刻の場合は受信順を使います。
+- 進行中のタスクが `entity.staleAfterMinutes` 以上同じステージにとどまると、問題の一覧に表示します。既定は 30 分です。
+- `entity.expireAfterMinutes` の間、関連イベントが届かない進行中タスクは `lost` として終了します。関連イベントが届くたびに期限は延びます。後から終了イベントが届いた場合は、その結果と終了時刻を使います。
+
+`stages` と `done` を省略すると、`queued`、`started`、`verifying`、`publishing`、`done`、`failed` などの組み込みのイベント種類を使います。CLI は `panels`、`entity.fields`、`entity.detail`、`entity.actor`、`entity.flags`、`entity.measures` も受け付けますが、現在のダッシュボードではこれらに基づく表示はありません。
+
+タスクツリーは `owner/name` 形式の `repo` でタスクをリポジトリごとにまとめ、ワーカーも表示します。中央の画面は、フローグラフ、選択したタスクのステージとイベント、記録（タイムライン、問題、コスト、最近のイベント）を切り替えます。タスクを選ぶと詳細が開きます。横にはチャットと依頼があり、ログに情報があればホストと利用枠の状況も表示します。プラン画面（`?screen=plan`）にはロードマップとプランのチャットがあります。依頼やプランの変更を送るには、ペアリング済みのブラウザーと `--inbox` が必要です。
+
+これらの画面はイベントの決まったフィールドも読み取ります。たとえば `model` と `branch` はタスクの情報になり、`kind`、`costUsd`、`turns` を持ち `type` のないイベントは利用量の記録になります。`type` が `log`、`worker`、`step`、`message` のイベントはタスクの活動とチャット、`host` と `quota` は状況表示、`plan` はプラン画面に使います。
 
 稼働中の CLI は約 2 秒ごとに `config.toml` を確認します。有効なビューに変更すると、接続中のブラウザーが保持済みのイベントを再処理します。無効な変更はログに記録し、最後に有効だったビューを使い続けます。他の CLI 設定は再起動時に反映されます。
 
-`--fields` を指定する場合は ID、種類、時刻、ラベル、表示やフィルターで使うフィールドの最上位キーを含めてください。上の例では `--fields timestamp,type,jobId,runId,title,repo,pipeline,error` です。`history_hours` は初回接続と再接続時の履歴の範囲を制限します。`history_hours = 0` にすると、初回読み込み時に既存の内容をスキップします。
+`--fields` を指定する場合は、ID、種類、時刻、ラベルに加え、ダッシュボードが読み取るフィールドの最上位キーを含めてください。上の例では、タスクと利用量のイベントには `--fields timestamp,type,action,task,runId,title,repo,name,model,branch,stage,kind,result,costUsd,turns,failure` を指定できます。活動、状況、プランのイベントには、それぞれのキーも必要です。`history_hours` は初回接続と再接続時の履歴の範囲を制限します。ダッシュボードで使う表示期間以上の履歴を残してください。`history_hours = 0` にすると、初回読み込み時に既存の内容をスキップします。
 
 CLI とブラウザーは、設定やリレー一覧にある localhost のリレーを先に試します。localhost のリレーがない場合や接続できない場合は、公開リレーを使います。両端で使う公開の発見設定は `tik-choco-v1` と `tik-choco-public-v1` です。
 
@@ -142,9 +130,7 @@ npm ci
 npm run dev
 ```
 
-`http://localhost:5173/tc-livetail/?demo` を開くと、同梱の架空イベントを使って UI を調整できます。デモでは **Load JSONL** やドラッグ＆ドロップでローカルの JSONL も読み込めます。UI の変更は開発中に Vite が反映します。ライブ接続には `http://localhost:5173/tc-livetail/` を開きます。**設定** で英語、日本語、簡体字中国語と、ライトまたはダークのテーマを選べます。設定は保存され、動きの軽減には OS の設定が適用されます。
-
-`http://localhost:5173/tc-livetail/?demo#entity=job-012` でサンプルジョブの詳細を直接開けます。履歴が読み込まれると詳細が表示されます。
+`http://localhost:5173/tc-livetail/?demo` を開くと、複数のリポジトリにまたがる架空のタスクとワーカー、プランのチャット、利用枠とホストの状況をワークベンチで確認できます。デモでは **Load JSONL** やドラッグ＆ドロップでローカルの JSONL も読み込めます。読み込んだファイルには既定のビュー設定を使います。UI の変更は開発中に Vite が反映します。ライブ接続には `http://localhost:5173/tc-livetail/` を開きます。**設定** で英語、日本語、簡体字中国語と、ライトまたはダークのテーマを選べます。設定は保存され、動きの軽減には OS の設定が適用されます。
 
 ## テスト
 

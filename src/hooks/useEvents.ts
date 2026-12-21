@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import { demoView, jsonl } from '../demo'
-import { defaultLayout } from '../default-layout'
+import { jsonl } from '../lib/jsonl'
 import { workbenchDemoEvents, workbenchDemoView } from '../workbench/demo'
 import { EntityModel, type Entity, type TimedEvent } from '../entities'
 import { EventSeries } from '../event-series'
@@ -45,8 +44,8 @@ class EventLog {
   }
 }
 
-export function useEvents(demo: boolean, workbenchDemo = false) {
-  const [initialLog] = useState(() => new EventLog(settingsFrom({ layout: defaultLayout })))
+export function useEvents(demo: boolean) {
+  const [initialLog] = useState(() => new EventLog(settingsFrom({})))
   const log = useRef(initialLog)
   const [initialActivity] = useState(() => new ActivityStore())
   const activity = useRef(initialActivity)
@@ -60,7 +59,6 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
   const [preferredWindow, setPreferredWindow] = useState(storedWindow)
   const [replayCount, setReplayCount] = useState<number>()
   const buffer = useRef<Event[]>([])
-  const incoming = useRef<ReadonlySet<Event>>(new Set())
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const progressTimer = useRef<ReturnType<typeof setTimeout>>()
   const replayReceived = useRef<number>()
@@ -76,9 +74,7 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
   }, [])
 
   const flush = useCallback((history: boolean) => {
-    const buffered = log.current.settings.layout === 'workbench'
-      ? buffer.current.filter(({ data }) => !activityType(data.type)) : buffer.current
-    const recent = buffered.slice(-maxEvents)
+    const recent = buffer.current.slice(-maxEvents)
     clearBuffer()
     setPlanSnapshot(plan.current.snapshot)
     const current = log.current
@@ -89,7 +85,6 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     } else {
       current.add(recent)
     }
-    incoming.current = new Set(history ? [] : recent)
     const now = Date.now()
     log.current.model.expire(now)
     setOpen([...log.current.model.open])
@@ -109,7 +104,7 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     plan.current.append(batch)
     activity.current.append(batch)
     for (const event of batch) {
-      if (log.current.settings.layout !== 'workbench' || !activityType(event.data.type)) buffer.current.push(event)
+      if (!activityType(event.data.type)) buffer.current.push(event)
     }
     if (buffer.current.length > maxEvents + 1_000) buffer.current = buffer.current.slice(-maxEvents)
     if (replayReceived.current !== undefined) {
@@ -129,12 +124,11 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
   const reset = useCallback(() => {
     inputGeneration.current++
     clearBuffer()
-    log.current = new EventLog(settingsFrom({ layout: defaultLayout }))
+    log.current = new EventLog(settingsFrom({}))
     plan.current = new PlanStore()
     activity.current = new ActivityStore()
     setPlanSnapshot(emptyPlan)
     setPlanSession((session) => session + 1)
-    incoming.current = new Set()
     setOpen([...log.current.model.open])
     setNotice(undefined)
     setReplayCount(undefined)
@@ -146,7 +140,6 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     if (gap) {
       activity.current = new ActivityStore()
       clearBuffer()
-      incoming.current = new Set()
       setPlanSnapshot(plan.current.snapshot)
       setNotice({ key: 'status.historyGap' })
     }
@@ -162,18 +155,15 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     } else if (replaying === false) {
       finishReplay()
     }
-    log.current = new EventLog(settings, gap ? [] : log.current.rows.filter(({ data }) =>
-      settings.layout !== 'workbench' || !activityType(data.type)))
+    log.current = new EventLog(settings, gap ? [] : log.current.rows)
     const now = Date.now()
     log.current.model.expire(now)
     setOpen([...log.current.model.open])
     setEnd(now)
   }, [clearBuffer, finishReplay])
 
-  const displayDemo = useCallback((text: string, source: string, sample = false) => {
-    const now = Date.now()
-    const settings = settingsFrom(workbenchDemo ? (sample ? workbenchDemoView : { layout: 'workbench' }) : sample ? demoView : {})
-    const parsed = sample && workbenchDemo ? { events: [...workbenchDemoEvents(now), ...planDemoEvents(now)], skipped: 0 } : jsonl(text)
+  const displayDemo = useCallback((parsed: ReturnType<typeof jsonl>, source: string, sample = false, now = Date.now()) => {
+    const settings = settingsFrom(sample ? workbenchDemoView : {})
     // A blank or wholly invalid file must not replace the current log.
     if (!parsed.events.length) throw new UiError('demo.fileOpenFailed')
     plan.current = new PlanStore()
@@ -182,40 +172,23 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     setPlanSnapshot(plan.current.snapshot)
     setPlanSession((session) => session + 1)
     activity.current.append(parsed.events)
-    const rows = parsed.events.filter(({ data }) => settings.layout !== 'workbench' || !activityType(data.type)).slice(-maxEvents)
-    let end = rows.reduce((latest, event) => Math.max(latest, eventTime(event, settings)), 0) || now
-    if (sample && !workbenchDemo) {
-      // Keep the bundled example relative to the time it was opened.
-      for (const row of rows) {
-        row.at += now - end
-        row.data.timestamp = new Date(row.at).toISOString()
-      }
-    }
-    if (sample) end = now
+    const rows = parsed.events.filter(({ data }) => !activityType(data.type)).slice(-maxEvents)
+    const end = sample ? now : rows.reduce((latest, event) => Math.max(latest, eventTime(event, settings)), 0) || now
     log.current = new EventLog(settings, rows)
     log.current.model.expire(end)
-    incoming.current = new Set(rows)
     setOpen([...log.current.model.open])
     setEnd(end)
     setNotice({ source, skipped: parsed.skipped, sample })
-  }, [workbenchDemo])
+  }, [])
 
   const cancelInput = useCallback(() => { inputGeneration.current++ }, [])
 
   useEffect(() => {
     if (!demo) return
-    const generation = ++inputGeneration.current
-    if (workbenchDemo) {
-      displayDemo('', '', true)
-      return cancelInput
-    }
-    void Promise.all([import('../sample.jsonl?raw'), import('../changes.jsonl?raw')]).then(([sample, changes]) => {
-      if (generation === inputGeneration.current) displayDemo(`${sample.default}\n${changes.default}`, '', true)
-    }).catch((error: unknown) => {
-      if (generation === inputGeneration.current) setNotice({ key: errorKey(error, 'demo.fileOpenFailed') })
-    })
+    const now = Date.now()
+    displayDemo({ events: [...workbenchDemoEvents(now), ...planDemoEvents(now)], skipped: 0 }, '', true, now)
     return cancelInput
-  }, [demo, workbenchDemo, displayDemo, cancelInput])
+  }, [demo, displayDemo, cancelInput])
 
   const hasEvents = log.current.rows.length > 0
   const ticking = replayCount === undefined && hasEvents && (!demo || (notice !== undefined && 'sample' in notice && notice.sample))
@@ -236,7 +209,7 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     try {
       if (file.size > 32 * 1024 * 1024) throw new UiError('demo.fileTooLarge')
       const content = await file.text()
-      if (generation === inputGeneration.current) displayDemo(content, file.name)
+      if (generation === inputGeneration.current) displayDemo(jsonl(content), file.name)
     } catch (error) {
       if (generation === inputGeneration.current) setNotice({ key: errorKey(error, 'demo.fileOpenFailed') })
     }
@@ -251,7 +224,7 @@ export function useEvents(demo: boolean, workbenchDemo = false) {
     try { localStorage.setItem(windowKey, String(value)) } catch { /* Keep the in-memory choice. */ }
   }
   return {
-    frame: { activity: activity.current, start, end, visible: series.between(start, end), series, model, settings, incoming: incoming.current, open },
+    frame: { activity: activity.current, start, end, visible: series.between(start, end), series, model, settings, open },
     plan: planSnapshot, planSession, windowMs, setWindowMs, hasEvents, notice, replayCount, loadFile, reset, append, updateView, finishReplay,
   }
 }

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
-import { defaultLayout } from '../default-layout'
 
 export type Theme = 'light' | 'dark'
-const THEME_KEY = defaultLayout ? `tc-livetail:${defaultLayout}-theme` : 'tc-livetail:theme'
+const THEME_KEY = 'tc-livetail:workbench-theme'
 
 function initialTheme(): Theme {
-  const preferred = defaultLayout && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  const preferred = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   try {
     const saved = localStorage.getItem(THEME_KEY)
     return saved === 'dark' || saved === 'light' ? saved : preferred

@@ -2,7 +2,6 @@ import type { Event } from '../protocol'
 import type { Step } from './activity'
 
 export const workbenchDemoView = {
-  layout: 'workbench',
   window: '24h',
   entity: {
     staleAfterMinutes: 55,

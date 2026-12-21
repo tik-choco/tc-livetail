@@ -1,5 +1,6 @@
 import { activityType } from './activity'
-import type { PanelFrame } from '../components/Dashboard'
+import type { EventSeries } from '../event-series'
+import type { ActivityStore } from './activity'
 import { durationStats, type Entity, type EntityModel, type TimedEvent } from '../entities'
 import { asTime, eventValue, numericValue, type Settings } from '../view'
 
@@ -126,7 +127,18 @@ export function taskById(model: EntityModel, settings: Settings, id: string) {
   return taskFrom(entity, model, settings, stages)
 }
 
-export function workbenchData({ model, settings, open, visible }: Pick<PanelFrame, 'model' | 'settings' | 'open' | 'visible'>,
+export interface WorkbenchFrame {
+  activity?: ActivityStore
+  settings: Settings
+  model: EntityModel
+  open: readonly Entity[]
+  start: number
+  end: number
+  visible: readonly TimedEvent[]
+  series: EventSeries<TimedEvent>
+}
+
+export function workbenchData({ model, settings, open, visible }: Pick<WorkbenchFrame, 'model' | 'settings' | 'open' | 'visible'>,
   closed: readonly Entity[]) {
   const entities = new Set([...open, ...closed])
   const finished = new Set(closed)

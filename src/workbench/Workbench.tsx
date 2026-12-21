@@ -1,10 +1,9 @@
 import type { ComponentChildren } from 'preact'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { PanelFrame } from '../components/Dashboard'
 import { useT } from '../lib/i18n'
 import type { Theme } from '../hooks/useTheme'
 import { ActivityStore, activityType, isResearchReply, researchDecisions } from './activity'
-import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, modelBadge, taskById, taskIssues, workbenchData, workbenchMetrics, type Task } from './data'
+import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, modelBadge, taskById, taskIssues, workbenchData, workbenchMetrics, type Task, type WorkbenchFrame } from './data'
 import { Details } from './Details'
 import { Icon, type IconName } from './Icon'
 import { Overview, type InspectChild, type SystemNode } from './Overview'
@@ -21,7 +20,7 @@ import { usePlanActions, type PlanTransport } from './usePlanActions'
 import './workbench.css'
 
 type WorkbenchProps = {
-  frame: PanelFrame
+  frame: WorkbenchFrame
   theme: Theme
   changeTheme: () => void
   controls: ComponentChildren

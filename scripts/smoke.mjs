@@ -135,26 +135,24 @@ async function live() {
       begin('Connect in the private room')
       await page.locator('#status').filter({ hasText: /^Connected$/ }).waitFor({ timeout: 120_000 })
 
-      begin('Append a JSONL event and wait for it in Latest events')
-      const marker = 'sample-import-01'
-      const event = { timestamp: new Date().toISOString(), type: 'finished', id: marker, service: 'import' }
+      begin('Append a JSONL event and wait for it in workbench History')
+      await showHistory(page)
+      const event = { timestamp: new Date().toISOString(), type: 'finished', phase: 'import-complete', task: 'sample-import-01', repo: 'example/import' }
       await appendFile(log, JSON.stringify(event) + '\n')
-      await page.locator('#panels .latest tbody').getByText(JSON.stringify(event), { exact: true }).waitFor()
-      await page.getByRole('heading', { name: 'Latest events', exact: true }).waitFor()
+      const recent = page.locator('.wb-records tbody')
+      await recent.getByRole('row').filter({ hasText: 'example/import' }).getByText('finished', { exact: true }).waitFor()
 
       begin('Reload the view while connected and keep streaming')
       const config = join(configHome, 'livetail', 'config.toml')
       const configure = (view) => writeFile(config, `view = '${JSON.stringify(view)}'\n`)
-      await configure({ panels: [{ kind: 'latest', title: 'Recent pipeline events', columns: ['type', 'id'] }] })
-      await page.getByRole('heading', { name: 'Recent pipeline events', exact: true }).waitFor()
-      const recent = page.locator('#panels .latest tbody')
-      await recent.getByText(marker, { exact: true }).waitFor()
+      await configure({ window: '6h', typeField: 'phase', panels: [{ kind: 'latest', columns: ['type', 'id'] }] })
+      await page.waitForFunction(() => globalThis.document.querySelector('#window')?.value === '21600000')
+      await recent.getByText('import-complete', { exact: true }).waitFor()
       await configure({ panels: true })
       await readUntil(server, /View reload ignored/, 8_000)
-      await page.getByRole('heading', { name: 'Recent pipeline events', exact: true }).waitFor()
-      const nextId = 'sample-import-02'
-      await appendFile(log, JSON.stringify({ ...event, timestamp: new Date().toISOString(), id: nextId }) + '\n')
-      await recent.getByText(nextId, { exact: true }).waitFor()
+      await recent.getByText('import-complete', { exact: true }).waitFor()
+      await appendFile(log, JSON.stringify({ ...event, timestamp: new Date().toISOString(), task: 'sample-import-02', phase: 'import-reloaded' }) + '\n')
+      await recent.getByText('import-reloaded', { exact: true }).waitFor()
       await page.locator('#status').filter({ hasText: /^Connected$/ }).waitFor()
     })
   } catch (error) {
@@ -244,8 +242,12 @@ async function admissionStatus(page, allowFull = false) {
   return text.endsWith(full) ? full : text
 }
 
+async function showHistory(page) {
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+}
+
 function shareEvent(page, marker) {
-  return page.locator('#panels .latest tbody .event-type').getByText(marker, { exact: true })
+  return page.locator('.wb-records tbody').getByRole('cell', { name: marker, exact: true })
 }
 
 async function openViewer(browser, url, invite, viewer) {
@@ -406,6 +408,7 @@ async function share(result) {
     result.hold.endedAt = Date.now()
 
     begin('Measure final append-to-display latency for all admitted viewers')
+    await checkViewers(held, ({ page }) => showHistory(page))
     const marker = 'share-smoke-latency'
     const appendedAt = performance.now()
     await appendEvents(marker)
@@ -437,6 +440,7 @@ async function share(result) {
     await checkViewers([late], async () => {
       await open(late, invite)
       await admissionStatus(late.page)
+      await showHistory(late.page)
       await waitForEvents(late, [marker, ...history])
     })
     active.push(late)
@@ -448,6 +452,7 @@ async function share(result) {
     await appendEvents(catchUp)
     await late.page.reload({ waitUntil: 'domcontentloaded' })
     assert.equal(await admissionStatus(late.page, true), connected, 'Reload should keep the existing seat')
+    await showHistory(late.page)
     await waitForEvents(late, [marker, ...history, catchUp])
     assert.equal(new URL(late.page.url()).hash, '', 'The reloaded URL has no invite fragment')
     result.reload = { viewer: late.id, caughtUp: true }
@@ -470,6 +475,7 @@ async function share(result) {
     const rotationStates = await checkViewers([...active, stale, fresh], async ({ page, id }) => {
       if (id === fresh.id) {
         await admissionStatus(page)
+        await showHistory(page)
         await appendEvents(rotatedMarker)
         await waitForEvents(fresh, [rotatedMarker])
         return { viewer: id, receivedEvent: true }
@@ -526,84 +532,47 @@ async function demo() {
   const url = new URL(dashboard)
   url.searchParams.set('demo', '')
   await withBrowser(async (page, errors) => {
-    begin('Open demo mode and check the sample panels')
+    begin('Open the workbench demo and check the overview')
     await page.goto(url.href)
+    assert.equal(new URL(page.url()).pathname, url.pathname)
+    assert.equal(await page.title(), 'Livetail')
     await page.locator('#status').filter({ hasText: /^Demo mode$/ }).waitFor()
-    await page.locator('#notice').filter({ hasText: /Fictional sample/ }).waitFor()
-    const panels = [
-      ['Now running', 'tbody .possibly-stuck'],
-      ['Pipeline KPIs', '.kpi-tile strong'],
-      ['Where time goes', 'tbody .bottleneck'],
-      ['Job timeline', '.segment'],
-      ['Outcomes', 'tbody .lost-outcome'],
-      ['Versions', '.version-marks'],
-      ['Event rate', '[role="img"]'],
-      ['Breakdown', '.breakdown .meter'],
-      ['Tokens by tool', '.breakdown .meter'],
-      ['Token usage over time', '[role="img"]'],
-      ['Latest events', 'tbody tr td code'],
-    ]
-    for (const [heading, content] of panels) {
-      const panel = page.locator('#panels .panel').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
-      await panel.locator(content).first().waitFor({ state: 'visible' })
-    }
-    const revisions = page.locator('.versions-panel tbody th code')
-    assert.deepEqual(await revisions.allTextContents(), ['e65a38b', 'd27f4e1', '91ab0cd'])
-    assert.equal((await revisions.nth(1).getAttribute('title')).length, 40)
-    assert.equal(await page.locator('.outcomes-panel').first().locator('tbody tr').count(), 3)
-    assert.equal(await page.locator('.kpi-tile').count(), 6)
-    begin('Open a job from the active table and check its links and keyboard focus')
-    const trigger = page.locator('.active-panel').getByRole('button', { name: 'Inspect Review accessibility report' })
+    await page.getByRole('heading', { name: 'Workbench', exact: true }).waitFor()
+    await page.locator('.wb-task-node').first().waitFor()
+    assert.equal(await page.locator('.wb-kpi').count(), 7)
+    assert.equal(await page.locator('vite-error-overlay').count(), 0)
+
+    begin('Open a demo task with the keyboard and check focus restoration')
+    const title = '画面共有の再生タイミングを調整'
+    const trigger = page.locator('.wb-task-row').filter({ hasText: title })
     await trigger.focus()
     await page.keyboard.press('Space')
-    const drawer = page.getByRole('dialog', { name: 'Review accessibility report' })
-    await drawer.waitFor({ state: 'visible' })
-    const pr = drawer.locator('.detail-links').getByRole('link', { name: 'example.com/…/pull/29' })
-    assert.equal(await pr.getAttribute('href'), 'https://example.com/projects/web/pull/29')
-    assert.equal(await pr.getAttribute('target'), '_blank')
-    assert.equal(await pr.getAttribute('rel'), 'noopener noreferrer')
-    assert.equal(await pr.evaluate((element) => globalThis.getComputedStyle(element).textDecorationLine), 'none')
-    await drawer.getByRole('button', { name: 'Close', exact: true }).focus()
-    await page.keyboard.press('Shift+Tab')
-    assert.equal(await page.locator(':focus').textContent(), 'Raw JSON')
-    await page.keyboard.press('Tab')
-    assert.equal(await page.locator(':focus').getAttribute('aria-label'), 'Close')
+    const detail = page.getByRole('dialog', { name: title })
+    await detail.waitFor()
     await page.keyboard.press('Escape')
-    await drawer.waitFor({ state: 'hidden' })
+    await detail.waitFor({ state: 'hidden' })
     assert.equal(await trigger.evaluate((element) => element === globalThis.document.activeElement), true)
-    begin('Check keyboard scrolling in the tables at a narrow viewport')
+
+    begin('Open History and check keyboard scrolling at a narrow viewport')
+    await showHistory(page)
+    const recent = page.getByRole('region', { name: 'Recent events', exact: true })
+    await recent.getByRole('cell', { name: 'example/screen-share', exact: true }).first().waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('link', { name: 'Open the sample job' }).click()
-    await page.reload()
-    await drawer.waitFor({ state: 'visible' })
-    assert.equal(new URL(page.url()).hash, '#entity=job-012')
-    assert.equal(Math.round((await drawer.boundingBox()).width), await page.locator('html').evaluate((element) => element.clientWidth))
-    await page.keyboard.press('Escape')
-    await drawer.waitFor({ state: 'hidden' })
-    for (const name of ['Latest events', 'Now running']) {
-      const region = page.getByRole('region', { name, exact: true })
-      await region.focus()
-      assert.ok(await region.evaluate((element) => element.scrollWidth > element.clientWidth))
-      await page.keyboard.press('ArrowRight')
-      await page.waitForFunction((label) => {
-        const element = globalThis.document.activeElement
-        return element?.getAttribute('aria-label') === label && element.scrollLeft > 0
-      }, name)
-    }
-    const badge = page.locator('.latest tbody .type').first()
-    assert.equal(await badge.evaluate((element) => globalThis.getComputedStyle(element).whiteSpace), 'nowrap')
-    assert.ok(await page.locator('.latest tbody code[title]').first().getAttribute('title'))
+    await recent.focus()
+    assert.ok(await recent.evaluate((element) => element.scrollWidth > element.clientWidth))
+    await page.keyboard.press('ArrowRight')
+    await page.waitForFunction(() => {
+      const element = globalThis.document.activeElement
+      return element?.getAttribute('aria-label') === 'Recent events' && element.scrollLeft > 0
+    })
     await page.setViewportSize({ width: 1440, height: 1000 })
-    begin('Focus a timeline segment and check its details')
-    const segment = page.locator('.timeline-panel .segment').first()
-    await segment.focus()
-    await page.locator('.timeline-detail').filter({ hasText: await segment.getAttribute('aria-label') }).waitFor()
-    const marker = page.locator('.timeline-marker button').first()
-    await marker.focus()
-    await page.locator('.timeline-detail').filter({ hasText: await marker.getAttribute('aria-label') }).waitFor()
-    const rollback = page.locator('.versions-panel .has-mark-note').first()
-    await rollback.focus()
-    await rollback.locator('.version-mark-note').waitFor({ state: 'visible' })
+
+    begin('Open a task from the history timeline')
+    await page.getByRole('region', { name: 'Repository timeline' }).locator('.wb-segment').first().click()
+    await page.locator('.wb-detail').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.wb-detail').waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Overview', exact: true }).click()
     const screenshot = resolve(image ?? join(tmpdir(), 'livetail-demo.png'))
     await mkdir(dirname(screenshot), { recursive: true })
     await page.screenshot({ path: screenshot, fullPage: true })
@@ -616,7 +585,7 @@ async function demo() {
     await settings.getByLabel('Language').selectOption('ja')
     await page.locator('html[lang="ja"]').waitFor()
     await page.getByRole('button', { name: '閉じる' }).click()
-    await page.getByRole('heading', { name: 'バージョンの歴史', exact: true }).waitFor()
+    await page.getByRole('heading', { name: '進行', exact: true }).waitFor()
     assert.deepEqual(errors, [], 'Browser console errors')
     console.log(`Screenshot saved to ${screenshot}`)
   })

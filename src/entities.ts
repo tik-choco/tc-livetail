@@ -1,21 +1,17 @@
 import { EventSeries } from './event-series'
-import { atPath, eventValue, flagName, matchesFilter, numericValue, valueLabel, type Filter, type Settings } from './view'
+import { atPath, eventValue, matchesFilter, numericValue, valueLabel, type Settings } from './view'
 import type { Event } from './protocol'
-import { hashId } from './entity-navigation'
 
 export type TimedEvent = { event: Event; at: number }
 export type IndexedEvent = TimedEvent & { order: number }
 type Alias = { field: string; id: string | number }
 export type Visit = { stage: string; start: number; end?: number }
-type ClosedVisit = Visit & { end: number }
 
 export interface Entity {
   key: string
   id: string
   label?: string
   fields: Map<string, string>
-  firstFields: ReadonlyMap<string, string>
-  endFields: Map<string, string>
   measures: Map<string, number>
   flags: Set<string>
   lastAt?: number
@@ -29,7 +25,6 @@ export interface Entity {
 type Entry = IndexedEvent & {
   label?: string
   fields: [string, string][]
-  firstFields: Map<string, string>
   measures: [string, number][]
   flags: string[]
   stage?: string
@@ -43,13 +38,10 @@ type Deadline = { at: number; entity: Entity }
 export class EntityModel {
   readonly open = new Set<Entity>()
   readonly closed = new EventSeries<Entity>((entity) => entity.closed!.at)
-  readonly completed = new Map<string, EventSeries<ClosedVisit>>()
   private readonly aliases = new Map<string, Group>()
   private readonly eventAliases = new WeakMap<Event, string>()
   private readonly stages = new Map<string, string>()
   private readonly fields: Set<string>
-  private readonly versionFields = new Set<string>()
-  private readonly failureFields = new Set<string>()
   private readonly expiry?: number
   private readonly deadlines: Deadline[] = []
   private readonly scheduled = new WeakMap<Entity, Deadline>()
@@ -60,26 +52,7 @@ export class EntityModel {
     this.settings = settings
     this.fields = new Set([...settings.entity.fields, ...settings.entity.actor, ...(settings.entity.detailFields ?? [])])
     this.expiry = settings.entity.expireAfterMinutes && settings.entity.expireAfterMinutes * 60_000
-    for (const panel of settings.panels) {
-      if (panel.kind === 'versions') {
-        this.versionFields.add(panel.field)
-        if (panel.failureBy) {
-          this.fields.add(panel.failureBy)
-          this.failureFields.add(panel.failureBy)
-        }
-      }
-      if (panel.kind === 'outcomes' && panel.by && !flagName(panel.by)) this.fields.add(panel.by)
-      if (panel.kind === 'timeline') this.fields.add(panel.laneBy)
-      if (panel.kind === 'graph') this.fields.add(panel.groupBy)
-      if (panel.kind === 'active') {
-        for (const column of panel.columns) {
-          if (!['id', 'label', 'stage', 'elapsed', 'total', 'entered', 'flags'].includes(column)
-            && !settings.entity.measures.has(column)) this.fields.add(column)
-        }
-      }
-    }
     for (const { name, on } of settings.entity.stages) {
-      this.completed.set(name, new EventSeries((visit) => visit.end))
       for (const type of on) if (!this.stages.has(type)) this.stages.set(type, name)
     }
   }
@@ -89,12 +62,7 @@ export class EntityModel {
     return alias === undefined ? undefined : this.aliases.get(alias)?.entity
   }
 
-  findEntity(id: string, key?: string) {
-    if (key !== undefined) {
-      const group = this.aliases.get(key)
-      const alias = group?.aliases.get(key)
-      if (alias && hashId(String(alias.id)) === id) return group?.entity
-    }
+  findEntity(id: string) {
     const number = Number(id)
     for (const field of this.settings.entity.id) {
       const group = this.aliases.get(JSON.stringify([field, id]))
@@ -141,7 +109,7 @@ export class EntityModel {
     this.eventAliases.set(event, ids[0][0])
 
     const entry: Entry = {
-      event, at, order: ++this.order, fields: [], firstFields: new Map(), measures: [], flags: [],
+      event, at, order: ++this.order, fields: [], measures: [], flags: [],
       label: valueLabel(atPath(event.data, settings.label)),
     }
     const type = valueLabel(eventValue(event, 'type', this.settings)) ?? ''
@@ -150,10 +118,6 @@ export class EntityModel {
     for (const path of this.fields) {
       const value = valueLabel(atPath(event.data, path))
       if (value !== undefined) entry.fields.push([path, value])
-    }
-    for (const path of this.versionFields) {
-      const value = valueLabel(eventValue(event, path, this.settings))
-      if (value !== undefined) entry.firstFields.set(path, value)
     }
     for (const [name, path] of settings.measures) {
       const value = numericValue(atPath(event.data, path))
@@ -172,8 +136,7 @@ export class EntityModel {
     const group = groups[0] ?? {
       order: entry.order,
       entity: {
-        key: ids[0][0], id: String(ids[0][1].id), fields: new Map(), firstFields: entry.firstFields,
-        endFields: new Map(), measures: new Map(), flags: new Set(), visits: [],
+        key: ids[0][0], id: String(ids[0][1].id), fields: new Map(), measures: new Map(), flags: new Set(), visits: [],
       },
       aliases: new Map<string, Alias>(), entries: [],
     }
@@ -211,11 +174,7 @@ export class EntityModel {
     this.scheduled.delete(entity)
     this.open.delete(entity)
     if (entity.closed) this.closed.remove(entity)
-    for (const visit of entity.visits) {
-      if (visit.end !== undefined) this.completed.get(visit.stage)!.remove(visit as ClosedVisit)
-    }
     entity.fields.clear()
-    entity.endFields.clear()
     entity.measures.clear()
     entity.flags.clear()
     entity.visits = []
@@ -225,7 +184,6 @@ export class EntityModel {
 
   private apply(entity: Entity, entry: Entry) {
     const { at, stage, outcome, label, fields } = entry
-    if (entity.lastAt === undefined) entity.firstFields = entry.firstFields
     if (entity.current && this.expiry !== undefined && at >= entity.lastAt! + this.expiry && !outcome) {
       this.close(entity, entity.lastAt! + this.expiry, 'lost')
       entity.expired = true
@@ -240,15 +198,10 @@ export class EntityModel {
       entity.closed = undefined
       entity.expired = undefined
       entity.current = entity.visits.at(-1)!
-      this.completed.get(entity.current.stage)!.remove(entity.current as ClosedVisit)
       entity.current.end = undefined
     }
     if (entity.closed || (!stage && !outcome)) return
     if (outcome) {
-      for (const path of this.failureFields) {
-        const value = entity.fields.get(path)
-        if (value !== undefined) entity.endFields.set(path, value)
-      }
       this.close(entity, at, outcome)
     } else if (stage && stage !== entity.current?.stage) {
       this.endVisit(entity.current, at)
@@ -260,10 +213,7 @@ export class EntityModel {
   }
 
   private endVisit(visit: Visit | undefined, at: number) {
-    if (visit) {
-      visit.end = at
-      this.completed.get(visit.stage)!.add(visit as ClosedVisit)
-    }
+    if (visit) visit.end = at
   }
 
   private close(entity: Entity, at: number, outcome: string) {
@@ -317,32 +267,6 @@ export class EntityModel {
   }
 }
 
-export function isStale(entity: Entity, now: number, afterMinutes: number) {
-  return entity.current !== undefined && now - entity.current.start >= afterMinutes * 60_000
-}
-
-export function entityValue(entity: Entity, field: string): string | undefined {
-  switch (field) {
-    case 'id': return entity.id
-    case 'label': return entity.label ?? entity.id
-    case 'stage': return entity.current?.stage
-    default: return entity.fields.get(field)
-  }
-}
-
-export function entityGroup(entity: Entity, by: string) {
-  const flag = flagName(by)
-  return flag ? String(entity.flags.has(flag)) : entityValue(entity, by)
-}
-
-export function matchesEntityFilter(entity: Entity | undefined, filter: Filter) {
-  for (const [field, allowed] of filter) {
-    const flag = flagName(field)
-    if (!flag || !allowed.includes(entity?.flags.has(flag) ?? false)) return false
-  }
-  return true
-}
-
 export function durationStats(durations: number[]) {
   const sorted = durations.sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
@@ -350,8 +274,4 @@ export function durationStats(durations: number[]) {
     median: sorted.length ? (sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2 : undefined,
     p90: sorted[Math.ceil(sorted.length * 0.9) - 1],
   }
-}
-
-export function visitDurations(visits: readonly ClosedVisit[]) {
-  return durationStats(visits.map(({ start, end }) => end - start))
 }

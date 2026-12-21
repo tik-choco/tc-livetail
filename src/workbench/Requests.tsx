@@ -109,10 +109,8 @@ export const Requests = memo(function Requests({ access, session, attachments, s
         </div>
       })}
     </div>
-    <RequestForm key={session} available={access === 'available'} request={send} attachments={attachments} compact={{
-      placeholder: t('workbench.requestPlaceholder'), reason,
-      sendIcon: <Icon name="send" />,
-      shortcuts: quick.map(([key, name]) => ({ text: t(`workbench.${key}`), icon: <Icon name={name} /> })),
-    }} />
+    <RequestForm key={session} available={access === 'available'} request={send} attachments={attachments}
+      placeholder={t('workbench.requestPlaceholder')} reason={reason}
+      shortcuts={quick.map(([key, name]) => ({ text: t(`workbench.${key}`), icon: <Icon name={name} /> }))} />
   </aside>
 })

@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Livetail 持续读取本地 JSONL 事件日志，并通过端到端加密将事件发送到已配对的浏览器。Rust CLI 读取文件，基于 Preact 和 TypeScript 的仪表板显示进行中的作业及其当前阶段、耗时、事件频率和最新事件。Livetail 使用 mistlib 的 `nostr_auto` 信令模式，仪表板可作为静态网站部署。
+Livetail 持续读取本地 JSONL 事件日志，并通过端到端加密将事件发送到已配对的浏览器。Rust CLI 读取文件，基于 Preact 和 TypeScript 的仪表板采用工作台界面，包含任务树、流程图、聊天与请求、主机和配额读数以及计划视图。Livetail 使用 mistlib 的 `nostr_auto` 信令模式，仪表板可作为静态网站部署。
 
 ## 安装与构建
 
@@ -36,10 +36,10 @@ livetail serve --file events.jsonl
 可以粘贴、拖放或通过附件按钮选择图片、ZIP 压缩包和其他文件。每条请求最多可附加 10 个文件，默认每个文件上限为 25 MiB。CLI 在 `requests.jsonl.files/` 中只保存一份相同内容的文件，并将元数据和绝对路径写入收件文件。使用 `--attachments DIR` 指定私有存储目录，使用 `--attachment-max-mb N` 设置单个文件的大小上限（MiB）。详见[附件协议](docs/protocol.md#request-attachments)。
 
 ```jsonl
-{"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}
+{"timestamp":"2026-01-26T17:00:56.250Z","type":"started","task":"job-001","service":"export"}
 ```
 
-默认时间戳字段是 `timestamp`，接受 RFC 3339 字符串和非负整数 Unix 时间。低于 1000 亿的整数按秒处理，其余整数按毫秒处理。时间戳缺失或无效时，初次读取优先使用文件修改时间，其他情况使用读取时间。用 `--fields type,id,service` 限制转发的顶层字段。`string_chars` 限制字符串值的长度，包括嵌套字符串，默认为 8192 个字符。可以用 `--max-string-chars 128` 等选项覆盖设置。截断后添加的 `…` 也计入长度上限。CLI 在筛选字段前读取时间戳。
+默认时间戳字段是 `timestamp`，接受 RFC 3339 字符串和非负整数 Unix 时间。低于 1000 亿的整数按秒处理，其余整数按毫秒处理。时间戳缺失或无效时，初次读取优先使用文件修改时间，其他情况使用读取时间。用 `--fields type,task,service` 限制转发的顶层字段。`string_chars` 限制字符串值的长度，包括嵌套字符串，默认为 8192 个字符。可以用 `--max-string-chars 128` 等选项覆盖设置。截断后添加的 `…` 也计入长度上限。CLI 在筛选字段前读取时间戳。
 
 使用同一账号在另一个终端运行以下命令。
 
@@ -77,59 +77,47 @@ string_chars = 8192
 
 view = '''
 {
-  "typeField": "type",
+  "typeField": ["type", "action"],
   "time": "timestamp",
   "window": "6h",
   "entity": {
-    "id": ["jobId", "runId"],
+    "id": ["task", "runId"],
     "label": "title",
-    "fields": ["repo", "pipeline"],
     "stages": [
       {"name": "queued", "on": ["enqueued"]},
-      {"name": "running", "on": ["started"]},
+      {"name": "working", "on": ["started"]},
       {"name": "review", "on": ["review_ready"]},
-      {"name": "merging", "on": ["merge_started"]}
+      {"name": "merging", "on": ["merge_started"], "title": {"en": "Merging", "ja": "マージ中", "zh": "合并中"}}
     ],
     "done": {"succeeded": ["merged"], "failed": ["failed"], "parked": ["parked"]},
-    "staleAfterMinutes": 30
-  },
-  "panels": [
-    {"kind": "active", "columns": ["label", "stage", "repo", "elapsed", "total"], "sort": "elapsed"},
-    {"kind": "stages"},
-    {"kind": "timeline", "laneBy": "repo", "hours": 6},
-    {"kind": "rate", "by": "type", "bucketMinutes": 5},
-    {"kind": "breakdown", "by": "error.category", "filter": {"type": ["failed"]}, "top": 10},
-    {"kind": "latest", "columns": ["at", "type", "repo", "title"]}
-  ]
+    "staleAfterMinutes": 30,
+    "expireAfterMinutes": 180
+  }
 }
 '''
 ```
 
 ### 仪表板视图（架构 v2）
 
-`view` 是存放在 TOML 字符串中的 JSON 对象。面板按数组顺序显示。`title` 可以是字符串，也可以按 `en`、`ja`、`zh` 提供翻译，依次使用当前语言、英语和任一可用翻译。省略时使用默认标题。没有可用的面板配置时使用标准布局。旧版 `groupBy`、`duration` 和 `failures` 仍可为默认布局提供设置。
+`view` 是存放在 TOML 字符串中的 JSON 对象，用于指定如何将事件归并为任务。界面布局是固定的。
 
-- `typeField` 指定事件类型字段，默认为 `type`。也可以给出 `["type", "action"]` 这样的数组，使用第一个存在的值。`time` 可指定 RFC 3339 或 Unix 时间戳字段。缺失或无效时使用 CLI 附带的时间戳。
-- `window` 设置仪表板的初始时间范围，可选 `5m`、`30m`、`1h`、`6h` 或 `24h`，默认值为 `30m`。浏览器优先使用用户已保存的选择。
-- `entity.id` 按优先顺序列出标识字段，首个存在的标识用于新作业。一个事件携带多个标识时，这些标识会被关联，即使它们已分别指向两个作业。标识按字段区分。`label` 和 `fields` 保留最新的非空标量值。
-- `entity.stages` 为每个阶段指定进入事件。各阶段可以用 `title` 设置显示名称，和面板一样支持字符串或多语言对象。同一阶段的重复事件保留原进入时间。`done` 按结果指定结束事件，优先于阶段匹配。不同运行应使用唯一标识。按事件时间处理，时间相同则按接收顺序。
-- `active` 显示保留历史中的进行中作业。`columns` 和 `sort` 可配置。内置列有 `id`、`label`、`stage`、`elapsed`（当前阶段用时）、`total`（首次进入阶段以来的用时）和 `entered`。当前阶段用时达到 `staleAfterMinutes` 时标记为可能卡住。
-- `stages` 显示各阶段的当前作业数、最老作业的阶段用时，以及所选时间范围内结束的阶段访问次数、耗时中位数和第 90 百分位。当前作业数乘以最老作业的阶段用时，乘积最大的阶段标记为瓶颈。
-- `graph` 展示进行中的作业以及所选时间范围内最近结束的作业经过的阶段。例如，`{"kind":"graph","groupBy":"repo","recent":8}` 显示作业的仓库，并最多列出 8 个已结束的作业。两个选项均可省略，`recent` 的范围为 1–50。
-- `timeline` 使用 `hours` 指定的时间范围，按 `laneBy` 字段分组。聚焦或悬停在阶段上可查看详情。
-- `rate` 按 `by` 分组统计每个 `bucketMinutes` 分钟时间桶中的事件数。`breakdown` 显示 `by` 中频率最高的 `top` 项。`latest` 支持搜索和自定义 `columns`。`at` 是实际采用的时间戳，`type` 是事件类型，`data` 是完整转发事件。
-- 以上三个事件面板使用所选时间范围，支持 `filter`，格式为 `{字段: [允许值]}`。所有字段都必须匹配。同一字段只需精确匹配一个值，包括 JSON 类型。事件字段支持点号路径，可用 `type` 引用 `typeField`。
-- 选择任务行或时间线区段即可打开详情，查看阶段记录、ID 别名、计量值和来自多个输入文件的关联事件。详情还可展开事件的 JSON 并打开 HTTP 或 HTTPS 链接。`entity.detail.fields` 可指定概览字段及其顺序。
-- 将 `entity.actor` 设置为 `["family", "model", "effort", "role"]` 等字段，即可在进行中的任务行和详情中显示执行方。让事件记录 `repo`，并将它加入 `active.columns`，即可看到各仓库中运行任务的智能体及模型。
-- `entity.flags` 为每个标记定义可本地化的 `title` 和事件 `filter`。任一关联事件符合条件时，任务就会获得该标记。`active.columns` 中的 `flags` 可添加专用列。`outcomes` 和 `kpi` 可用 `"by": "flag:reviewed"` 按是否带标记分组，也可用 `"filter": {"flag:reviewed": [true]}` 筛选。
-- `kpi.tiles` 的 `metric` 可用 `successRate`、`closed`、`medianDuration`、`measurePerSuccess` 或 `eventCount`。各指标与前一个等长的时间窗口比较，`better` 可设为 `higher` 或 `lower`。完整示例见[英文配置](README.md#configuration)。
-- `entity.measures` 可用 `{"tokens":"total"}` 这样的配置汇总实体所关联事件中的数值。`active` 的列和 `timeline` 的详情可以显示这些指标。`rate` 和 `breakdown` 可用 `sum` 指定要汇总的数值字段。
-- 在 `entity.expireAfterMinutes` 内未收到关联事件的进行中作业会标为 `lost`。`stages` 仅汇总有实体的结果。`outcomes` 按 `by` 分组，每组一行，省略所有组均为零的结果列，缺少分组值的实体列在最后一组。每项指标显示总量、成功实体的平均值，以及失败、搁置和缺失结束记录的实体用量总和。
-- `versions` 按首次观测时间从新到旧排列，显示观测时间、变更、备注、实体数、成功率、耗时、每次成功的平均用量和主要失败原因。长度至少为七个字符的前缀能唯一匹配较长 ID 时，会合并为同一个版本。备注仅作说明，变更事件可计为观测。将 `timeline` 的 `versionMarks` 设为 `true` 可以显示首次观测和变更标记。配置示例见[英文文档](README.md#configuration)。
+- `typeField` 指定事件类型字段，默认为 `type`。也可以给出 `["type", "action"]` 这样的数组，使用第一个存在的值，包括显式的 JSON `null`。`time` 指定 RFC 3339 或 Unix 时间戳字段，默认为 `at`。缺失或无效时使用 CLI 附带的时间戳。
+- `window` 设置初始时间范围，可选 `5m`、`30m`、`1h`、`6h` 或 `24h`，默认值为 `30m`。浏览器优先使用用户已保存的选择。
+- `entity.id` 按优先顺序列出标识字段，默认为 `task`。首个存在的标识用于新任务。一个事件携带多个标识时，这些标识会被关联，即使它们已分别指向两个任务。标识按字段区分。
+- `entity.label` 指定任务标题字段，默认为 `name`，使用最新的非空值。
+- `entity.stages` 为每个阶段指定进入事件。各阶段可以用 `title` 设置显示名称，支持字符串或以 `en`、`ja`、`zh` 为键的对象。同一阶段的重复事件保留原进入时间。`done` 按结果指定结束事件并结束当前阶段，优先于阶段匹配。不同运行应使用唯一标识。按事件时间处理，时间相同则按接收顺序。
+- 进行中的任务在当前阶段停留达到 `entity.staleAfterMinutes` 时，会列入问题清单。默认值为 30 分钟。
+- 进行中的任务在 `entity.expireAfterMinutes` 内未收到关联事件时，会以 `lost` 结束。每个关联事件都会顺延期限。若之后收到结束事件，则以它的结果和结束时间为准。
+
+未配置 `stages` 和 `done` 时，仪表板使用 `queued`、`started`、`verifying`、`publishing`、`done`、`failed` 等内置事件类型。CLI 也接受 `panels`、`entity.fields`、`entity.detail`、`entity.actor`、`entity.flags` 和 `entity.measures`，但当前仪表板不会据此显示任何内容。
+
+任务树根据 `owner/name` 形式的 `repo` 按仓库分组任务，并显示其执行者。中间区域可在流程图、所选任务的阶段与事件、记录（时间线、问题、费用和最新事件）之间切换。选择任务即可打开详情。旁边是聊天与请求；日志中有相应数据时，还会显示主机和配额读数。计划视图（`?screen=plan`）展示路线图和计划聊天。发送请求或修改计划需要已配对的浏览器和 `--inbox`。
+
+这些视图还会读取事件中的固定字段。例如，`model` 和 `branch` 用于描述任务；带有 `kind`、`costUsd`、`turns` 且没有 `type` 的事件记录用量。`type` 为 `log`、`worker`、`step` 或 `message` 的事件提供任务活动和聊天内容，`host` 和 `quota` 提供读数，`plan` 提供计划视图的数据。
 
 CLI 运行时约每两秒检查一次 `config.toml`。视图更新有效时，已连接的浏览器会用其重新处理已有事件。无效更新会记入日志，并保留上一次有效视图。其他 CLI 设置在重启后生效。
 
-使用 `--fields` 时，请包含标识、事件类型、时间、标签以及显示或筛选所需的所有顶层字段。上例可使用 `--fields timestamp,type,jobId,runId,title,repo,pipeline,error`。`history_hours` 限制初次连接及重连时回放的历史范围。设为 `0` 可在初次读取时跳过文件中的现有内容。
+使用 `--fields` 时，除标识、事件类型、时间和标签外，还需包含仪表板读取的顶层字段。对于上例，任务和用量事件可使用 `--fields timestamp,type,action,task,runId,title,repo,name,model,branch,stage,kind,result,costUsd,turns,failure`。活动、读数和计划事件还需要各自的字段。`history_hours` 限制初次连接及重连时回放的历史范围，应至少覆盖所使用的仪表板时间范围。设为 `0` 可在初次读取时跳过文件中的现有内容。
 
 CLI 和浏览器会优先尝试配置或中继列表中的 localhost 中继。没有可用的 localhost 中继时，两端会改用公共中继。两端公开的发现配置为 `tik-choco-v1` 和 `tik-choco-public-v1`。
 
@@ -140,9 +128,7 @@ npm ci
 npm run dev
 ```
 
-打开 `http://localhost:5173/tc-livetail/?demo` 查看内置示例。也可点击 **加载 JSONL** 或将文件拖入页面，在本地查看数据。去掉 `?demo` 即可使用实时连接。在 **设置** 中可切换英语、日语或简体中文，以及浅色或深色主题。界面会保存选择，并遵循系统的减少动态效果设置。
-
-打开 `http://localhost:5173/tc-livetail/?demo#entity=job-012` 可直接查看示例任务。详情将在历史事件加载后显示。
+打开 `http://localhost:5173/tc-livetail/?demo`，可在工作台中查看分布于多个仓库的虚构任务及其执行者、计划聊天、配额和主机读数。也可点击 **加载 JSONL** 或将文件拖入页面，在本地查看数据。加载的文件使用默认视图设置。去掉 `?demo` 即可使用实时连接。在 **设置** 中可切换英语、日语或简体中文，以及浅色或深色主题。界面会保存选择，并遵循系统的减少动态效果设置。
 
 ## 测试
 

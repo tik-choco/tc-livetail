@@ -5,13 +5,6 @@ import { requestLimit } from '../live'
 import { useFormats, useT } from '../lib/i18n'
 import { Icon } from '../workbench/Icon'
 
-type CompactRequest = {
-  placeholder: string
-  reason?: string
-  sendIcon: ComponentChildren
-  shortcuts: readonly { text: string; icon: ComponentChildren }[]
-}
-
 function fileSize(bytes: number, number: Intl.NumberFormat) {
   const unit = bytes < 1024 ? 0 : bytes < 1024 ** 2 ? 1 : 2
   return number.format(Math.round(10 * bytes / 1024 ** unit) / 10) + ' ' + ['B', 'KiB', 'MiB'][unit]
@@ -45,11 +38,13 @@ export function AttachmentChips({ files, remove, disabled }: {
   </div>
 }
 
-export function RequestForm({ available, request, attachments, compact }: {
+export function RequestForm({ available, request, attachments, placeholder, reason, shortcuts }: {
   available: boolean
   request: SendRequest
   attachments?: AttachmentLimits
-  compact?: CompactRequest
+  placeholder: string
+  reason?: string
+  shortcuts: readonly { text: string; icon: ComponentChildren }[]
 }) {
   const t = useT()
   const { number } = useFormats()
@@ -112,12 +107,11 @@ export function RequestForm({ available, request, attachments, compact }: {
     }
   }
 
-  if (!available && !compact) return null
   const attach = available && attachments && <button type="button" class="request-attach"
     title={t('requests.attach')} aria-label={t('requests.attach')} disabled={busy}
     onClick={() => picker.current?.click()}><Icon name="attach" size={17} /></button>
 
-  return <form class={compact ? 'request-form wb-compose' : 'panel wide request-form'} autoComplete="off"
+  return <form class="request-form wb-compose" autoComplete="off"
     aria-labelledby="request-label" data-dropping={dragging && canAttach || undefined}
     onPaste={(event) => {
       if (!canAttach || !event.clipboardData?.files.length) return
@@ -142,26 +136,26 @@ export function RequestForm({ available, request, attachments, compact }: {
       event.preventDefault()
       void send()
     }}>
-    <label id="request-label" class={compact ? 'wb-sr' : undefined} for="request-text">{t('requests.label')}</label>
+    <label id="request-label" class="wb-sr" for="request-text">{t('requests.label')}</label>
     {attach && <input ref={picker} type="file" multiple hidden disabled={busy} onChange={(event) => {
       if (event.currentTarget.files) add(event.currentTarget.files)
       event.currentTarget.value = ''
     }} />}
-    {compact && <div class="wb-shortcuts">{compact.shortcuts.map((shortcut) =>
+    <div class="wb-shortcuts">{shortcuts.map((shortcut) =>
       <button key={shortcut.text} type="button" title={shortcut.text} aria-label={shortcut.text}
         disabled={!available || busy} onClick={() => {
           if (composing.current || sending.current) return
           setText(shortcut.text)
           setStatus(undefined)
           input.current?.focus()
-        }}>{shortcut.icon}</button>)}{attach}</div>}
+        }}>{shortcut.icon}</button>)}{attach}</div>
     {!!files.length && <AttachmentChips files={previews} disabled={busy} remove={(index) => {
       setFiles(files.filter((_, i) => i !== index))
       setError(undefined)
       setStatus(undefined)
     }} />}
-    <textarea ref={input} id="request-text" rows={2} value={text} placeholder={compact?.placeholder} disabled={!available}
-      aria-describedby={compact?.reason ? 'request-reason request-limit' : 'request-limit'} aria-invalid={overLimit || tooLarge || undefined}
+    <textarea ref={input} id="request-text" rows={2} value={text} placeholder={placeholder} disabled={!available}
+      aria-describedby={reason ? 'request-reason request-limit' : 'request-limit'} aria-invalid={overLimit || tooLarge || undefined}
       readOnly={busy} onInput={(event) => {
         setText(event.currentTarget.value)
         setStatus(undefined)
@@ -169,21 +163,20 @@ export function RequestForm({ available, request, attachments, compact }: {
       }} onCompositionStart={() => { composing.current = true }}
       onCompositionEnd={() => { composing.current = false }}
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' || (!event.ctrlKey && !event.metaKey && (!compact || event.shiftKey || event.altKey))
+        if (event.key !== 'Enter' || (!event.ctrlKey && !event.metaKey && (event.shiftKey || event.altKey))
           || composing.current || event.isComposing || event.keyCode === 229) return
         event.preventDefault()
         if (!event.repeat) void send()
       }} />
     <div class="request-actions">
-      {!compact && attach}
-      <button class="primary" type="submit" title={compact ? t('requests.send') : undefined}
-        aria-label={compact ? t('requests.send') : undefined}
-        disabled={!available || !count || overLimit || tooLarge || !!invalid || busy}>{compact ? compact.sendIcon : t('requests.send')}</button>
-      <span id="request-limit" class={`muted${overLimit ? ' request-error' : ''}${compact && !count ? ' wb-sr' : ''}`}>
+      <button class="primary" type="submit" title={t('requests.send')}
+        aria-label={t('requests.send')}
+        disabled={!available || !count || overLimit || tooLarge || !!invalid || busy}><Icon name="send" /></button>
+      <span id="request-limit" class={`muted${overLimit ? ' request-error' : ''}${!count ? ' wb-sr' : ''}`}>
         {t('requests.limit', { count: number.format(count), limit: number.format(requestLimit) })}
       </span>
     </div>
-    {compact?.reason && <p id="request-reason">{compact.reason}</p>}
+    {reason && <p id="request-reason">{reason}</p>}
     <p class={`muted request-status${status === 'failed' || message ? ' request-error' : ''}`} role="status">
       {message || (busy && files.length && progress < 100 ? t('requests.uploading', { percent: progress }) : status && t(`requests.${status}`))}
     </p>

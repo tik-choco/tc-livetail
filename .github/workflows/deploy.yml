@@ -16,8 +16,6 @@ jobs:
     timeout-minutes: 10
     env:
       VITE_BASE_PATH: /tc-livetail/
-      # 公開ページは接続前と ?demo でもワークベンチ画面を表示する。接続先が別の表示を送れば、それに従う。
-      VITE_DEFAULT_LAYOUT: workbench
     permissions:
       contents: read
       pages: write
