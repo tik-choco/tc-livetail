@@ -500,6 +500,26 @@ test('renders Markdown in discussion replies while preserving plain-text questio
   expect(discussion().querySelector('.plan-question strong')).toBeNull()
 })
 
+test('copies the raw question and Markdown reply of a discussion message', async () => {
+  const writeText = vi.fn(() => Promise.resolve())
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  try {
+    const plan = planOf(modernIndex(['turn']), event({ ...chatFields, text: 'question\nline', reply: '**answer**' }))
+    mount(<View plan={plan} access="available" send={vi.fn()} />)
+    buttonText('Start a discussion').click()
+    const copies = () => [...discussion().querySelectorAll<HTMLButtonElement>('.plan-copy button')]
+    await vi.waitFor(() => expect(copies()).toHaveLength(2))
+    expect(copies()[0].getAttribute('aria-label')).toBe('Copy message')
+    copies()[0].click()
+    await vi.waitFor(() => expect(copies()[0].getAttribute('aria-label')).toBe('Copied'))
+    expect(discussion().querySelector('.plan-copy [role="status"]')?.textContent).toBe('Copied')
+    copies()[1].click()
+    expect(writeText.mock.calls).toEqual([['question\nline'], ['**answer**']])
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})
+
 test('stops waiting after ten minutes and lets the user retry the same message', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const expired = new Date(Date.now() - 601_000).toISOString()

@@ -3,7 +3,7 @@ import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
 import { Icon } from './Icon'
-import { PlanReferences, ProposalSummary } from './PlanChat'
+import { PlanMessage, PlanReferences, ProposalSummary } from './PlanChat'
 import { ObjectiveSelect, PlanButton, planId, type PlanActions } from './PlanEditors'
 import { TaskFacts } from './PlanTasks'
 import { discussionTimeout, planLimits, planText, selectProposal, type Chat, type Plan, type PlanCommand } from './plan'
@@ -216,8 +216,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               const failed = chat.state === 'failed' || (chat.state === 'pending' && now - chat.at >= discussionTimeout)
               return <article class="plan-chat-entry" key={chat.id}>
                 <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
-                <p class="plan-question">{chat.text}</p>
-                {chat.reply && <Markdown class="plan-answer" text={chat.reply} />}
+                <PlanMessage chat={chat} />
                 <PlanReferences refs={chat.refs} />
                 {failed && <div class="plan-row-actions">
                   <span class="plan-error">{t(chat.state === 'failed' ? 'plan.chat_failed' : 'plan.discussionTimedOut')}</span>
@@ -227,7 +226,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               </article>
             })}
             {awaiting && <article class="plan-chat-entry">
-              <p class="plan-question">{awaiting.command.text}</p>
+              <PlanMessage chat={{ text: awaiting.command.text, reply: '' }} />
               {!isWaiting && <div class="plan-row-actions">
                 <span class="plan-error">{t('plan.discussionTimedOut')}</span>
                 {writable && <button type="button" disabled={busy} onClick={() => void send(!!awaiting.command.draft, awaiting.command.text, awaiting.command)}>{t('plan.retryMessage')}</button>}

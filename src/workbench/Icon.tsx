@@ -61,6 +61,7 @@ const paths = {
   cpu: 'M5 5 H11 V11 H5 Z M7 2.5 V5 M9 2.5 V5 M7 11 V13.5 M9 11 V13.5 M2.5 7 H5 M2.5 9 H5 M11 7 H13.5 M11 9 H13.5',
   memory: 'M2.5 5 H13.5 V11 H2.5 Z M5 5 V11 M8 5 V11 M11 5 V11 M4 11 V13 M12 11 V13',
   disk: 'M3 3.5 H13 V12.5 H3 Z M3 9 H13 M11 10.8 V10.9',
+  copy: 'M5.5 5.5 H13 V13 H5.5 Z M3 10.5 V3 H10.5',
 } satisfies Record<string, string>
 
 export type IconName = keyof typeof paths

@@ -31,6 +31,50 @@ export function ProposalSummary({ op, objectives, epics = [], nested }: {
   return <><strong>{t(`plan.${op.op}`)}</strong> {[nested ? '' : objective?.title ?? op.objective, ...values].filter(Boolean).join(' · ')}</>
 }
 
+async function writeClipboard(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    // The Clipboard API is missing outside secure contexts, so fall back to a hidden selection.
+  }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
+  document.body.append(area)
+  area.select()
+  try {
+    if (!document.execCommand('copy')) throw new Error('copy failed')
+  } finally {
+    area.remove()
+  }
+}
+
+export function CopyMessage({ text }: { text: string }) {
+  const t = useT()
+  const [status, setStatus] = useState<'plan.messageCopied' | 'plan.messageCopyFailed'>()
+  useEffect(() => {
+    if (!status) return
+    const timer = window.setTimeout(() => setStatus(undefined), 2000)
+    return () => window.clearTimeout(timer)
+  }, [status])
+  const label = t(status ?? 'plan.copyMessage')
+  return <span class="plan-copy">
+    <PlanButton icon={status === 'plan.messageCopied' ? 'end' : 'copy'} label={label} onClick={() => {
+      writeClipboard(text).then(() => setStatus('plan.messageCopied'), () => setStatus('plan.messageCopyFailed'))
+    }} />
+    <span class="wb-sr" role="status">{status && t(status)}</span>
+  </span>
+}
+
+export function PlanMessage({ chat }: { chat: Pick<Chat, 'text' | 'reply'> }) {
+  return <>
+    <div class="plan-message plan-message-question"><p class="plan-question">{chat.text}</p><CopyMessage text={chat.text} /></div>
+    {chat.reply && <div class="plan-message"><Markdown class="plan-answer" text={chat.reply} /><CopyMessage text={chat.reply} /></div>}
+  </>
+}
+
 export function PlanReferences({ refs }: { refs: readonly string[] }) {
   const t = useT()
   return refs.length > 0 && <details class="plan-references">
@@ -87,8 +131,7 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
         const waiting = actions.waiting.some((item) => item.key === `chats:${chat.id}`)
         return <article key={chat.id} class="plan-chat-entry">
           <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
-          <p class="plan-question">{chat.text}</p>
-          {chat.reply && <Markdown class="plan-answer" text={chat.reply} />}
+          <PlanMessage chat={chat} />
           <PlanReferences refs={chat.refs} />
           {(!!chat.ops.length || chat.state === 'ready') && <div class="plan-proposal"><ul>
             {chat.ops.map((op, i) => <li key={`${op.id}-${i}`}><ProposalSummary op={op} objectives={objectives} /></li>)}

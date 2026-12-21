@@ -139,7 +139,17 @@
 .roadmap .plan-chat-entry time { align-self: end; font: 11px Inter, system-ui, sans-serif; color: var(--tv-mu); }
 .roadmap :is(.plan-question, .plan-answer) { max-width: 92%; padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }
 .roadmap .plan-question { align-self: end; background: color-mix(in srgb, var(--wb-accent) 16%, var(--plan-panel)); white-space: pre-wrap; }
-.roadmap .plan-answer { margin-top: 8px; background: var(--plan-input); }
+.roadmap .plan-answer { background: var(--plan-input); }
+.roadmap .plan-message { display: flex; align-items: flex-end; gap: 2px; max-width: 100%; }
+.roadmap .plan-message + .plan-message { margin-top: 8px; }
+.roadmap .plan-message-question { align-self: end; flex-direction: row-reverse; }
+.roadmap .plan-message :is(.plan-question, .plan-answer) { align-self: auto; min-width: 0; }
+.roadmap .plan-copy button {
+  flex: none; width: 26px; height: 26px; padding: 0; border: 0; background: none; color: var(--tv-mu);
+  opacity: 0; transition: opacity 120ms;
+}
+.roadmap .plan-message:is(:hover, :focus-within) .plan-copy button { opacity: 1; }
+@media (hover: none) { .roadmap .plan-copy button { opacity: 1; } }
 .roadmap .plan-proposal { padding: 8px 10px; border: 1px dashed var(--c28); border-radius: 8px; max-width: 92%; font-size: 12px; overflow-wrap: anywhere; }
 .roadmap .plan-proposal strong { color: var(--plan-amber-ink); font-weight: 500; }
 .roadmap .plan-proposal .plan-row-actions { margin-top: 6px; }
@@ -316,7 +326,7 @@
   .roadmap .plan-discussion .plan-chat-log { padding-block: 8px; }
   .roadmap .plan-discussion .plan-chat-entry { margin-bottom: 8px; }
   .roadmap .plan-discussion :is(.plan-question, .plan-answer) { padding-block: 8px; }
-  .roadmap .plan-discussion .plan-answer { margin-top: 4px; }
+  .roadmap .plan-discussion .plan-message + .plan-message { margin-top: 4px; }
   .roadmap .plan-task-facts > div { grid-template-columns: 6em minmax(0, 1fr); }
 }
 @media (max-height: 520px) {
