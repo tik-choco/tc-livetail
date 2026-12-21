@@ -1,9 +1,10 @@
 import { memo } from 'preact/compat'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import { RequestForm } from '../components/RequestForm'
+import { preview, type AttachmentLimits, type SendRequest } from '../attachments'
+import { AttachmentChips, RequestForm } from '../components/RequestForm'
 import { useFormats, useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
-import { conversationEntries, isResearchReply, researchDecisions, type Message } from './activity'
+import { conversationEntries, isResearchReply, researchDecisions, type Message, type Submission } from './activity'
 import type { Task } from './data'
 import { repoName, taskIcon, useWorkbenchFormats } from './presentation'
 import type { EntitySettings } from '../view'
@@ -18,18 +19,23 @@ export function requestAccess(demo: boolean, shared: boolean, canRequest: boolea
 export interface RequestProps {
   access: RequestAccess
   session: number
-  send: (text: string) => Promise<void>
-  entries: readonly { at: number; text: string }[]
+  attachments?: AttachmentLimits
+  send: SendRequest
+  entries: readonly Submission[]
 }
 
-export function useRequestHistory(request: RequestProps['send']) {
-  const [entries, setEntries] = useState<RequestProps['entries']>([])
-  const send = useCallback(async (text: string) => {
+export function useRequestHistory(request: SendRequest, session = 0) {
+  const [history, setHistory] = useState<{ session: number; entries: Submission[] }>({ session, entries: [] })
+  if (history.session !== session) setHistory({ session, entries: [] })
+  const send = useCallback<SendRequest>(async (text, files, progress) => {
     const at = Date.now()
-    await request(text)
-    setEntries((previous) => [...previous, { text, at }])
-  }, [request])
-  return { entries, send }
+    if (files?.length) await request(text, files, progress)
+    else await request(text)
+    const entry = { text, at, files: files?.map(preview) }
+    setHistory((previous) => previous.session === session
+      ? { session, entries: [...previous.entries, entry] } : previous)
+  }, [request, session])
+  return { entries: history.entries, send }
 }
 
 function researchThreadKey(message: Message) {
@@ -40,7 +46,7 @@ const quick = [
   ['continue', 'continue'], ['merge', 'main'], ['investigate', 'research'], ['progress', 'progress'],
 ] as const satisfies readonly [string, IconName][]
 
-export const Requests = memo(function Requests({ access, session, send, entries, messages = [], tasks, settings, inspect, decisions }: RequestProps & {
+export const Requests = memo(function Requests({ access, session, attachments, send, entries, messages = [], tasks, settings, inspect, decisions }: RequestProps & {
   messages?: readonly Message[]
   tasks?: ReadonlyMap<string, Task>
   settings?: EntitySettings
@@ -72,7 +78,7 @@ export const Requests = memo(function Requests({ access, session, send, entries,
     <div class="wb-thread" ref={thread} role="log" aria-label={t('requests.label')} tabIndex={0}
       onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
       {!messages.length && <p class="wb-reply"><Icon name="discord" />{t('workbench.reply')}</p>}
-      {conversationEntries(messages, entries).map(({ key, at, text, message }) => {
+      {conversationEntries(messages, entries).map(({ key, at, text, message, files }) => {
         const task = message?.task ? tasks?.get(message.task) : undefined
         const from = message?.from ?? 'user'
         const repo = task?.repo ?? message?.repo
@@ -84,6 +90,7 @@ export const Requests = memo(function Requests({ access, session, send, entries,
         return <div class="wb-message" key={key} data-from={from}>
           <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
           {from === 'bot' ? <Markdown text={displayText} /> : <p>{displayText}</p>}
+          {files && <AttachmentChips files={files} />}
           {!message && <small>{t('requests.accepted')}</small>}
           {approval && researchKey && repo && (!state || state === 'sending') && <div class="wb-message-actions">
             <button type="button" class="wb-approve" disabled={access !== 'available' || !!state} onClick={() => {
@@ -102,7 +109,7 @@ export const Requests = memo(function Requests({ access, session, send, entries,
         </div>
       })}
     </div>
-    <RequestForm key={session} available={access === 'available'} request={send} compact={{
+    <RequestForm key={session} available={access === 'available'} request={send} attachments={attachments} compact={{
       placeholder: t('workbench.requestPlaceholder'), reason,
       sendIcon: <Icon name="send" />,
       shortcuts: quick.map(([key, name]) => ({ text: t(`workbench.${key}`), icon: <Icon name={name} /> })),

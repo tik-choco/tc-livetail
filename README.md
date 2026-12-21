@@ -37,7 +37,9 @@ livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl
 
 With multiple inputs, each forwarded event carries a top-level `file` source tag containing the input's basename without its final extension, such as `changes`. If the original event contains `file`, that field follows the normal forwarding rules and the source tag uses `_file`. In that case `_file` is reserved for the source tag. These tags are added after `--fields` selection. A single input keeps its original payload format. Initial history is merged by the configured event time, and the history limits apply to the combined stream.
 
-Run `livetail serve --file events.jsonl --inbox requests.jsonl` to let paired browsers submit text. The CLI appends requests to a private JSONL file separate from the `--file` inputs. Submissions are off by default, and shared viewers have read-only access.
+Run `livetail serve --file events.jsonl --inbox requests.jsonl` to let paired browsers submit requests. The CLI appends requests to a private JSONL file separate from the `--file` inputs. Submissions are off by default, and shared viewers have read-only access.
+
+Paired users can paste, drop or select images, ZIP archives and other files. Each request accepts up to 10 files of 25 MiB each by default. The CLI stores each distinct file once in `requests.jsonl.files/` and writes its metadata and absolute path to the inbox. Use `--attachments DIR` to choose a private directory and `--attachment-max-mb N` to change the per-file limit in MiB. See [request attachments](docs/protocol.md#request-attachments) for details.
 
 For example, a file can contain this event.
 

@@ -31,7 +31,9 @@ livetail serve --file events.jsonl
 
 可以重复指定 `--file`，例如 `livetail serve --file events.jsonl --file changes.jsonl --file usage.jsonl`。多个文件共用同一事件流。CLI 将文件名去掉最后一个扩展名后写入 `file`，原事件已有 `file` 时使用 `_file`。来源字段在应用 `--fields` 后添加。初始历史按事件时间合并，历史限制适用于整个流。
 
-运行 `livetail serve --file events.jsonl --inbox requests.jsonl`，即可让已配对的浏览器提交文本请求。CLI 将请求追加到单独的私有 JSONL 文件中，收件文件与 `--file` 输入必须分开。默认关闭提交功能，共享链接仅供查看。
+运行 `livetail serve --file events.jsonl --inbox requests.jsonl`，即可让已配对的浏览器提交请求。CLI 将请求追加到单独的私有 JSONL 文件中，收件文件与 `--file` 输入必须分开。默认关闭提交功能，共享链接仅供查看。
+
+可以粘贴、拖放或通过附件按钮选择图片、ZIP 压缩包和其他文件。每条请求最多可附加 10 个文件，默认每个文件上限为 25 MiB。CLI 在 `requests.jsonl.files/` 中只保存一份相同内容的文件，并将元数据和绝对路径写入收件文件。使用 `--attachments DIR` 指定私有存储目录，使用 `--attachment-max-mb N` 设置单个文件的大小上限（MiB）。详见[附件协议](docs/protocol.md#request-attachments)。
 
 ```jsonl
 {"timestamp":"2026-01-26T17:00:56.250Z","type":"started","id":"job-001","service":"export"}

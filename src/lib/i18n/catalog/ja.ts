@@ -345,6 +345,13 @@ export default {
     now: "今",
   },
   requests: {
+    attach: "ファイルを添付",
+    remove: "{name} を削除",
+    uploading: "アップロード中… {percent}%",
+    fileCount: "1 件の依頼に添付できるファイルは {limit} 個までです。",
+    fileSize: "1 ファイルあたり {limit} 以下にしてください。",
+    noAttachments: "このホストは添付に対応していません。ファイルを削除するとテキストを送信できます。",
+    frameLimit: "暗号化レコードの上限を超えています。文章を短くするか、添付ファイルを減らしてください。",
     label: "依頼内容",
     send: "依頼を送る",
     limit: "{count} / {limit} 文字",

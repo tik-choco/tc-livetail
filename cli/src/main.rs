@@ -1,3 +1,4 @@
+mod attachments;
 mod inbox;
 mod ipc;
 mod net;
@@ -31,6 +32,12 @@ enum Command {
         /// Append requests from paired browsers to this private JSONL file.
         #[arg(long)]
         inbox: Option<PathBuf>,
+        /// Private attachment directory (defaults to <inbox>.files).
+        #[arg(long, requires = "inbox", value_name = "DIR")]
+        attachments: Option<PathBuf>,
+        /// Per-file upload limit in MiB.
+        #[arg(long, requires = "inbox", default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..), value_name = "N")]
+        attachment_max_mb: u32,
         /// Comma-separated fields to forward.
         #[arg(long, allow_hyphen_values = true)]
         fields: Option<String>,
@@ -87,6 +94,8 @@ fn main() -> Result<()> {
         Some(Command::Serve {
             file,
             inbox,
+            attachments,
+            attachment_max_mb,
             fields,
             max_string_chars,
             share,
@@ -111,7 +120,14 @@ fn main() -> Result<()> {
                 })
                 .transpose()?;
             let inbox = inbox
-                .map(|path| inbox::Inbox::new(path, &file))
+                .map(|path| {
+                    inbox::Inbox::new(
+                        path,
+                        &file,
+                        attachments,
+                        u64::from(attachment_max_mb) * 1024 * 1024,
+                    )
+                })
                 .transpose()?;
             let tails = Tails::new(
                 file,
@@ -246,6 +262,37 @@ mod tests {
             "0"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn attachment_options_require_an_inbox_and_positive_mebibytes() {
+        let parse = |options: &[&str]| {
+            let mut args = vec!["livetail", "serve", "--file", "events.jsonl"];
+            args.extend_from_slice(options);
+            Cli::try_parse_from(args)
+        };
+        assert!(parse(&["--attachments", "files"]).is_err());
+        assert!(parse(&["--attachment-max-mb", "2"]).is_err());
+        assert!(parse(&["--inbox", "inbox", "--attachment-max-mb", "0"]).is_err());
+        assert!(matches!(
+            parse(&["--inbox", "inbox"]).unwrap().command,
+            Some(Command::Serve {
+                attachments: None,
+                attachment_max_mb: 25,
+                ..
+            })
+        ));
+        let configured = parse(&[
+            "--inbox",
+            "inbox",
+            "--attachments",
+            "files",
+            "--attachment-max-mb",
+            "2",
+        ])
+        .unwrap();
+        assert!(matches!(configured.command,
+            Some(Command::Serve { attachments: Some(dir), attachment_max_mb: 2, .. }) if dir == std::path::Path::new("files")));
     }
 
     #[test]

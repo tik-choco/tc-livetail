@@ -1,3 +1,4 @@
+import type { AttachmentPreview } from '../attachments'
 import type { Event } from '../protocol'
 import { asTime, numericValue } from '../view'
 import { runId } from './plan'
@@ -130,15 +131,15 @@ export class ActivityStore {
   conversation() { return this.thread ??= [...this.messages.values()].sort(byTime) }
 }
 
-type Submission = { at: number; text: string }
+export type Submission = { at: number; text: string; files?: AttachmentPreview[] }
 export type ConversationEntry = Submission & { key: string; message?: Message }
 export function conversationEntries(messages: readonly Message[], submissions: readonly Submission[]): ConversationEntry[] {
   const unmatched = new Set(submissions)
   const entries = messages.map((message) => {
     const echoed = message.from === 'user' && message.text.startsWith(discordPrefix)
     const text = echoed ? message.text.slice(discordPrefix.length) : message.text
+    let match: Submission | undefined
     if (message.from === 'user') {
-      let match: Submission | undefined
       let closest = Infinity
       for (const submission of unmatched) {
         const lag = message.at - submission.at
@@ -155,7 +156,7 @@ export function conversationEntries(messages: readonly Message[], submissions: r
       }
       if (match) unmatched.delete(match)
     }
-    return { key: `discord:${message.id}`, at: message.at, text, message }
+    return { key: `discord:${message.id}`, at: message.at, text, message, files: match?.files }
   })
   return [...entries, ...submissions.flatMap((entry, index) => unmatched.has(entry) ? [{ ...entry, key: `local:${index}` }] : [])].sort(byTime)
 }

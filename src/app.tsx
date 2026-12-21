@@ -42,7 +42,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
     onPaired: closePaired,
     resetEvents: events.reset,
   })
-  const requestHistory = useRequestHistory(live.request)
+  const requestHistory = useRequestHistory(live.request, live.requestSession)
   const changeMode = useCallback((value: boolean) => {
     setDragging(false)
     setDemo(value)
@@ -164,7 +164,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
       {workbench
         ? <Workbench frame={events.frame} theme={theme} changeTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           controls={<>{actions}{toolbar}</>} planControls={connectionControls} connect={offerConnection ? openConnection : undefined} notice={showWorkbenchNotice ? notices : undefined}
-          requests={{ ...requestHistory, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
+          requests={{ ...requestHistory, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
           plan={events.plan} planSession={events.planSession} planPreview={demo && notice !== undefined && 'sample' in notice && notice.sample}
           planTransport={{ access: requestAccess(demo, live.shared, live.canRequest), send: live.request }} />
         : <div class="phase-stack">
@@ -178,7 +178,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
               {toolbar}
             </div>
             {notices}
-            {!demo && !live.shared && <RequestForm key={live.requestSession} available={live.canRequest} request={live.request} />}
+            {!demo && !live.shared && <RequestForm key={live.requestSession} available={live.canRequest} attachments={live.attachments} request={live.request} />}
             <Dashboard {...events.frame} demoEntity={demo && notice && 'sample' in notice && notice.sample ? demoEntityId : undefined} />
           </div>
           <section id="connection" class={showConnection ? 'phase current connection' : 'phase connection'}

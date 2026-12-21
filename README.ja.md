@@ -33,6 +33,8 @@ livetail serve --file events.jsonl
 
 ペアリング済みのブラウザーから依頼を受け付けるには、`livetail serve --file events.jsonl --inbox requests.jsonl` で起動します。依頼は `--file` で指定した入力ファイルとは別の非公開 JSONL ファイルに追記されます。`--inbox` を省略すると受け付けません。共有リンクからは閲覧のみ可能です。
 
+画像や ZIP などのファイルを貼り付け、ドラッグ＆ドロップ、または添付ボタンで追加できます。依頼 1 件につき最大 10 ファイル、既定で 1 ファイルあたり 25 MiB までです。CLI は同じ内容のファイルを `requests.jsonl.files/` に 1 度だけ保存し、メタデータと絶対パスを依頼の JSONL に記録します。`--attachments DIR` で非公開の保存先を、`--attachment-max-mb N` で 1 ファイルあたりの上限（MiB）を変更できます。詳しくは[添付ファイルの仕様](docs/protocol.md#request-attachments)をご覧ください。
+
 イベントの例です。
 
 ```jsonl

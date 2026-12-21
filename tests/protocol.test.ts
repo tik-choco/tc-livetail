@@ -96,6 +96,7 @@ describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
     const client = await Channel.derive(decode(vector.shared), decode(vector.psk), decode(vector.hash), 'client')
     await client.open(vector.sealed)
     const raw = object(await client.open(vector.stream[0]))
+    expect(raw).toMatchObject({ requests: true, attachments: { max_bytes: 25 * 1024 * 1024, max_files: 10 } })
     const initial = streamView(raw)!
     expect(initial.cursor).toEqual({ stream: 'fixture-stream', cursor: 3 })
     expect(initial.replayUntil).toBe(5)
@@ -111,6 +112,8 @@ describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
       cursor, gap: false, initial: false,
     })
     expect(await client.open(vector.stream[3])).toEqual({ t: 'events', cursor: initial.replayUntil, events: [] })
+    expect(await client.open(vector.stream[4])).toEqual({ t: 'chunk_ack', id: 'u1', offset: 11264 })
+    expect(await client.open(vector.stream[5])).toEqual({ t: 'upload_state', id: 'u1', ok: true, offset: 12000 })
   })
 
   test.each(['leaf only', 'valid', 'clock skew', 'expired', 'future', 'wrong leaf', 'tampered'] as const)(

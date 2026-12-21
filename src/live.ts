@@ -8,6 +8,7 @@ import {
   parseWire, roomFor, streamView, string, validId, wireBytes,
 } from './protocol'
 import { identity, savePair, type Pair } from './store'
+import { attachmentLimits, createUpload, fileHash, fileInfo, requestFits, type Attachment, type AttachmentLimits } from './attachments'
 import { SharedConnection } from './share-live'
 import type { ShareAccess } from './share-protocol'
 
@@ -64,6 +65,8 @@ class Attempt {
   private approved = false
   private remoteApproved = false
   private requestsEnabled = false
+  attachments?: AttachmentLimits
+  private uploading?: ReturnType<typeof createUpload>
   private readonly pendingRequests = new Map<string, (error?: Error) => void>()
 
   private readonly input: {
@@ -99,6 +102,7 @@ class Attempt {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    this.uploading?.finish(new Error('Host disconnected'))
     for (const finish of this.pendingRequests.values()) finish(new Error('Host disconnected'))
     this.candidates.clear()
     this.unsubscribe?.()
@@ -196,7 +200,6 @@ class Attempt {
     } else if (this.input.options.pairing) {
       await this.pairRecord(record)
     } else {
-      if (record.t !== 'request_result') this.deadline(25, 'status.hostUnresponsive')
       await this.privateRecord(record)
     }
   }
@@ -225,6 +228,11 @@ class Attempt {
       }
       return
     }
+    if (record.t === 'upload_state' || record.t === 'chunk_ack') {
+      this.uploading?.receive(record)
+      return
+    }
+    this.deadline(25, 'status.hostUnresponsive')
     const view = streamView(record, this.cursor)
     if (view) {
       const firstView = view.initial && this.cursor === undefined
@@ -233,7 +241,10 @@ class Attempt {
         const { replayUntil } = view
         this.replayUntil = replayUntil !== undefined && replayUntil > view.cursor.cursor ? replayUntil : undefined
       }
-      if (firstView) this.requestsEnabled = record.requests === true
+      if (firstView) {
+        this.requestsEnabled = record.requests === true
+        if (this.requestsEnabled) this.attachments = attachmentLimits(record.attachments)
+      }
       this.input.callbacks.view(view.settings, view.cursor, view.gap, view.initial ? this.replayUntil !== undefined : undefined,
         firstView ? this.requestsEnabled : undefined)
       if (view.initial) this.input.callbacks.status('status.connected')
@@ -267,10 +278,51 @@ class Attempt {
     return !this.closed && this.requestsEnabled
   }
 
-  request(id: string, text: string): Promise<void> {
+  async upload(file: Blob, progress: (offset: number) => void) {
+    if (!this.acceptsRequests || !this.attachments || file.size > this.attachments.max_bytes) {
+      throw new Error('Attachment unavailable or too large')
+    }
+    const hash = await fileHash(file, () => !this.closed)
+    if (this.closed) throw new Error('Host disconnected')
+    if (this.uploading) throw new Error('Upload already pending')
+    const send = (record: unknown) => {
+      this.enqueue(async () => {
+        if (this.uploading === upload) await this.send(record)
+      })
+    }
+    const upload = createUpload(file, send, progress, requestTimeoutMs)
+    this.uploading = upload
+    send({ t: 'upload', id: upload.id, sha256: hash, size: file.size })
+    try {
+      await upload.done
+      return hash
+    } finally {
+      this.uploading = undefined
+    }
+  }
+
+  async uploadFiles(files: readonly File[], progress?: (percent: number) => void) {
+    const limits = this.attachments
+    if (!limits || files.length > limits.max_files || files.some((file) => file.size > limits.max_bytes)) {
+      throw new Error('Attachment limit exceeded')
+    }
+    const total = files.reduce((sum, file) => sum + file.size, 0)
+    let sent = 0
+    const metadata: Attachment[] = []
+    for (const file of files) {
+      const hash = await this.upload(file, (offset) => {
+        progress?.(total ? Math.floor(100 * (sent + offset) / total) : 100)
+      })
+      metadata.push(fileInfo(file, hash))
+      sent += file.size
+    }
+    return metadata
+  }
+
+  request(id: string, text: string, files?: Attachment[]): Promise<void> {
     if (!this.acceptsRequests) return Promise.reject(new Error('Host does not accept requests'))
     if (this.pendingRequests.has(id)) return Promise.reject(new Error('Request already pending'))
-    const record = { t: 'request', id, text }
+    const record = { t: 'request', id, text, files }
     if (binary(record).length > maxPlaintext) return Promise.reject(new Error('Request frame is too large'))
     return new Promise((resolve, reject) => {
       const finish = (error?: Error) => {
@@ -319,6 +371,7 @@ export class LiveClient {
   private attempt?: Attempt
   private shared?: SharedConnection
   private readonly retryIds = new Map<string, string>()
+  private reconnected?: (attempt?: Attempt) => void
 
   private readonly callbacks: Callbacks
 
@@ -332,18 +385,56 @@ export class LiveClient {
     this.attempt = undefined
     this.shared?.stop()
     this.shared = undefined
+    this.reconnected?.()
     this.retryIds.clear()
   }
 
-  async request(input: string): Promise<void> {
+  get attachments() {
+    return this.attempt?.acceptsRequests ? this.attempt.attachments : undefined
+  }
+
+  async upload(file: Blob, onProgress: (offset: number) => void) {
+    if (!this.attempt) throw new Error('Host disconnected')
+    return this.attempt.upload(file, onProgress)
+  }
+
+  private waitForReconnect(): Promise<Attempt> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.reconnected?.(), 45_000)
+      this.reconnected = (attempt) => {
+        clearTimeout(timer)
+        this.reconnected = undefined
+        if (attempt?.attachments) resolve(attempt)
+        else reject(new Error('Host disconnected'))
+      }
+    })
+  }
+
+  async request(input: string, files: readonly File[] = [], progress?: (percent: number) => void): Promise<void> {
     const text = input.trim()
     if (!text || [...text].length > requestLimit) throw new Error('Invalid request text')
-    const attempt = this.attempt
+    let attempt = this.attempt
     if (!attempt?.acceptsRequests) throw new Error('Host does not accept requests')
-    const id = this.retryIds.get(text) ?? crypto.randomUUID()
-    this.retryIds.set(text, id)
-    await attempt.request(id, text)
-    if (this.retryIds.get(text) === id) this.retryIds.delete(text)
+    let metadata: Attachment[] | undefined
+    if (files.length) {
+      if (files.length > 10 || !requestFits(text, files)) throw new Error('Request frame is too large')
+      const generation = this.generation
+      try {
+        metadata = await attempt.uploadFiles(files, progress)
+      } catch (error) {
+        // Only retry the upload phase. A lost request_result needs an explicit
+        // retry with the same request ID, just like a text-only submission.
+        if (attempt.acceptsRequests || generation !== this.generation || !this.attempt || this.reconnected) throw error
+        attempt = this.attempt.acceptsRequests ? this.attempt : await this.waitForReconnect()
+        metadata = await attempt.uploadFiles(files, progress)
+      }
+      if (generation !== this.generation) throw new Error('Host disconnected')
+    }
+    const key = JSON.stringify([text, metadata])
+    const id = this.retryIds.get(key) ?? crypto.randomUUID()
+    this.retryIds.set(key, id)
+    await attempt.request(id, text, metadata)
+    if (this.retryIds.get(key) === id) this.retryIds.delete(key)
   }
 
   revoke(did: string) {
@@ -372,7 +463,13 @@ export class LiveClient {
     let cursor: Cursor | undefined
     const callbacks: Callbacks = {
       ...this.callbacks,
-      view: (...args) => { cursor = args[1]; if (current()) this.callbacks.view(...args) },
+      view: (...args) => {
+        cursor = args[1]
+        if (current()) {
+          this.callbacks.view(...args)
+          if (args[4] !== undefined) this.reconnected?.(this.attempt)
+        }
+      },
       events: (...args) => { cursor = args[1]; if (current()) this.callbacks.events(...args) },
     }
     try {
@@ -416,6 +513,11 @@ export class LiveClient {
       if (current()) this.callbacks.status('status.pairExpired')
     } catch (error) {
       if (current()) this.callbacks.status(errorKey(error, 'status.connectionFailed'))
+    } finally {
+      if (current()) {
+        this.attempt = undefined
+        this.reconnected?.()
+      }
     }
   }
 }

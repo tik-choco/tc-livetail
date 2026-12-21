@@ -1,8 +1,8 @@
 use anyhow::{bail, ensure, Context, Result};
 use ed25519_dalek::SigningKey;
 use livetail::protocol::{
-    decode, did, encode, fingerprint, pair_psk, room, transcript, Channel, Ephemeral, Record, Role,
-    Wire, WireBody,
+    decode, did, encode, fingerprint, pair_psk, room, transcript, AttachmentLimits, Channel,
+    Ephemeral, Record, Role, Wire, WireBody,
 };
 use livetail::share_protocol::{RequestKind, ShareKeys};
 use serde_json::json;
@@ -42,7 +42,11 @@ fn print_vectors() -> Result<()> {
             cursor: 3,
             gap: false,
             replay_until: Some(5),
-            requests: false,
+            requests: true,
+            attachments: Some(AttachmentLimits {
+                max_bytes: 25 * 1024 * 1024,
+                max_files: 10,
+            }),
         },
         Record::Events {
             events: vec![],
@@ -54,6 +58,15 @@ fn print_vectors() -> Result<()> {
         Record::Events {
             events: vec![],
             cursor: 5,
+        },
+        Record::ChunkAck {
+            id: "u1".into(),
+            offset: 11264,
+        },
+        Record::UploadState {
+            id: "u1".into(),
+            ok: true,
+            offset: Some(12000),
         },
     ]
     .iter()

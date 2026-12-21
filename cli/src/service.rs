@@ -1,4 +1,5 @@
 use crate::{
+    attachments::Upload,
     config::{Config, ViewReload},
     inbox::{self, Inbox},
     ipc::{self, Command, Reply},
@@ -78,7 +79,8 @@ struct Pending {
 
 struct Active {
     link: Link,
-    requests: bool,
+    attachments: Option<crate::protocol::AttachmentLimits>,
+    upload: Option<Upload>,
     cursor: Option<u64>,
     awaiting: Option<u64>,
     cutoff: Option<(u64, u64)>,
@@ -110,7 +112,8 @@ impl Active {
                 cursor,
                 gap,
                 replay_until: Some(replay_until),
-                requests: self.requests,
+                requests: self.attachments.is_some(),
+                attachments: self.attachments,
             },
         )
     }
@@ -666,7 +669,8 @@ impl Service {
                 room.clone(),
                 Active {
                     link,
-                    requests: self.inbox.is_some(),
+                    attachments: self.inbox.as_ref().map(|inbox| inbox.store.limits),
+                    upload: None,
                     cursor: None,
                     awaiting: None,
                     cutoff: None,
@@ -698,12 +702,24 @@ impl Service {
                 active.awaiting = None;
             }
             Record::Pong if active.ping => active.ping = false,
-            Record::Request { id, text } => {
+            record @ (Record::Upload { .. } | Record::Chunk { .. }) => {
+                let result = inbox::transfer(
+                    self.inbox.as_mut(),
+                    &active.link.did,
+                    &mut active.upload,
+                    record,
+                    Instant::now(),
+                );
+                active.link.send(&self.node, room, result)?;
+                return Ok(true);
+            }
+            Record::Request { id, text, files } => {
                 let result = inbox::respond(
                     self.inbox.as_mut(),
                     &active.link.did,
                     id,
                     &text,
+                    files,
                     Instant::now(),
                 );
                 active.link.send(&self.node, room, result)?;

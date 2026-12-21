@@ -345,6 +345,13 @@ export default {
     now: "现在",
   },
   requests: {
+    attach: "添加附件",
+    remove: "移除 {name}",
+    uploading: "正在上传… {percent}%",
+    fileCount: "每条请求最多可添加 {limit} 个文件。",
+    fileSize: "每个文件的大小不能超过 {limit}。",
+    noAttachments: "此主机不接受附件。请移除文件后发送文本。",
+    frameLimit: "已超过加密记录的大小限制。请缩短消息或移除部分附件。",
     label: "请求内容",
     send: "发送请求",
     limit: "{count} / {limit} 字",

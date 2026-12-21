@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import type { SendRequest } from '../attachments'
 import { LiveClient, type PeerCheck } from '../live'
 import { errorKey, type Key } from '../lib/i18n/errors'
 import { parsePairingCode, type Event } from '../protocol'
@@ -79,7 +80,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
       void removePair(did).then(refreshPairs).catch(showError)
     },
   }))
-  const request = useCallback((text: string) => live.request(text), [live])
+  const request = useCallback<SendRequest>((text, files, progress) => live.request(text, files, progress), [live])
 
   useEffect(() => () => {
     live.stop()
@@ -92,6 +93,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
     selected.current = undefined
     stream.current = undefined
     setAcceptsRequests(false)
+    setRequestSession((session) => session + 1)
     setShared(true)
     if ('access' in view) {
       rememberSharedView(view.access.room)
@@ -153,6 +155,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
           setStatus({ key: 'status.pairRemovedLocally' })
         }
         selected.current = undefined
+        setRequestSession((session) => session + 1)
         resetView()
       }
       await refreshPairs()
@@ -166,6 +169,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
   function stop() {
     exitShared()
     live.stop()
+    setRequestSession((session) => session + 1)
     endPairing()
     selected.current = undefined
     setAcceptsRequests(false)
@@ -174,5 +178,5 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
 
   const canRequest = !shared && status.key === 'status.connected' && acceptsRequests
   return { status, pairing, pairs, removing, shared, refreshPairs, startPairing, cancelPairing, connect, connectShared, remove, stop,
-    canRequest, requestSession, request }
+    canRequest, requestSession, request, attachments: canRequest ? live.attachments : undefined }
 }

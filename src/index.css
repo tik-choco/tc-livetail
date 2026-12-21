@@ -136,6 +136,40 @@ h3 { font-size: 1rem; }
 .panel.wide { grid-column: 1 / -1; }
 .panel > h2, .panel-top { margin-bottom: 0.75rem; }
 .request-form { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
+.request-form[data-dropping] {
+  outline: 2px dashed var(--wb-accent, var(--accent));
+  outline-offset: -4px;
+  background: color-mix(in srgb, var(--wb-accent, var(--accent)) 12%, transparent);
+}
+.request-attach { display: inline-flex; align-items: center; justify-content: center; }
+.request-files { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; max-width: 100%; grid-column: 1 / -1; }
+.request-form .request-files { max-height: 126px; overflow-y: auto; }
+.request-file {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 6px;
+  font-size: 12px;
+  border: 1px solid var(--tv-bd, var(--line));
+  border-radius: 9px;
+  background: var(--c10, var(--background));
+  padding: 4px 7px;
+}
+.request-file bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.request-file img { flex: none; border-radius: 5px; object-fit: cover; }
+.request-file small { white-space: nowrap; color: var(--tv-mu, var(--muted)); }
+.request-file > svg { flex: none; }
+.request-form .request-file button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  flex: none;
+  background: transparent;
+}
+.request-form .request-file button:hover { background: var(--seg-on, var(--control-hover)); }
 .request-form label { font-weight: 650; }
 .request-form textarea {
   width: 100%;

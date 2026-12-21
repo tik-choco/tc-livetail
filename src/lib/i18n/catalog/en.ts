@@ -345,6 +345,13 @@ export default {
     now: "Now",
   },
   requests: {
+    attach: "Attach files",
+    remove: "Remove {name}",
+    uploading: "Uploading… {percent}%",
+    fileCount: "Attach up to {limit} files per request.",
+    fileSize: "Choose files up to {limit} each.",
+    noAttachments: "This host does not accept attachments. Remove the files to send text.",
+    frameLimit: "Shorten the message or remove files to fit the encrypted record.",
     label: "Request",
     send: "Send request",
     limit: "{count} / {limit} characters",

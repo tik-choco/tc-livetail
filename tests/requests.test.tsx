@@ -1,8 +1,9 @@
 import { ed25519, x25519 } from '@noble/curves/ed25519.js'
 import { EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED, EVENT_RAW } from '@tik-choco/mistseed/mistai'
 import { render } from 'preact'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { App } from '../src/app'
+import { conversationEntries, discordPrefix } from '../src/workbench/activity'
 import { LocaleProvider } from '../src/lib/i18n'
 import { LiveClient } from '../src/live'
 import { Channel, decode, did, encode, object, parseWire, transcript, wireBytes } from '../src/protocol'
@@ -36,6 +37,7 @@ afterEach(() => {
   render(null, document.body)
   localStorage.clear()
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 
@@ -137,6 +139,12 @@ test('reuses the same ID after timeout and reconnect, and rejects pending reques
 })
 
 async function mountPaired() {
+  // happy-dom lacks the drag properties Preact uses to recognize native event names.
+  for (const key of ['ondrop', 'ondragover', 'ondragleave']) {
+    if (key in HTMLElement.prototype) continue
+    Object.defineProperty(HTMLElement.prototype, key, { value: null, writable: true, configurable: true })
+    onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, key) })
+  }
   history.replaceState(null, '', '/tc-livetail/')
   localStorage.setItem('tc-livetail:locale', 'en')
   render(<LocaleProvider><App /></LocaleProvider>, document.body)
@@ -212,4 +220,275 @@ test('selects the workbench from the paired view and keeps its connection contro
   await wire.emit({ t: 'view_update', settings: { layout: 'unknown' } })
   await vi.waitFor(() => expect(document.querySelector('#panels')).not.toBeNull())
   expect(document.querySelector('.workbench')).toBeNull()
+})
+
+const chunkBytes = 11_264
+const attachments = { max_bytes: 25 * 1024 * 1024, max_files: 10 }
+const uploadView = { ...initialView, requests: true, attachments }
+
+test('resumes at a byte offset, limits the window to eight, and interleaves stream replies', async () => {
+  const { live, status } = connect()
+  const wire = await handshake()
+  await wire.emit(uploadView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  expect(live.attachments).toEqual(attachments)
+  const bytes = Uint8Array.from({ length: 9 * chunkBytes + 13 }, (_, i) => i % 256)
+  const file = new File([bytes], 'archive.zip', { type: 'application/zip' })
+  const progress = vi.fn()
+  const upload = live.request('inspect', [file], progress)
+  const start = await wire.read()
+  expect(start).toMatchObject({ t: 'upload', size: file.size, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) })
+  const id = start.id
+  const base = 7
+  await wire.emit({ t: 'upload_state', id, ok: true, offset: base })
+  async function chunk(index: number) {
+    const offset = base + index * chunkBytes
+    const record = await wire.read()
+    expect(record).toMatchObject({ t: 'chunk', offset, id })
+    expect(record.data).toEqual(encode(bytes.slice(offset, offset + chunkBytes)))
+  }
+  for (let i = 0; i < 8; i++) await chunk(i)
+  await wire.emit({ t: 'ping' })
+  expect(await wire.read()).toEqual({ t: 'pong' })
+  await wire.emit({ t: 'chunk_ack', id, offset: base + chunkBytes })
+  await chunk(8)
+  await wire.emit({ t: 'events', cursor: 1, events: [] })
+  expect(await wire.read()).toEqual({ t: 'ack', cursor: 1 })
+  for (let i = 2; i <= 9; i++) {
+    await wire.emit({ t: 'chunk_ack', id, offset: base + i * chunkBytes })
+  }
+  await chunk(9)
+  await wire.emit({ t: 'upload_state', id, ok: true, offset: bytes.length })
+  const request = await wire.read()
+  expect(request).toMatchObject({
+    t: 'request', text: 'inspect',
+    files: [{ sha256: start.sha256, size: bytes.length, type: 'application/zip', name: 'archive.zip' }],
+  })
+  expect(progress).toHaveBeenLastCalledWith(100)
+  await wire.emit({ t: 'request_result', id: request.id, ok: true })
+  await upload
+})
+
+test('reconnects once mid-upload, reuses the digest and skips previously completed files', async () => {
+  vi.useFakeTimers()
+  const { live, status } = connect()
+  const wire = await handshake()
+  await wire.emit(uploadView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  const file = new File(['abc'], 'text.txt')
+  const slice = vi.spyOn(file, 'slice')
+  const upload = live.request('read', [new File([], 'empty'), file])
+  const empty = await wire.read()
+  expect(empty.size).toBe(0)
+  await wire.emit({ t: 'upload_state', id: empty.id, ok: true, offset: 0 })
+  const start = await wire.read()
+  expect(start.sha256).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  await wire.emit({ t: 'upload_state', id: start.id, ok: true, offset: 0 })
+  expect(await wire.read()).toEqual({ t: 'chunk', id: start.id, offset: 0, data: 'YWJj' })
+  wire.disconnect()
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.reconnecting', 'status.hostDisconnected'))
+  await vi.advanceTimersByTimeAsync(1_000)
+  const resumed = await handshake(2)
+  await resumed.emit(uploadView)
+  const first = await resumed.read()
+  expect(first.sha256).toBe(empty.sha256)
+  await resumed.emit({ t: 'upload_state', id: first.id, ok: true, offset: 0 })
+  const second = await resumed.read()
+  expect(second.sha256).toBe(start.sha256)
+  await resumed.emit({ t: 'upload_state', id: second.id, ok: true, offset: 2 })
+  expect(await resumed.read()).toEqual({ t: 'chunk', id: second.id, offset: 2, data: 'Yw' })
+  expect(slice).toHaveBeenCalledTimes(3)
+  await resumed.emit({ t: 'upload_state', id: second.id, ok: true, offset: 3 })
+  const request = await resumed.read()
+  expect(request.t).toBe('request')
+  await resumed.emit({ t: 'request_result', id: request.id, ok: true })
+  await upload
+})
+
+test('requires initial limits, enforces them before reading, and hashes large blobs in slices for dedupe', async () => {
+  const { live, status } = connect()
+  const wire = await handshake()
+  await wire.emit({ ...initialView, requests: true })
+  await wire.emit({ t: 'view_update', settings: {}, attachments })
+  await wire.emit({ t: 'ping' })
+  expect(await wire.read()).toEqual({ t: 'pong' })
+  const file = new File([new Uint8Array(1024 ** 2 + 9)], 'big')
+  const slice = vi.spyOn(file, 'slice')
+  await expect(live.request('test', [file])).rejects.toThrow()
+  await expect(live.upload(file, vi.fn())).rejects.toThrow()
+  expect(live.attachments).toBeUndefined()
+  live.connect(pair)
+  const enabled = await handshake(2)
+  await enabled.emit({ ...uploadView, attachments: { max_bytes: file.size, max_files: 1 } })
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  await expect(live.request('test', [file, file])).rejects.toThrow()
+  await expect(live.request('test', [new File([file, 'x'], 'bigger')])).rejects.toThrow()
+  expect(slice).not.toHaveBeenCalled()
+  const upload = live.upload(file, vi.fn())
+  const start = await enabled.read()
+  expect(start.t).toBe('upload')
+  await enabled.emit({ t: 'upload_state', id: start.id, ok: true, offset: file.size })
+  await expect(upload).resolves.toEqual(start.sha256)
+  expect(slice).toHaveBeenCalledTimes(2)
+  await enabled.emit({ t: 'ping' })
+  expect(await enabled.read()).toEqual({ t: 'pong' })
+})
+
+test('refreshes upload timeouts on acks, rejects invalid offsets, and keeps the stream usable', async () => {
+  vi.useFakeTimers()
+  const { live, status } = connect()
+  const wire = await handshake()
+  await wire.emit(uploadView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  const blob = new Blob([new Uint8Array(chunkBytes + 1)])
+  const failed = expect(live.upload(blob, vi.fn())).rejects.toThrow('Invalid upload acknowledgment')
+  const { id } = await wire.read()
+  await wire.emit({ t: 'upload_state', id, ok: true, offset: 0 })
+  await wire.read()
+  await wire.read()
+  await vi.advanceTimersByTimeAsync(12_000)
+  await wire.emit({ t: 'chunk_ack', id, offset: chunkBytes })
+  await wire.emit({ t: 'ping' })
+  expect(await wire.read()).toEqual({ t: 'pong' })
+  await vi.advanceTimersByTimeAsync(10_000)
+  await wire.emit({ t: 'upload_state', id, ok: true, offset: chunkBytes })
+  await failed
+  const timeout = expect(live.upload(blob, vi.fn())).rejects.toThrow('Upload timed out')
+  await wire.read()
+  await wire.emit({ t: 'ping' })
+  expect(await wire.read()).toEqual({ t: 'pong' })
+  await vi.advanceTimersByTimeAsync(20_000)
+  await timeout
+  expect(status).toHaveBeenLastCalledWith('status.connected')
+})
+
+function fileEvent(target: HTMLElement, type: 'paste' | 'dragover' | 'drop', ...files: File[]) {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: { files, types: ['Files'] } })
+  target.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+test('pastes, drops and picks files, sends nonempty fallback text, then shows chips in local history', async () => {
+  const wire = await mountPaired()
+  await wire.emit({ ...uploadView, settings: { layout: 'workbench' } })
+  await vi.waitFor(() => expect(document.querySelector('.request-attach')).not.toBeNull())
+  const form = document.querySelector<HTMLFormElement>('.wb-compose')!
+  const textarea = form.querySelector('textarea')!
+  const picker = form.querySelector<HTMLInputElement>('input[type=file]')!
+  const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const chips = () => form.querySelectorAll('.request-file')
+  const image = new File(['abc'], 'a.png', { type: 'image/png' })
+  const zip = new File(['xyz'], 'b.zip', { type: 'application/zip' })
+  const revoke = vi.spyOn(URL, 'revokeObjectURL')
+  expect(fileEvent(textarea, 'paste')).toBe(false)
+  expect(fileEvent(textarea, 'paste', image)).toBe(true)
+  await vi.waitFor(() => expect(form.querySelector('img')?.src).toMatch(/^blob:/))
+  const url = form.querySelector('img')!.src
+  expect(chips()[0].textContent).toContain('3 B')
+  expect(fileEvent(form, 'dragover', zip)).toBe(true)
+  await vi.waitFor(() => expect(form.hasAttribute('data-dropping')).toBe(true))
+  expect(fileEvent(form, 'drop', zip)).toBe(true)
+  await vi.waitFor(() => expect(chips()).toHaveLength(2))
+  expect(form.hasAttribute('data-dropping')).toBe(false)
+  chips()[0].querySelector('button')!.click()
+  await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith(url))
+  expect(chips()).toHaveLength(1)
+  const click = vi.spyOn(picker, 'click')
+  form.querySelector<HTMLButtonElement>('.request-attach')!.click()
+  expect(click).toHaveBeenCalledOnce()
+  expect(picker.multiple).toBe(true)
+  Object.defineProperty(picker, 'files', { value: [image] })
+  picker.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(chips()).toHaveLength(2))
+  expect(textarea.value).toBe('')
+  expect(button.disabled).toBe(false)
+  button.click()
+  const first = await wire.read()
+  expect(first.t).toBe('upload')
+  await wire.emit({ t: 'upload_state', id: first.id, ok: true, offset: 3 })
+  const second = await wire.read()
+  await vi.waitFor(() => expect(form.textContent).toContain('50%'))
+  expect(button.disabled).toBe(true)
+  await wire.emit({ t: 'upload_state', id: second.id, ok: true, offset: 3 })
+  const request = await wire.read()
+  expect(request).toMatchObject({ t: 'request', text: '📎 b.zip, a.png', files: [
+    { name: 'b.zip', type: 'application/zip', size: 3, sha256: first.sha256 },
+    { name: 'a.png', type: 'image/png', size: 3, sha256: second.sha256 },
+  ] })
+  await wire.emit({ t: 'request_result', id: request.id, ok: true })
+  await vi.waitFor(() => expect(document.querySelector('.wb-message img')?.getAttribute('src')).toMatch(/^blob:/))
+  expect(document.querySelectorAll('.wb-message .request-file')).toHaveLength(2)
+  expect(chips()).toHaveLength(0)
+  const sent = document.querySelector<HTMLImageElement>('.wb-message img')!.src
+  render(null, document.body)
+  expect(revoke).toHaveBeenCalledWith(sent)
+  revoke.mockRestore()
+})
+
+test('classic form checks count, size and sealed request length before sending, and keeps files on refusal', async () => {
+  const wire = await mountPaired()
+  await wire.emit({ ...uploadView, attachments: { max_files: 1, max_bytes: 3 } })
+  await vi.waitFor(() => expect(document.querySelector('.request-attach')).not.toBeNull())
+  const form = document.querySelector<HTMLFormElement>('.request-form')!
+  const send = form.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const note = () => form.querySelector('.request-status')?.textContent
+  const file = new File(['abc'], 'binary')
+  fileEvent(form, 'drop', new File(['abcd'], 'bigger'))
+  await vi.waitFor(() => expect(note()).toContain('3 B'))
+  expect(send.disabled).toBe(true)
+  fileEvent(form, 'paste', file, file)
+  await vi.waitFor(() => expect(note()).toContain('up to 1'))
+  expect(form.querySelector('.request-file')).toBeNull()
+  fileEvent(form, 'drop', file)
+  await vi.waitFor(() => expect(send.disabled).toBe(false))
+  const text = form.querySelector('textarea')!
+  text.value = '\u0001'.repeat(3000)
+  text.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(note()).toContain('encrypted record'))
+  expect(send.disabled).toBe(true)
+  text.value = 'try'
+  text.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(send.disabled).toBe(false))
+  send.click()
+  const start = await wire.read()
+  await wire.emit({ t: 'upload_state', id: start.id, ok: false })
+  await vi.waitFor(() => expect(note()).toContain('try again'))
+  expect(text.value).toBe('try')
+  expect(form.querySelector('.request-file')?.textContent).toContain('binary')
+})
+
+test('upload traffic cannot postpone a heartbeat timeout or restart a terminated session', async () => {
+  vi.useFakeTimers()
+  const { live, status } = connect()
+  const wire = await handshake()
+  await wire.emit(uploadView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  const file = new File(['abc'], 'file')
+  const timedOut = expect(live.upload(file, vi.fn())).rejects.toThrow('Host disconnected')
+  const { id } = await wire.read()
+  await vi.advanceTimersByTimeAsync(12_000)
+  await wire.emit({ t: 'upload_state', id, ok: true, offset: 0 })
+  expect(await wire.read()).toMatchObject({ t: 'chunk', id })
+  await vi.advanceTimersByTimeAsync(13_000)
+  await timedOut
+  expect(status).toHaveBeenLastCalledWith('status.reconnecting', 'status.hostUnresponsive')
+  await vi.advanceTimersByTimeAsync(1_000)
+  const next = await handshake(2)
+  await next.emit(uploadView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  const stopped = expect(live.request('request', [file])).rejects.toThrow('Host disconnected')
+  expect(await next.read()).toMatchObject({ t: 'upload' })
+  await next.emit({ t: 'close', reason: 'Pair revoked' })
+  await stopped
+  expect(status).toHaveBeenLastCalledWith('status.pairRevoked')
+})
+
+test('keeps local attachment previews when an echoed message replaces the original', () => {
+  const files = [{ name: 'notes.bin', size: 8 }]
+  const entries = conversationEntries([
+    { type: 'message', id: 'echo', from: 'user', at: 200, text: discordPrefix + 'Review', truncated: false },
+  ], [{ text: 'Review', at: 100, files }])
+  expect(entries).toHaveLength(1)
+  expect(entries[0]).toMatchObject({ text: 'Review', message: { id: 'echo' }, files })
 })

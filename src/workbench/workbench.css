@@ -501,6 +501,8 @@
 }
 .workbench .wb-shortcuts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 5px; }
 .workbench .wb-shortcuts button { width: 36px; height: 32px; border-radius: 999px; background: var(--c10); color: var(--c52); }
+.workbench .wb-shortcuts .request-attach { margin-inline-start: auto; padding: 0; }
+.workbench .wb-message .request-files { justify-content: flex-end; }
 .workbench .wb-shortcuts button:nth-child(3) { color: var(--st-research); background: var(--c1); }
 .workbench .wb-compose textarea { height: 46px; min-height: 46px; max-height: 170px; resize: vertical; background: var(--c0); border-color: var(--c28); padding: 10px 12px; }
 .workbench .wb-compose .request-actions { display: contents; }

@@ -233,6 +233,21 @@ impl Wire {
     }
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct AttachmentLimits {
+    pub max_bytes: u64,
+    pub max_files: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Attachment {
+    pub sha256: String,
+    pub name: String,
+    #[serde(default, rename = "type")]
+    pub mime: String,
+    pub size: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Record {
@@ -259,6 +274,8 @@ pub enum Record {
         replay_until: Option<u64>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         requests: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attachments: Option<AttachmentLimits>,
     },
     ViewUpdate {
         settings: Value,
@@ -270,9 +287,31 @@ pub enum Record {
     Ack {
         cursor: u64,
     },
+    Upload {
+        id: String,
+        sha256: String,
+        size: u64,
+    },
+    UploadState {
+        id: String,
+        ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        offset: Option<u64>,
+    },
+    Chunk {
+        id: String,
+        offset: u64,
+        data: String,
+    },
+    ChunkAck {
+        id: String,
+        offset: u64,
+    },
     Request {
         id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<Attachment>,
     },
     RequestResult {
         id: String,
@@ -479,10 +518,13 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// Obviously fake pairing code used only by these tests.
+    const DUMMY_PAIR_CODE: &str = "0123-4567-89AB-CDEF";
+
     fn channels(client_psk: [u8; 32]) -> (Channel, Channel) {
         let (client, c) = Ephemeral::new();
         let (server, s) = Ephemeral::new();
-        let psk = pair_psk("0123-4567-89AB-CDEF").unwrap();
+        let psk = pair_psk(DUMMY_PAIR_CODE).unwrap();
         let hash = transcript(&room(&psk, true), "client", "server", &c, &s).unwrap();
         (
             client.agree(s, &client_psk, hash, Role::Client).unwrap(),
@@ -500,8 +542,13 @@ mod tests {
                 gap: false,
                 replay_until: None,
                 requests,
+                attachments: requests.then_some(AttachmentLimits {
+                    max_bytes: 42,
+                    max_files: 10,
+                }),
             };
             let json = serde_json::to_value(record).unwrap();
+            assert_eq!(json.get("attachments").is_some(), requests);
             assert_eq!(json.get("requests"), requests.then_some(&Value::Bool(true)));
             assert!(matches!(serde_json::from_value::<Record>(json).unwrap(),
                 Record::View { requests: enabled, .. } if enabled == requests));
@@ -509,21 +556,45 @@ mod tests {
     }
 
     #[test]
+    fn accepts_full_chunks_and_request_files_with_optional_mime() {
+        let (mut client, mut server) = channels(pair_psk(DUMMY_PAIR_CODE).unwrap());
+        let data = encode([255; 11_264]);
+        let chunk = json!({"t":"chunk","id":"a".repeat(64),"offset":u64::MAX,"data":data});
+        let frame = client.seal(&chunk).unwrap();
+        let wire = Wire::bytes(WireBody::Sealed { frame }).unwrap();
+        let WireBody::Sealed { frame } = Wire::parse(&wire).unwrap() else {
+            panic!("Expected sealed chunk");
+        };
+        assert!(
+            matches!(server.open(frame).unwrap(), Record::Chunk { data: received, .. } if received == data)
+        );
+        let request = json!({"t":"request","id":"r","text":"hello","files":[
+            {"name":"a.txt","size":1,"sha256":"0".repeat(64),"type":"text/plain"},
+            {"name":"b","size":0,"sha256":"a".repeat(64)}
+        ]});
+        let frame = client.seal(&request).unwrap();
+        assert!(
+            matches!(server.open(frame).unwrap(), Record::Request { files, .. }
+            if files.len() == 2 && files[0].mime == "text/plain" && files[1].mime.is_empty())
+        );
+    }
+
+    #[test]
     fn seals_request_records_within_the_existing_plaintext_cap() {
-        let (mut client, mut server) = channels(pair_psk("0123-4567-89AB-CDEF").unwrap());
+        let (mut client, mut server) = channels(pair_psk(DUMMY_PAIR_CODE).unwrap());
         let request = |text| json!({"t": "request", "id": "r1", "text": text});
         assert!(client.seal(&request("\u{0001}".repeat(4000))).is_err());
         let text = "😀".repeat(4000);
         let frame = client.seal(&request(text.clone())).unwrap();
         assert!(
-            matches!(server.open(frame).unwrap(), Record::Request { id, text: received }
-            if id == "r1" && received == text)
+            matches!(server.open(frame).unwrap(), Record::Request { id, text: received, files }
+            if id == "r1" && received == text && files.is_empty())
         );
     }
 
     #[test]
     fn authenticates_both_signers_and_derives_same_pair() {
-        let (mut client, mut server) = channels(pair_psk("0123-4567-89AB-CDEF").unwrap());
+        let (mut client, mut server) = channels(pair_psk(DUMMY_PAIR_CODE).unwrap());
         let left = SigningKey::generate(&mut OsRng);
         let right = SigningKey::generate(&mut OsRng);
         let proof = client.proof(&left);
@@ -546,7 +617,7 @@ mod tests {
 
     #[test]
     fn rejects_tampering_replay_and_reordering() {
-        let (mut client, mut server) = channels(pair_psk("0123-4567-89AB-CDEF").unwrap());
+        let (mut client, mut server) = channels(pair_psk(DUMMY_PAIR_CODE).unwrap());
         let first = client.seal(&json!({"result":"ok"})).unwrap();
         let next = client.seal(&json!({"result":"later"})).unwrap();
         assert!(server
