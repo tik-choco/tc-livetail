@@ -13,7 +13,8 @@ export type Tool = {
 }
 export type Settings = {
   autoUpdate: boolean; tools: Tool[]; roles: Record<typeof botRoles[number], string>
-  guru: {
+  // Omitted when the host cannot publish its guru connection, such as a LAN address.
+  guru?: {
     endpoint: string; endpoints: { url: string; models: string[] }[]; model: string
     reasoning: string; language: string; mode: string; remote: boolean; connected?: boolean
   }
@@ -50,23 +51,26 @@ function tool(v: unknown): v is Tool {
     && includes(tiers, r.tier) && includes(models, r.model) && includes(efforts, r.effort))
     && unique((v.routes as Tool['routes']).map(r => r.tier))
 }
+function guru(g: unknown): g is NonNullable<Settings['guru']> {
+  if (!object(g, 'endpoint endpoints model reasoning language mode remote connected')
+    || !modelName(g.model) || !flag(g.remote) || (g.connected !== undefined && !flag(g.connected))
+    || !includes(reasoning, g.reasoning) || !includes(languages, g.language) || !includes(modes, g.mode)
+    || !list(g.endpoints, 8, e => object(e, 'url models') && label(e.url, 256) && !!previewUrl(e.url)
+      && /^https?:\/\/[\w.:-]+(?:\/v1)?\/?$/.test(e.url) && distinct(e.models, 32, modelName))) return false
+  const urls = (g.endpoints as NonNullable<Settings['guru']>['endpoints']).map(e => e.url)
+  return unique(urls) && includes(urls, g.endpoint)
+}
 function settings(v: unknown): v is Settings {
   if (!object(v, 'autoUpdate tools roles guru run') || !flag(v.autoUpdate)
     || !list(v.tools, 3, tool) || !v.tools.length) return false
   const tools = v.tools as Tool[]
   const models = tools.flatMap(t => t.models.map(m => m.name))
-  const { roles, guru: g, run } = v
-  if (!unique(tools.map(t => t.name)) || !object(roles, 'intake work judge')
-    || !botRoles.every(role => includes(models, roles[role]))
-    || !object(run, 'parallel minutes adaptive sync') || !bounded(run.parallel) || !bounded(run.minutes)
-    || !flag(run.adaptive) || !flag(run.sync)
-    || !object(g, 'endpoint endpoints model reasoning language mode remote connected')
-    || !modelName(g.model) || !flag(g.remote) || (g.connected !== undefined && !flag(g.connected))
-    || !includes(reasoning, g.reasoning) || !includes(languages, g.language) || !includes(modes, g.mode)
-    || !list(g.endpoints, 8, e => object(e, 'url models') && label(e.url, 256) && !!previewUrl(e.url)
-      && /^https?:\/\/[\w.:-]+(?:\/v1)?\/?$/.test(e.url) && distinct(e.models, 32, modelName))) return false
-  const urls = (g.endpoints as Settings['guru']['endpoints']).map(e => e.url)
-  return unique(urls) && includes(urls, g.endpoint)
+  const { roles, run } = v
+  return unique(tools.map(t => t.name)) && object(roles, 'intake work judge')
+    && botRoles.every(role => includes(models, roles[role]))
+    && object(run, 'parallel minutes adaptive sync') && bounded(run.parallel) && bounded(run.minutes)
+    && flag(run.adaptive) && flag(run.sync)
+    && (v.guru === undefined || guru(v.guru))
 }
 
 export type Field = { value: Value; options?: string[]; accepts: (value: unknown) => boolean }
@@ -95,12 +99,14 @@ export function settingsFields(s?: Settings) {
   const models = [...new Set(s.tools.flatMap(t => t.models.map(m => m.name)))]
   for (const role of botRoles) add('roles.' + role, s.roles[role], models)
   const g = s.guru
-  add('guru.endpoint', g.endpoint, g.endpoints.map(e => e.url))
-  add('guru.model', g.model)
-  add('guru.reasoning', g.reasoning, reasoning)
-  add('guru.language', g.language, languages)
-  add('guru.mode', g.mode, modes)
-  add('guru.remote', g.remote)
+  if (g) {
+    add('guru.endpoint', g.endpoint, g.endpoints.map(e => e.url))
+    add('guru.model', g.model)
+    add('guru.reasoning', g.reasoning, reasoning)
+    add('guru.language', g.language, languages)
+    add('guru.mode', g.mode, modes)
+    add('guru.remote', g.remote)
+  }
   for (const [k, value] of Object.entries(s.run)) add('run.' + k, value)
   return fields
 }
@@ -134,6 +140,7 @@ export function settingsDiff(fields: Map<string, Field>, edits: Map<string, Valu
 export type Operation = { op: 'save'; changes: Change[] } | { op: 'apply'; ids: string[] } | { op: 'testGuru' }
 export function orgCommand(record: OrgRecord | undefined, action: Operation) {
   if (!record?.commands.includes(action.op) || !record.settings) return
+  if (action.op === 'testGuru' && !record.settings.guru) return
   const fields = settingsFields(record.settings)
   const proposals = record.issues?.filter(i => i.state === 'open').flatMap(i => i.proposals) ?? []
   const changes = action.op === 'save' ? action.changes : action.op === 'apply'

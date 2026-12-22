@@ -53,6 +53,49 @@ test('strict settings and proposals reject invalid or unknown data', () => {
   }
 })
 
+// A host whose guru connection cannot be published leaves the field out.
+const { guru: _, ...withoutGuru } = sampleOrg.settings!
+const guruless = { ...sampleOrg, commands: ['save', 'apply'], settings: withoutGuru, issues: [
+  { ...sampleOrg.issues![1], proposals: [...sampleOrg.issues![1].proposals,
+    { id: 'fewer', title: '並列数を減らす', path: 'run.parallel', value: 4 },
+    { id: 'update', title: '自動で更新する', path: 'autoUpdate', value: true }] },
+] }
+
+test('guru may be omitted, but not null, invalid or changed while absent', () => {
+  const record = parseOrg(guruless)!
+  expect(record).toEqual(guruless)
+  expect([...settingsFields(record.settings).keys()].filter(path => path.startsWith('guru'))).toEqual([])
+  const { guru } = sampleOrg.settings!
+  for (const bad of [null, {}, { ...guru, endpoint: 'http://192.0.2.1:11434/v1' },
+    { ...guru, endpoint: 'http://192.0.2.1:11434/v1', endpoints: [{ url: 'http://192.0.2.1:11434/v1', models: [] }] }]) {
+    expect(parseOrg({ ...guruless, settings: { ...withoutGuru, guru: bad } })).toBeUndefined()
+  }
+  expect(parseOrg({ ...guruless, issues: sampleOrg.issues })).toBeUndefined()
+  expect(orgCommand(record, { op: 'save', changes: [{ path: 'guru.mode', value: 'strict' }] })).toBeUndefined()
+  expect(orgCommand({ ...record, commands: ['testGuru'] }, { op: 'testGuru' })).toBeUndefined()
+  expect(orgCommand(sampleOrg, { op: 'testGuru' })).toBe('{"tcOrg":1,"op":"testGuru","rev":1}')
+})
+
+test('without guru the other panels stay editable and several proposals can be applied', async () => {
+  const props = screen(guruless)
+  render(<Org {...props} />, document.body)
+  const panel = find('.org-panel[aria-label=guru]')
+  expect(panel.querySelector('button, input, select')).toBeNull()
+  expect(panel.textContent).toContain('Not recorded')
+  expect(find('.org-tools .org-toggle').disabled).toBe(false)
+  expect(find('.org-bottom input[type=number]').disabled).toBe(false)
+  await click('.org-toolbar > div button:last-child')
+  expect(document.querySelectorAll('.org-detail input:checked')).toHaveLength(3)
+  await click('.org-detail label:last-of-type input')
+  await click('.org-ranked .org-row button')
+  expect(document.querySelectorAll('#org-confirm li')).toHaveLength(2)
+  expect(find('#org-confirm').textContent).toContain('30 → 45')
+  expect(find('#org-confirm').textContent).toContain('12 → 4')
+  expect(props.send).not.toHaveBeenCalled()
+  await click('#org-confirm .wb-approve')
+  expect(props.send).toHaveBeenCalledWith('{"tcOrg":1,"op":"apply","rev":1,"ids":["extend","fewer"]}')
+})
+
 test('only changed fields are encoded, with advertised operations and valid paths', () => {
   const changes = settingsDiff(settingsFields(sampleOrg.settings), new Map([['run.minutes', 30], ['run.parallel', 3]]))
   expect(changes).toEqual([{ path: 'run.parallel', value: 3 }])

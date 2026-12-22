@@ -70,6 +70,7 @@ export function Configuration({ settings: s, editor, observed, quota }: {
   const t = useT()
   const format = useWorkbenchFormats()
   const { fields, edit, edits, disabled, test } = editor
+  const guru = s?.guru
   const get = (path: string) => edits.get(path) ?? fields.get(path)!.value
   const name = (path: string) => fieldName(path, s!, t)
   function toggle(path: string) {
@@ -157,27 +158,29 @@ export function Configuration({ settings: s, editor, observed, quota }: {
     </Panel>
     {s && <div class="org-bottom">
       <Panel icon="verifying" title="guru">
-        <div class="org-fields">
-          <span>{t('org.endpoint')}</span>{pick('guru.endpoint')}
-          <span>{t('org.model')}</span>
-          <input aria-label={name('guru.model')} value={String(get('guru.model'))} list="org-model-list" maxLength={80}
-            autoComplete="off" spellcheck={false} disabled={disabled} onInput={e => {
-              const input = e.currentTarget
-              if (input.value && !modelName(input.value.trimEnd())) input.value = ''
-              edit('guru.model', input.value)
-            }} />
-          <datalist id="org-model-list">{s.guru.endpoints.find(e => e.url === get('guru.endpoint'))?.models.map(m =>
-            <option key={m} value={m} />)}</datalist>
-          {(['reasoning', 'language', 'mode', 'remote'] as const).map(key =>
-            <div class="org-field" key={key}><span>{t(`org.${key}`)}</span>{key === 'remote' ? toggle('guru.remote') : pick('guru.' + key)}</div>)}
-          <div class="org-field"><span>{t('org.apiKey')}</span><small>{t('org.apiKeyHost')}</small></div>
-          <div class="org-field"><span>{t('org.llmCheck')}</span><small>{t('org.llmCheckAlways')}</small></div>
-        </div>
-        {get('guru.remote') === true && <small class="org-bad">{t('org.remoteWarning')}</small>}
-        <div class="org-row">
-          {test && <button disabled={editor.testDisabled || edits.size > 0} onClick={test}><Icon name="run" />{t('org.testGuru')}</button>}
-          {s.guru.connected !== undefined && <small>{t(s.guru.connected ? 'org.connected' : 'org.disconnected')}</small>}
-        </div>
+        {guru ? <>
+          <div class="org-fields">
+            <span>{t('org.endpoint')}</span>{pick('guru.endpoint')}
+            <span>{t('org.model')}</span>
+            <input aria-label={name('guru.model')} value={String(get('guru.model'))} list="org-model-list" maxLength={80}
+              autoComplete="off" spellcheck={false} disabled={disabled} onInput={e => {
+                const input = e.currentTarget
+                if (input.value && !modelName(input.value.trimEnd())) input.value = ''
+                edit('guru.model', input.value)
+              }} />
+            <datalist id="org-model-list">{guru.endpoints.find(e => e.url === get('guru.endpoint'))?.models.map(m =>
+              <option key={m} value={m} />)}</datalist>
+            {(['reasoning', 'language', 'mode', 'remote'] as const).map(key =>
+              <div class="org-field" key={key}><span>{t(`org.${key}`)}</span>{key === 'remote' ? toggle('guru.remote') : pick('guru.' + key)}</div>)}
+            <div class="org-field"><span>{t('org.apiKey')}</span><small>{t('org.apiKeyHost')}</small></div>
+            <div class="org-field"><span>{t('org.llmCheck')}</span><small>{t('org.llmCheckAlways')}</small></div>
+          </div>
+          {get('guru.remote') === true && <small class="org-bad">{t('org.remoteWarning')}</small>}
+          <div class="org-row">
+            {test && <button disabled={editor.testDisabled || edits.size > 0} onClick={test}><Icon name="run" />{t('org.testGuru')}</button>}
+            {guru.connected !== undefined && <small>{t(guru.connected ? 'org.connected' : 'org.disconnected')}</small>}
+          </div>
+        </> : <small>{t('org.missing')}</small>}
       </Panel>
       <Panel icon="balancer" title={t('org.run')}>
         <div class="org-fields">
