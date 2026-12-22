@@ -204,15 +204,13 @@ export function isResearchReply(message: Message, completedAt?: number) {
     || (completedAt !== undefined && message.at >= completedAt && ['investigate', 'research'].includes(message.kind ?? '')))
 }
 
-export function researchDecisions() {
-  const states = new Map<string, 'sending' | 'sent' | 'dismissed' | 'failed'>()
+export function researchFollowUps() {
+  const states = new Map<string, 'sending' | 'sent' | 'failed'>()
   return {
     state: (id: string) => states.get(id),
-    dismiss(id: string) {
-      if (!states.has(id)) states.set(id, 'dismissed')
-    },
-    async approve(id: string, send: () => Promise<void>) {
-      if (states.has(id)) return
+    async proceed(id: string, send: () => Promise<void>) {
+      const state = states.get(id)
+      if (state === 'sending' || state === 'sent') return
       states.set(id, 'sending')
       try {
         await send()

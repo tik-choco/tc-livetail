@@ -4,7 +4,7 @@ import { preview, type AttachmentLimits, type SendRequest } from '../attachments
 import { AttachmentChips, RequestForm } from '../components/RequestForm'
 import { useFormats, useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
-import { conversationEntries, isResearchReply, replyPrefix, researchDecisions, taskConversations, withoutReplyPrefix, type Message, type Submission } from './activity'
+import { conversationEntries, isResearchReply, replyPrefix, researchFollowUps, taskConversations, withoutReplyPrefix, type Message, type Submission } from './activity'
 import type { Task } from './data'
 import { repoName, taskIcon, useWorkbenchFormats } from './presentation'
 import type { EntitySettings } from '../view'
@@ -49,12 +49,12 @@ const quick = [
   ['continue', 'continue'], ['merge', 'main'], ['investigate', 'research'], ['progress', 'progress'],
 ] as const satisfies readonly [string, IconName][]
 
-export const Requests = memo(function Requests({ access, session, attachments, send, entries, messages = [], tasks, settings, inspect, decisions, replySelection, chat, openChat }: RequestProps & {
+export const Requests = memo(function Requests({ access, session, attachments, send, entries, messages = [], tasks, settings, inspect, followUps, replySelection, chat, openChat }: RequestProps & {
   messages?: readonly Message[]
   tasks?: ReadonlyMap<string, Task>
   settings?: EntitySettings
   inspect?: (task: Task, element: HTMLElement) => void
-  decisions?: ReturnType<typeof researchDecisions>
+  followUps?: ReturnType<typeof researchFollowUps>
   replySelection?: ReturnType<typeof useReplySelection>
   chat?: string
   openChat?: (task?: string) => void
@@ -64,8 +64,8 @@ export const Requests = memo(function Requests({ access, session, attachments, s
   const format = useWorkbenchFormats()
   const thread = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const [ownDecisions] = useState(researchDecisions)
-  const replies = decisions ?? ownDecisions
+  const [ownFollowUps] = useState(researchFollowUps)
+  const replies = followUps ?? ownFollowUps
   const ownReplySelection = useReplySelection(session)
   const latestReply = messages.findLast((message) => message.from === 'bot')
   const reports = new Map<string, string>()
@@ -131,8 +131,8 @@ export const Requests = memo(function Requests({ access, session, attachments, s
         const from = message?.from ?? 'user'
         const repo = task?.repo ?? message?.repo
         const researchKey = message && researchThreadKey(message)
-        const approval = researchKey && reports.get(researchKey) === message?.id && repo
-        const state = approval && researchKey ? replies.state(researchKey) : undefined
+        const report = researchKey && reports.get(researchKey) === message?.id
+        const state = report ? replies.state(researchKey) : undefined
         const displayText = withoutReplyPrefix(text) + (message?.truncated && !/[….]$/.test(text) ? '…' : '')
         const taskState = settings && task?.status === 'run' ? format.stage(settings, task.research ? 'research' : task.stage) : task && t(`workbench.${task.status}`)
         return <div class="wb-message" key={key} data-from={from}>
@@ -142,15 +142,13 @@ export const Requests = memo(function Requests({ access, session, attachments, s
           {access === 'available' && !!message?.options?.length && <ReplyOptions id={message.id} options={message.options}
             selection={replySelection ?? ownReplySelection} send={sendHere} disabled={message !== latestReply} reportFailure />}
           {!message && <small>{t('requests.accepted')}</small>}
-          {approval && researchKey && repo && (!state || state === 'sending') && <div class="wb-message-actions">
-            <button type="button" class="wb-approve" disabled={access !== 'available' || !!state} onClick={() => {
-              const sent = replies.approve(researchKey, () => sendHere(t('workbench.proceedRequest', { repo })))
+          {report && <small>{t('workbench.researchComplete')}</small>}
+          {report && repo && access === 'available' && state !== 'sent' && <div class="wb-message-actions">
+            <button type="button" disabled={state === 'sending'} onClick={() => {
+              const sent = replies.proceed(researchKey, () => sendHere(t('workbench.proceedRequest', { repo })))
               redraw()
               void sent.then(redraw)
             }}>{t(state === 'sending' ? 'requests.sending' : 'workbench.proceed')}</button>
-            <button type="button" disabled={!!state} onClick={() => { replies.dismiss(researchKey); redraw() }}>
-              {t('workbench.skipReply')}
-            </button>
           </div>}
           {state === 'failed' && <small role="status">{t('requests.failed')}</small>}
           {message?.task && <div class="wb-message-links">

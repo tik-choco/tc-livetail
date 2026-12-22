@@ -60,8 +60,8 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
 }) {
   const t = useT()
   const [editing, setEditing] = useState<string>()
-  const [starting, setStarting] = useState<string>()
-  const taskToStart = tasks.find(({ id }) => id === starting)
+  const [previewing, setPreviewing] = useState<string>()
+  const taskToPreview = tasks.find(({ id }) => id === previewing)
   const taskToEdit = tasks.find(({ id }) => id === editing)
   const writable = !actions.reason
   const waiting = (id: string) => actions.waiting.some(({ key }) => key === `tasks:${id}`)
@@ -73,6 +73,7 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
         onClick={() => setEditing('')}>{t('plan.addTask')}</button>}
     </header>
     {!tasks.length && <p class="plan-muted">{t('plan.noTasks')}</p>}
+    {!!tasks.length && actions.error && <p class="plan-error" role="status">{t(actions.error)}</p>}
     <div class="plan-task-list">
       {tasks.map((task) => {
         const run = task.run ? runFor(task.run) : undefined
@@ -93,9 +94,12 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
               <button type="button" disabled={disabled} onClick={() => remove({ op: 'removeTask', id: task.id }, task.title)}>{t('plan.remove')}</button>
             </>}
             {task.state === 'started' && task.run && <button type="button" onClick={() => showRun(task.run)}>{t('plan.openRun')}</button>}
-            {((writable && task.state !== 'started') || (demo && task.state === 'todo')) &&
-              <button type="button" disabled={!demo && !canStart(task)}
-                onClick={() => setStarting(task.id)}>{t(demo ? 'plan.previewStart' : task.error ? 'plan.retryStart' : 'plan.startTask')}</button>}
+            {demo && task.state === 'todo' &&
+              <button type="button" onClick={() => setPreviewing(task.id)}>{t('plan.previewStart')}</button>}
+            {!demo && writable && task.state !== 'started' &&
+              <button type="button" disabled={!canStart(task)} onClick={() => {
+                if (canStart(task)) void actions.submit({ op: 'startTask', id: task.id })
+              }}>{t(task.error ? 'plan.retryStart' : 'plan.startTask')}</button>}
           </div>
         </article>
       })}
@@ -106,21 +110,16 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
         actions={actions} close={() => setEditing(undefined)} />}
       {feedback && <p role="status">{feedback}</p>}
     </Dialog>
-    <Dialog id={epic ? 'plan-start-epic-task' : 'plan-start-task'} className="plan-confirm plan-start-confirm"
-      open={active && (writable || demo) && !!taskToStart} title={t('plan.confirmStart')} close={() => setStarting(undefined)}>
-      {taskToStart && <>
-        <strong>{taskToStart.title}</strong>
-        <TaskFacts {...taskToStart} />
-        <p>{t('plan.startPrompt')}</p>
+    {demo && <Dialog id={epic ? 'plan-preview-epic-task' : 'plan-preview-task'} className="plan-confirm plan-task-preview"
+      open={active && !!taskToPreview} title={t('plan.previewStart')} close={() => setPreviewing(undefined)}>
+      {taskToPreview && <>
+        <strong>{taskToPreview.title}</strong>
+        <TaskFacts {...taskToPreview} />
+        <p>{t('plan.previewStartHint')}</p>
         <div class="plan-row-actions">
-          <button type="button" autoFocus onClick={() => setStarting(undefined)}>{t('common.close')}</button>
-          <button type="button" class="plan-primary" disabled={!canStart(taskToStart)}
-            onClick={() => void actions.submit({ op: 'startTask', id: taskToStart.id }).then((ok) => { if (ok) setStarting(undefined) })}>
-            {t('plan.startTask')}
-          </button>
+          <button type="button" autoFocus onClick={() => setPreviewing(undefined)}>{t('common.close')}</button>
         </div>
-        {(feedback || actions.reason) && <p role="status">{feedback ?? t(actions.reason!)}</p>}
       </>}
-    </Dialog>
+    </Dialog>}
   </section>
 }

@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
 import type { Theme } from '../hooks/useTheme'
-import { ActivityStore, activityType, isResearchReply, researchDecisions } from './activity'
+import { ActivityStore, activityType, isResearchReply, researchFollowUps } from './activity'
 import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, modelBadge, taskById, taskIssues, workbenchData, workbenchMetrics, type Task, type WorkbenchFrame } from './data'
 import { Details } from './Details'
 import { Icon, type IconName } from './Icon'
@@ -49,7 +49,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   const [selectedRun, setSelectedRun] = useState<string>()
   const planning = page === 'plan'
   const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: props.requests.send })
-  const decisions = useMemo(researchDecisions, [props.requests.session])
+  const followUps = useMemo(researchFollowUps, [props.requests.session])
   const replySelection = useReplySelection(props.requests.session)
   const changedPage = useRef(false)
   const activeButton = useRef<HTMLButtonElement>(null)
@@ -78,7 +78,7 @@ function WorkbenchSession(props: WorkbenchProps) {
     </nav>
   </>
   return <>
-    {!planning && <Progress {...props} navigation={navigation} actions={actions} decisions={decisions}
+    {!planning && <Progress {...props} navigation={navigation} actions={actions} followUps={followUps}
       replySelection={replySelection} selectedRun={selectedRun} />}
     <Roadmap active={planning} theme={theme} controls={planning ? <><div class="wb-controls">{props.planControls ?? props.controls}</div>{navigation}</> : null}
       notice={planning ? notice : undefined} plan={plan} actions={actions} preview={planPreview}
@@ -86,10 +86,10 @@ function WorkbenchSession(props: WorkbenchProps) {
   </>
 }
 
-function Progress({ frame, theme, controls, connect, notice, requests, navigation, plan = emptyPlan, actions, decisions, replySelection, selectedRun }: WorkbenchProps & {
+function Progress({ frame, theme, controls, connect, notice, requests, navigation, plan = emptyPlan, actions, followUps, replySelection, selectedRun }: WorkbenchProps & {
   navigation: ComponentChildren
   actions: ReturnType<typeof usePlanActions>
-  decisions: ReturnType<typeof researchDecisions>
+  followUps: ReturnType<typeof researchFollowUps>
   replySelection: ReturnType<typeof useReplySelection>
   selectedRun?: string
 }) {
@@ -247,7 +247,7 @@ function Progress({ frame, theme, controls, connect, notice, requests, navigatio
         showChat={detailTask && (() => { setChat(detailTask.runId); close() })} />}
     </section>
     <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity} inspect={inspect}
-      decisions={decisions} replySelection={replySelection} chat={chat} openChat={setChat} />
+      followUps={followUps} replySelection={replySelection} chat={chat} openChat={setChat} />
     <Telemetry {...telemetry} now={end} activity={providerActivity} />
   </div>
 }

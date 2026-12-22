@@ -232,7 +232,7 @@
   width: 100%; min-width: 0; min-height: 48px; padding: 8px 10px; background: var(--plan-input); color: var(--tv-fg);
   border: 1px solid var(--c28); border-radius: 8px; font: inherit; resize: vertical;
 }
-.roadmap .plan-start-confirm .plan-task-facts { margin: 12px 0; }
+.roadmap .plan-task-preview .plan-task-facts { margin: 12px 0; }
 .roadmap .plan-confirm { background: var(--plan-panel); color: var(--tv-fg); border-color: var(--c28); }
 .roadmap .plan-confirm::backdrop { background: #080b1266; }
 

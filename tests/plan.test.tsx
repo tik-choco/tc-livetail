@@ -146,10 +146,12 @@ test('serializes every operation with the reserved marker first and validates le
     source: '\u0000'.repeat(200), unit: '\u0000'.repeat(20) })).toBeDefined()
 })
 
-function View({ plan, access, send }: { plan: Plan; access: RequestAccess; send: (text: string) => Promise<void> }) {
+function View({ plan, access, send, planPreview }: {
+  plan: Plan; access: RequestAccess; send: (text: string) => Promise<void>; planPreview?: boolean
+}) {
   const { frame } = useEvents(false)
   const history = useRequestHistory(send)
-  return <Workbench frame={frame} theme="dark" controls={null} changeTheme={() => {}} plan={plan}
+  return <Workbench frame={frame} theme="dark" controls={null} changeTheme={() => {}} plan={plan} planPreview={planPreview}
     requests={{ ...history, session: 0, access }} planTransport={{ access, send }} />
 }
 const findButton = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
@@ -316,7 +318,7 @@ test('validates modern capability, task fields and untrusted references and stri
   expect(encodePlanCommand({ op: 'ask', id: 'a', text: '字'.repeat(2001), auto: false, thread: 't', draft: false })).toBeUndefined()
 })
 
-test('assembles valid discussion choices in part order and only attaches them to ready answers', () => {
+test('assembles valid discussion choices in part order and omits them for drafts and incomplete answers', () => {
   const option = (label: string) => ({ label, text: 'Send ' + label })
   const first = { ...chatFields, parts: 3, part: 1, reply: 'Answer', options: [option('First'), null] }
   const second = { ...chatFields, parts: 3, part: 2, text: '', reply: '', options: [option('Second'), { label: '', text: 'Broken' }] }
@@ -336,6 +338,46 @@ test('assembles valid discussion choices in part order and only attaches them to
   const laterOnly = planOf(modernIndex(['turn']), event({ ...third, part: 2, parts: 2, options: [option('Later')] }),
     event({ ...first, parts: 2, options: undefined }))
   expect(laterOnly.chats[0].options).toEqual([option('Later')])
+})
+
+test('shows applied discussion replies and lets the user continue by choice or free text', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  mount(<View plan={planOf(modernIndex())} access="available" send={send} />)
+  buttonText('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  const input = editMessage('Investigate playback.')
+  await vi.waitFor(() => expect(findButton('Send request').disabled).toBe(false))
+  keyMessage(input, { ctrlKey: true })
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  const { id, thread, text } = JSON.parse(send.mock.calls[0][0])
+  await vi.waitFor(() => expect(discussion().querySelector('[role="timer"]')).toBeTruthy())
+
+  const options = [{ label: 'Start the next task', text: 'Proceed with the next task.' }]
+  const applied = event({ ...chatFields, id, thread, text, state: 'applied', reply: 'Added and started the investigation.', ops: [ops[0]], options })
+  const plan = planOf(modernIndex([id], ['task'], 3), applied, latestTask())
+  expect(plan.chats[0]).toMatchObject({ state: 'applied', draft: false, ops: [ops[0]], options })
+  mount(<View plan={plan} access="available" send={send} />)
+  const entry = () => discussion().querySelector('.plan-chat-entry')!
+  const option = () => buttonText(options[0].label, entry())
+  await vi.waitFor(() => expect(option()?.disabled).toBe(false))
+  expect(entry().textContent).toContain('Added and started the investigation.')
+  expect(entry().querySelector('.plan-muted')?.textContent).toBe('Applied')
+  expect(discussion().querySelector('.talk-review')).toBeNull()
+  option().click()
+  expect(JSON.parse(send.mock.calls[1][0])).toMatchObject({ op: 'ask', thread, draft: false, text: options[0].text })
+
+  const next = JSON.parse(send.mock.calls[1][0])
+  const started = event({ ...chatFields, id: next.id, thread, text: next.text, state: 'applied', reply: 'Started the next task.', ops: [] })
+  const updated = planOf(modernIndex([id, next.id], ['task'], 4), applied, started, latestTask())
+  expect(updated.chats[1]).toMatchObject({ state: 'applied', draft: false, ops: [] })
+  mount(<View plan={updated} access="available" send={send} />)
+  await vi.waitFor(() => expect(discussion().querySelector('.plan-chat-entry:last-child')?.textContent).toContain('Task started'))
+  expect(discussion().querySelector('.plan-chat-entry:last-child')?.textContent).toContain('Started the next task.')
+  const followUp = editMessage('How is it going?')
+  await vi.waitFor(() => expect(findButton('Send request').disabled).toBe(false))
+  keyMessage(followUp, { ctrlKey: true })
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+  expect(JSON.parse(send.mock.calls[2][0])).toMatchObject({ op: 'ask', thread, draft: false, text: 'How is it going?' })
 })
 
 test('sends a selected option as a same-thread ask, retries refusal, and preserves a free-text draft', async () => {
@@ -481,32 +523,57 @@ test('selects nested dependencies and sends only the checked operation IDs once 
   await vi.waitFor(() => expect(discussion().querySelector('[aria-current="step"]')?.textContent).toBe('Create'))
 })
 
-test('requires a task start confirmation and waits for Bot receipts before allowing an error retry', async () => {
+test('starts and retries tasks in one click and waits for Bot receipts', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const plan = (task = latestTask()) => planOf(modernIndex([], ['task']), task)
   mount(<View plan={plan()} access="available" send={send} />)
   const card = () => document.querySelector<HTMLElement>('.plan-task')!
-  buttonText('Start task', card()).click()
-  const dialog = () => document.querySelector<HTMLDialogElement>('#plan-start-task')!
-  await vi.waitFor(() => expect(dialog().open).toBe(true))
-  expect(dialog().textContent).toContain(taskFields.repo)
-  expect(dialog().textContent).toContain(taskFields.goal)
-  expect(dialog().textContent).toContain(taskFields.done)
-  expect(dialog().textContent).toContain('Discord')
-  expect(send).not.toHaveBeenCalled()
-  const start = buttonText('Start task', dialog())
+  expect(card().textContent).toContain(taskFields.repo)
+  expect(card().textContent).toContain(taskFields.goal)
+  expect(card().textContent).toContain(taskFields.done)
+  const start = buttonText('Start task', card())
   start.click()
+  expect(send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ tcPlan: 1, op: 'startTask', id: 'task' }))
   start.click()
-  await vi.waitFor(() => expect(dialog().open).toBe(false))
+  await vi.waitFor(() => expect(start.disabled).toBe(true))
+  await vi.waitFor(() => expect(document.querySelector('.plan-header-status')?.textContent).toContain('Waiting for the plan to update'))
+  start.click()
   expect(send).toHaveBeenCalledTimes(1)
-  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'startTask', id: 'task' })
-  expect(buttonText('Start task', card()).disabled).toBe(true)
+  expect(document.querySelector('dialog[open]')).toBeNull()
   mount(<View plan={plan(latestTask({ rev: 3, state: 'starting' }))} access="available" send={send} />)
   await vi.waitFor(() => expect(card().textContent).toContain('Starting'))
   expect(buttonText('Start task', card()).disabled).toBe(true)
   mount(<View plan={plan(latestTask({ rev: 4, error: 'Discord unavailable' }))} access="available" send={send} />)
   await vi.waitFor(() => expect(buttonText('Retry start', card()).disabled).toBe(false))
   expect(card().textContent).toContain('Discord unavailable')
+  buttonText('Retry start', card()).click()
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send.mock.calls[1][0]).toBe(send.mock.calls[0][0])
+})
+
+test('shows a task start send failure in the task section and allows another attempt', async () => {
+  const send = vi.fn().mockRejectedValueOnce(new Error('Request failed')).mockResolvedValue(undefined)
+  mount(<View plan={planOf(modernIndex([], ['task']), latestTask())} access="available" send={send} />)
+  const section = document.querySelector('.plan-task-section')!
+  const start = buttonText('Start task', section)
+  start.click()
+  await vi.waitFor(() => expect(section.querySelector('[role="status"]')?.textContent).toContain('Couldn’t send the request'))
+  expect(start.disabled).toBe(false)
+  start.click()
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+test('shows the task start preview in demo without sending a request', async () => {
+  const send = vi.fn()
+  mount(<View plan={planOf(modernIndex([], ['task']), latestTask())} access="demo" send={send} planPreview />)
+  buttonText('Preview task start').click()
+  const preview = () => document.querySelector<HTMLDialogElement>('#plan-preview-task')!
+  await vi.waitFor(() => expect(preview().open).toBe(true))
+  expect(preview().textContent).toContain(taskFields.goal)
+  expect(buttonText('Start task', preview())).toBeUndefined()
+  buttonText('Close', preview()).click()
+  await vi.waitFor(() => expect(preview().open).toBe(false))
+  expect(send).not.toHaveBeenCalled()
 })
 
 test('hides modern operations on old Bots and renders modern shared and demo data read-only', async () => {

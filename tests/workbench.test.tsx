@@ -617,27 +617,36 @@ test('replaces one local entry per Discord echo and preserves independent repeat
   expect(entries.filter(({ message }) => !message)).toHaveLength(1)
 })
 
-test('shows actions for a completed investigation only and approves it once across repeated clicks', async () => {
+test('reports completed investigations and sends an implementation request only when chosen', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const investigation = { task: 'investigate-1', repo: 'owner/app', kind: 'investigate', name: 'Inspect startup' }
   const reply = (at: number, id: string, text: string) => activityEvent(at, {
     type: 'message', message: { ...investigation, id, from: 'bot', text },
   })
-  const frame = frameFor([
-    activityEvent(8, { ...investigation, type: 'started' }), reply(7, 'ack', 'Accepted'),
+  const started = [activityEvent(8, { ...investigation, type: 'started' }), reply(7, 'ack', 'Accepted')]
+  const completed = frameFor([
+    ...started,
     activityEvent(5, { ...investigation, type: 'done' }), reply(4, 'done', 'Research results'),
     activityEvent(2, { ...investigation, task: 'another', type: 'done' }),
     activityEvent(1, { type: 'message', message: { ...investigation, task: 'another', id: 'dismiss', from: 'bot', text: 'Other results' } }),
   ])
-  mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null}
+  const show = (frame: WorkbenchFrame) => mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null}
     requests={{ session: 0, access: 'available', send, entries: [] }} />)
-  const approvals = document.querySelectorAll<HTMLButtonElement>('.wb-message-actions .wb-approve')
-  expect(approvals).toHaveLength(2)
-  document.querySelectorAll<HTMLButtonElement>('.wb-message-actions button:last-child')[1].click()
+  show(frameFor(started))
+  document.querySelector<HTMLButtonElement>('button[aria-label="Research report"]')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-detail dl')?.textContent).toContain('In preparation'))
+  show(completed)
+  await vi.waitFor(() => expect(document.querySelector('.wb-detail dl')?.textContent).toContain('Research complete'))
+  expect(document.querySelector('[role="group"][aria-label="Waiting"]')?.textContent).toBe('0')
+  expect(document.querySelector('.wb-kpi[aria-label="Needs attention · 0"]')).toBeTruthy()
+  const reports = [...document.querySelectorAll('.wb-message')].filter((message) => message.textContent?.includes('Research complete'))
+  expect(reports).toHaveLength(2)
+  const actions = document.querySelectorAll<HTMLButtonElement>('.wb-message-actions button')
+  expect([...actions].map((button) => button.textContent)).toEqual(['Proceed to implementation', 'Proceed to implementation'])
   expect(send).not.toHaveBeenCalled()
-  approvals[0].click()
-  approvals[0].click()
-  await vi.waitFor(() => expect(document.querySelectorAll('.wb-message-actions')).toHaveLength(0))
+  actions[0].click()
+  actions[0].click()
+  await vi.waitFor(() => expect(document.querySelectorAll('.wb-message-actions')).toHaveLength(1))
   expect(send).toHaveBeenCalledExactlyOnceWith('Implement the research recommendations for owner/app.')
   document.querySelectorAll<HTMLButtonElement>('.wb-message-task')[1].click()
   await vi.waitFor(() => expect(document.querySelector('#wb-detail-title')?.textContent).toBe('Inspect startup'))

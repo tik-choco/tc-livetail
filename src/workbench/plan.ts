@@ -275,10 +275,10 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
     if (at !== undefined && state && objectiveId(p.objective) && objectiveId(thread) && typeof draft === 'boolean'
       && planText(p.text, thread ? planLimits.discussion : planLimits.text, true)
       && planText(p.reply, 4_000, true) && typeof p.auto === 'boolean' && refs && ops
-      && (!thread || (!p.auto && (draft || (state !== 'applied' && state !== 'dismissed'))))) {
-      const options = thread && p.draft === false && state === 'ready' ? parseReplyOptions(p.options, 'plan') : undefined
+      && (!thread || (!p.auto && (draft || state !== 'dismissed')))) {
+      const options = thread && p.draft === false && (state === 'ready' || state === 'applied') ? parseReplyOptions(p.options, 'plan') : undefined
       return { ...common, kind, at, state, objective: p.objective, text: p.text, reply: p.reply,
-        auto: p.auto, thread, draft, refs, ops: thread && !draft ? [] : ops,
+        auto: p.auto, thread, draft, refs, ops: thread && !draft && state !== 'applied' ? [] : ops,
         ...(options ? { options } : {}),
         ...(!Object.hasOwn(p, 'thread') && !Object.hasOwn(p, 'refs') ? { legacy: true } : {}) }
     }

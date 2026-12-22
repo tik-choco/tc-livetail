@@ -14,6 +14,10 @@ export type DiscussionEntry = { id: string; objective?: string; context?: string
 type Ask = Extract<PlanCommand, { op: 'ask' }>
 type Attempt = { command: Ask; at: number; accepted: boolean }
 
+function appliedLabel(chat: Chat) {
+  return !chat.draft && !chat.ops.length ? 'plan.chat_started' : 'plan.chat_applied'
+}
+
 function ProposalReview({ chat, plan, actions }: { chat: Chat; plan: Plan; actions: PlanActions }) {
   const t = useT()
   const { number } = useFormats()
@@ -107,11 +111,11 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
   const isWaiting = from !== undefined && now - from < discussionTimeout
   const proposal = turns.findLast((chat) => chat.draft && chat.state === 'ready')
   const hasAnswer = turns.some((chat) => !chat.draft && chat.state === 'ready' && !!chat.reply.trim())
-  const hasCreated = turns.some((chat) => chat.state === 'applied')
+  const applied = turns.findLast((chat) => chat.state === 'applied')
   const writable = !actions.reason
   const busy = actions.sending || isWaiting || actions.waiting.some((item) => item.thread === thread
     && (item.op !== 'ask' || now - item.at < discussionTimeout))
-  const stage = proposal ? 1 : hasCreated && !isWaiting && lastTurn?.state === 'applied' ? 2 : 0
+  const stage = proposal ? 1 : !isWaiting && lastTurn?.state === 'applied' ? 2 : 0
 
   useLayoutEffect(() => {
     if (open && active) heading.current?.focus({ preventScroll: true })
@@ -227,7 +231,8 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
                   <span class="plan-error">{t(chat.state === 'failed' ? 'plan.chat_failed' : 'plan.discussionTimedOut')}</span>
                   {writable && <button type="button" disabled={busy} onClick={() => void send(chat.draft, chat.text)}>{t('plan.retryMessage')}</button>}
                 </div>}
-                {(chat.state === 'applied' || chat.state === 'dismissed') && <p class="plan-muted">{t(`plan.chat_${chat.state}`)}</p>}
+                {chat.state === 'applied' && <p class="plan-muted">{t(appliedLabel(chat))}</p>}
+                {chat.state === 'dismissed' && <p class="plan-muted">{t('plan.chat_dismissed')}</p>}
               </article>
             })}
             {awaiting && <article class="plan-chat-entry">
@@ -271,7 +276,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               </small>
             </>}
             <div class="talk-footer">
-              <p class="plan-muted">{t(hasCreated ? 'plan.chat_applied' : 'plan.nothingCreated')}</p>
+              <p class="plan-muted">{t(applied ? appliedLabel(applied) : 'plan.nothingCreated')}</p>
               {(writable || demo) && <button type="button" disabled={!writable || !hasAnswer || busy}
                 onClick={() => void send(true, t('plan.draftRequest'))}>{t('plan.createProposal')}</button>}
             </div>

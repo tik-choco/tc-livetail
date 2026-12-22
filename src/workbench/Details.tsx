@@ -73,7 +73,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   }) ?? [] : []
   const deliveryCount = id === 'develop' || id === 'main' || id === 'deploy' ? data.delivery.get(id)?.size : undefined
   const latest = recent ? [format.time.format(recent.at), text(recent.event.data.repo)].filter(Boolean).join(' · ') : dash
-  const state = report?.reply ? t('workbench.researchReview') : t('workbench.researchDraft')
+  const state = report?.reply ? t('workbench.researchComplete') : t('workbench.researchDraft')
   const values: [string, string][] = worker ? [
     [t('workbench.content'), worker.title ?? dash], [t('workbench.elapsed'), workerElapsed(worker, now, format)],
     [t('workbench.state'), t(`workbench.worker_${worker.state}`)], [t('workbench.model'), worker.model ? modelTitle(worker.model, t) : worker.backend ?? dash],

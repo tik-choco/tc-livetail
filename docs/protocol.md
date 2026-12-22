@@ -257,9 +257,13 @@ A request sent from a task's conversation starts with the line `[Re: TASK_ID] re
 
 Activity is separate from work transitions and metrics. Missing optional fields and older streams are supported.
 
+A completed investigation can offer an optional follow-up request to implement the findings. In the plan view, clicking **Start task** sends `startTask` immediately. The demo offers a preview of the task details.
+
+For a clear request in a threaded `ask` with `draft: false`, the Bot can update the plan and start work directly. It returns a chat with `state: "applied"`, `draft: false`, and the applied plan operations in `ops`. When it only starts work, `ops` is `[]`. The discussion displays the reply and stays open for further messages.
+
 ### Reply options
 
-Bot replies may include `"options":[{"label":"Option A","text":"Please proceed with option A"}]` in `message.options` for normal chat, or in `plan.options` for a `type: "plan"` event with `kind: "chat"`, a thread ID, `state: "ready"`, `draft: false` and a nonblank assembled reply. Omit the field when there are no choices. In split plan records the choices may appear on any part, including a later part. The browser combines choices in ascending part order and displays up to four once the revision is assembled and included in the plan index.
+Bot replies may include `"options":[{"label":"Option A","text":"Please proceed with option A"}]` in `message.options` for normal chat, or in `plan.options` for a `type: "plan"` event with `kind: "chat"`, a thread ID, a `state` of `"ready"` or `"applied"`, `draft: false` and a nonblank assembled reply. Omit the field when there are no choices. In split plan records the choices may appear on any part, including a later part. The browser combines choices in ascending part order and displays up to four once the revision is assembled and included in the plan index.
 
 Supply an array of one to four choices in display order. Each `label` is a nonblank string of 1–40 Unicode code points and each `text` a nonblank string of 1–500 Unicode code points. The browser checks up to the first four entries per record and discards invalid entries. For normal chat it also discards text starting with `{"tcPlan"` after leading whitespace, because that prefix is reserved for plan commands.
 
