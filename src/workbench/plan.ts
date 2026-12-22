@@ -41,13 +41,8 @@ export type PlanCommand = Id & (
   | ({ op: 'addTask' } & TaskFields)
   | ({ op: 'editTask' } & Partial<TaskFields>)
 )
-export type Proposal = Id & (
-  | { op: 'addObjective'; title: string }
-  | ({ op: 'addKr'; objective: string } & KrFields)
-  | ({ op: 'editKr'; objective: string } & Partial<KrFields>)
-  | ({ op: 'addEpic' } & EpicFields)
-  | ({ op: 'addTask' } & TaskFields)
-)
+const proposalOps = ['addObjective', 'editObjective', 'addKr', 'editKr', 'addEpic', 'editEpic', 'addTask', 'editTask'] as const
+export type Proposal = Extract<PlanCommand, { op: typeof proposalOps[number] }>
 
 const record = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
   ? value as Record<string, unknown> : undefined
@@ -106,10 +101,13 @@ export function updatedByAi(chats: readonly Chat[], now = Date.now()) {
   for (const { state, at, ops } of chats) {
     if (state !== 'applied' || now - at >= 24 * 60 * 60_000) continue
     for (const op of ops) {
-      if (op.op !== 'addObjective' && op.op !== 'addKr' && op.op !== 'editKr') continue
-      const objective = op.op === 'addObjective' ? op.id : op.objective
-      if (!updated.has(objective)) updated.set(objective, new Set())
-      if (op.op !== 'addObjective') updated.get(objective)!.add(op.id)
+      if (op.op === 'addObjective' || op.op === 'editObjective') {
+        if (!updated.has(op.id)) updated.set(op.id, new Set())
+      } else if (op.op === 'addKr' || op.op === 'editKr') {
+        const krs = updated.get(op.objective) ?? new Set()
+        krs.add(op.id)
+        updated.set(op.objective, krs)
+      }
     }
   }
   return updated
@@ -283,9 +281,7 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
     const refs = entries(rawRefs, 10, (value) => fileRef(value) ? value : undefined)
     const ops = entries(p.ops, 100, (item) => {
       const op = record(item)
-      if (op && (op.op === 'addKr' || op.op === 'editKr' || op.op === 'addEpic' || op.op === 'addObjective' || op.op === 'addTask')
-        && (!thread || op.op !== 'editKr' || (!Object.hasOwn(op, 'base') && !Object.hasOwn(op, 'cur')))
-        && validCommand(op)) return op as Proposal
+      if (op && proposalOps.some((kind) => kind === op.op) && validCommand(op)) return op as Proposal
     })
     if (at !== undefined && state && objectiveId(p.objective) && objectiveId(thread) && typeof draft === 'boolean'
       && planText(p.text, thread ? planLimits.discussion : planLimits.text, true)
@@ -344,12 +340,17 @@ export type Plan = { index?: Index; objectives: readonly Objective[]; epics: rea
   chats: readonly Chat[]; tasks: readonly TaskDefinition[] }
 export const emptyPlan: Plan = { objectives: [], epics: [], chats: [], tasks: [] }
 
+export function proposalParent(op: Proposal) {
+  if ('objective' in op && op.objective) return { kind: 'objective', id: op.objective } as const
+  if ('epic' in op && op.epic) return { kind: 'epic', id: op.epic } as const
+}
+
 export function proposalParents(ops: readonly Proposal[]) {
   const objectives = new Set(ops.flatMap((op) => op.op === 'addObjective' ? [op.id] : []))
   const epics = new Set(ops.flatMap((op) => op.op === 'addEpic' ? [op.id] : []))
   return ops.map((op) => {
-    if ('objective' in op && objectives.has(op.objective)) return op.objective
-    if (op.op === 'addTask' && epics.has(op.epic)) return op.epic
+    const parent = proposalParent(op)
+    if (parent && (parent.kind === 'objective' ? objectives : epics).has(parent.id)) return parent.id
   })
 }
 

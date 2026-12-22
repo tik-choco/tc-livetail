@@ -39,7 +39,7 @@ With multiple inputs, each forwarded event carries a top-level `file` source tag
 
 Run `livetail serve --file events.jsonl --inbox requests.jsonl` to let paired browsers submit requests. The CLI appends requests to a private JSONL file separate from the `--file` inputs. Submissions are off by default, and shared viewers have read-only access.
 
-Open chat with the round button at the bottom right. Its badge counts unread bot messages. **Escape** closes chat and keeps your draft and files. **Reply** quotes an excerpt and links the reply to the original task when available. Use the paperclip to attach files. Plan chat accepts text only.
+Open chat with the round button at the bottom right. Its badge counts unread bot messages. **Escape** closes chat and keeps your draft and files. **Reply** quotes an excerpt and links the reply to the original task when available. Use the paperclip to attach files. In the Plan view, use **Add objective** to start a conversation. Describe what you want to achieve in your own words, and the Bot can register objectives, key results, roadmap items, and tasks. Use **Add this to the plan** to register the results of a discussion.
 
 Chat accepts up to 30,000 Unicode characters, including the quote. Long messages are sent in order as up to nine numbered requests, with attachments on the last one. If sending fails, retry the remaining text in the composer to resume at the failed part.
 

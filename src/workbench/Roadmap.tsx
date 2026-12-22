@@ -4,9 +4,8 @@ import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
 import type { Theme } from '../hooks/useTheme'
 import { Icon } from './Icon'
-import { PlanChat } from './PlanChat'
-import { PlanDiscussion, type DiscussionEntry } from './PlanDiscussion'
-import { EpicEditor, ObjectiveCard, ObjectiveEditor, PlanButton, planId } from './PlanEditors'
+import { PlanDiscussion, type DiscussionContext, type DiscussionEntry } from './PlanDiscussion'
+import { EpicEditor, ObjectiveCard, PlanButton, planId } from './PlanEditors'
 import { PlanTasks } from './PlanTasks'
 import { epicTaskCounts, objectiveProgress, planLimits, quarterKey, quarterOf, quarterSpan, updatedByAi, type Plan, type PlanCommand, type TaskDefinition } from './plan'
 import type { PlanActions } from './PlanEditors'
@@ -26,22 +25,17 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const [sort, setSort] = useState('default')
   const [query, setQuery] = useState('')
   const [chatOpen, setChatOpen] = useState(() => matchMedia('(min-width: 1001px)').matches)
-  const [discussionOpen, setDiscussionOpen] = useState(false)
   const [entry, setEntry] = useState<DiscussionEntry>()
-  const [adding, setAdding] = useState(false)
+  const [contexts, setContexts] = useState(new Map<string, DiscussionContext>())
   const [editEpic, setEditEpic] = useState<string>()
   const [deletion, setDeletion] = useState<{ command: PlanCommand; label: string }>()
   const chatToggle = useRef<HTMLButtonElement>(null)
-  const discussionTrigger = useRef<HTMLElement>()
+  const chatTrigger = useRef<HTMLElement>()
   const closeChat = useCallback(() => {
     setChatOpen(false)
-    setAdding(false)
-    chatToggle.current?.focus({ preventScroll: true })
-  }, [])
-  const closeDiscussion = useCallback(() => {
-    setDiscussionOpen(false)
-    const trigger = discussionTrigger.current
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    if (!document.activeElement?.closest('#plan-discussion')) return
+    const trigger = chatTrigger.current
+    if (trigger?.isConnected && !trigger.matches(':disabled')) trigger.focus({ preventScroll: true })
     else chatToggle.current?.focus({ preventScroll: true })
   }, [])
   const order = (id: string) => (plan.index?.objectives.indexOf(id) ?? -1) + 1
@@ -66,23 +60,28 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const definitionsSupported = !!plan.index?.tasks
   const demo = !!preview && definitionsSupported
   const canDiscuss = definitionsSupported && (!actions.reason || demo)
-  const canViewDiscussions = canDiscuss || (definitionsSupported && plan.chats.some((chat) => chat.thread))
-  const chatVisible = discussionOpen || chatOpen
-  const discussionLabel = t(actions.reason && !demo ? 'plan.viewDiscussions' : 'plan.beginDiscussion')
-  function openDiscussion(context?: string, objective?: string) {
-    if (!canViewDiscussions) return
-    if (!discussionOpen) discussionTrigger.current = document.activeElement as HTMLElement
-    if (context && !demo) setEntry({ id: planId(), context, objective })
-    else if (!entry && !plan.chats.some((chat) => chat.thread)) setEntry({ id: planId() })
-    else if (context && demo) {
-      const chat = plan.chats.find((chat) => chat.thread && !chat.draft && chat.objective === objective)
-      if (chat) setEntry({ id: chat.thread })
-    }
-    setChatOpen(false)
-    setAdding(false)
-    setDiscussionOpen(true)
+  const canViewDiscussions = !actions.reason || demo || plan.chats.length > 0
+  const chatVisible = chatOpen && canViewDiscussions
+  const discussionLabel = t(canDiscuss && !demo ? 'plan.beginDiscussion' : 'plan.viewDiscussions')
+  function showChat(next: DiscussionEntry) {
+    chatTrigger.current = document.activeElement as HTMLElement
+    setEntry(next)
+    setChatOpen(true)
   }
-  const discussTask = (task: TaskDefinition) => openDiscussion(
+  function newDiscussion() {
+    showChat({ id: planId(), focus: 'composer' })
+  }
+  function openDiscussion(title: string, text: string, objective?: string) {
+    if (demo) {
+      const chat = plan.chats.find((chat) => chat.thread && !chat.draft && chat.objective === objective)
+      showChat({ id: chat?.thread || undefined, focus: 'heading' })
+      return
+    }
+    const id = planId()
+    setContexts((current) => new Map(current).set(id, { title, text, objective }))
+    showChat({ id, focus: 'composer' })
+  }
+  const discussTask = (task: TaskDefinition) => openDiscussion(task.title,
     t('plan.contextTask', { title: task.title, id: task.id, repo: task.repo }),
     plan.epics.find(({ id }) => id === task.epic)?.objective)
   const taskProps = { epics: plan.epics, actions, active, demo, feedback, discuss: discussTask, remove, runFor, showRun }
@@ -141,7 +140,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
       {currentEpic && <div class="plan-epic-detail">
         <div class="plan-epic-detail-heading">
           <p><strong>{currentEpic.title}</strong> · {currentEpic.from} – {currentEpic.to} · {t(`plan.${currentEpic.status}`)}</p>
-          {canDiscuss && <button type="button" onClick={() => openDiscussion(
+          {canDiscuss && <button type="button" onClick={() => openDiscussion(currentEpic.title,
             t('plan.contextEpic', { title: currentEpic.title, id: currentEpic.id }), currentEpic.objective)}>{t('plan.discussThis')}</button>}
         </div>
         {!actions.reason && <div class="plan-epic-edit-row">
@@ -157,7 +156,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
     <section class="plan-objectives" aria-label={t('plan.objectives')}>
       <div class="plan-filters">
         {canViewDiscussions && <button type="button" class="plan-discussion-entry" title={discussionLabel} aria-label={discussionLabel}
-          aria-expanded={discussionOpen} aria-controls="plan-discussion" onClick={() => openDiscussion()}>
+          aria-expanded={chatVisible} aria-controls="plan-discussion" onClick={() => showChat({ ...entry, focus: 'heading' })}>
           <Icon name="discord" />{t('plan.discussion')}
         </button>}
         {plan.objectives.length > 0 && <>
@@ -170,13 +169,16 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
           </select></label>
         </>}
       </div>
-      {!plan.objectives.length && <p class="plan-muted">{t(canDiscuss ? 'plan.discussionEmpty' : 'plan.empty')}</p>}
+      {!plan.objectives.length && (canDiscuss && !demo ? <div class="wb-card plan-empty">
+        <h2>{t('plan.discussionPrompt')}</h2>
+        <button class="plan-primary" type="button" onClick={newDiscussion}>{t('plan.beginDiscussion')}</button>
+      </div> : <p class="plan-muted">{t('plan.empty')}</p>)}
       {!!plan.objectives.length && !filtered.length && <p class="plan-muted">{t('plan.noMatches')}</p>}
       <div class="plan-cards">
         {filtered.map((objective) => <ObjectiveCard key={objective.id} objective={objective} color={color(objective.id)} order={order(objective.id)}
           taskCount={plan.epics.reduce((sum, epic) => sum + (epic.objective === objective.id
             ? epicTaskCounts(epic, byEpic.get(epic.id) ?? []).total : 0), 0)}
-          discuss={canDiscuss ? () => openDiscussion(t('plan.contextObjective', { title: objective.title, id: objective.id }), objective.id) : undefined}
+          discuss={canDiscuss ? () => openDiscussion(objective.title, t('plan.contextObjective', { title: objective.title, id: objective.id }), objective.id) : undefined}
           updated={updated.get(objective.id)} actions={actions} remove={remove} />)}
       </div>
     </section>
@@ -184,29 +186,24 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
       <summary>{t('plan.unassignedTasks')} · {number.format(byEpic.get('')?.length ?? 0)}</summary>
       <PlanTasks {...taskProps} tasks={byEpic.get('') ?? []} />
     </details>}
-    {definitionsSupported && <PlanDiscussion active={active} open={discussionOpen && canViewDiscussions} close={closeDiscussion}
-      plan={plan} actions={actions} entry={entry} select={setEntry} feedback={feedback} demo={demo} />}
-    <PlanChat active={active} open={chatOpen} close={closeChat} objectives={plan.objectives} chats={plan.chats.filter((chat) => !chat.thread)}
-      actions={actions} feedback={feedback}
-      creating={adding ? <div class="plan-add-objective">
-        <strong>{t('plan.addObjective')}</strong>
-        <ObjectiveEditor actions={actions} close={() => setAdding(false)} />
-      </div> : undefined} />
+    <PlanDiscussion active={active} open={chatVisible} close={closeChat} plan={plan} actions={actions}
+      entry={entry} select={setEntry} context={entry?.id ? contexts.get(entry.id) : undefined}
+      clearContext={(id) => setContexts((current) => {
+        const next = new Map(current)
+        next.delete(id)
+        return next
+      })} feedback={feedback} demo={demo} objectiveFull={objectiveFull} />
     <div class="plan-floating-actions">
-      <PlanButton icon="plus" label={t(objectiveFull ? 'plan.limit' : 'plan.addObjective', { count: planLimits.objectives })}
+      <PlanButton icon="plus" label={t('plan.addObjective')}
         aria-describedby={actions.reason ? 'plan-action-reason' : undefined}
-        disabled={disabled || objectiveFull} aria-expanded={adding} onClick={() => {
-          setAdding(!adding)
-          setDiscussionOpen(false)
-          setChatOpen(true)
-        }} />
-      <button ref={chatToggle} type="button" class="plan-primary" aria-expanded={chatVisible}
-        aria-controls={discussionOpen ? 'plan-discussion' : 'plan-chat'}
-        aria-label={t(chatVisible ? 'plan.closeChat' : 'plan.chat')}
-        title={t(chatVisible ? 'plan.closeChat' : 'plan.chat')}
-        onClick={() => chatOpen ? closeChat() : discussionOpen ? closeDiscussion() : setChatOpen(true)}>
+        disabled={!!actions.reason || (!definitionsSupported && objectiveFull)} aria-controls="plan-discussion" onClick={newDiscussion} />
+      {canViewDiscussions && <button ref={chatToggle} type="button" class="plan-primary" aria-expanded={chatVisible}
+        aria-controls="plan-discussion"
+        aria-label={t(chatVisible ? 'plan.closeChat' : 'plan.discussion')}
+        title={t(chatVisible ? 'plan.closeChat' : 'plan.discussion')}
+        onClick={() => chatVisible ? closeChat() : showChat({ ...entry, focus: 'heading' })}>
         <Icon name={chatVisible ? 'close' : 'discord'} size={22} />
-      </button>
+      </button>}
     </div>
     <Dialog id="plan-remove" className="plan-confirm" open={!!deletion && active} title={t('plan.confirmRemove')} close={() => setDeletion(undefined)}>
       {deletion && <>

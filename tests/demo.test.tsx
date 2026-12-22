@@ -328,3 +328,25 @@ test('auto theme follows system changes live, manual choices persist and the men
   document.body.click()
   await vi.waitFor(() => expect(menu().getAttribute('aria-expanded')).toBe('false'))
 })
+
+test('shows the applied plan and earlier suggestions in the same read-only demo chat', async () => {
+  history.replaceState(null, '', '/tc-livetail/?demo&screen=plan')
+  localStorage.setItem('tc-livetail:locale', 'ja')
+  vi.stubGlobal('matchMedia', vi.fn(() => Object.assign(new EventTarget(), { matches: true })))
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
+
+  const chat = () => document.querySelector<HTMLElement>('#plan-discussion')!
+  await vi.waitFor(() => {
+    expect(chat().hidden).toBe(false)
+    expect(chat().querySelector('.plan-proposal h3')?.textContent).toBe('計画に登録しました')
+  })
+  expect(chat().textContent).toContain('初回フレームの計測ログ')
+  expect(document.querySelectorAll('.roadmap section[role="dialog"]')).toHaveLength(1)
+  chat().querySelector<HTMLButtonElement>('.talk-legacy')!.click()
+  await vi.waitFor(() => {
+    expect(chat().textContent).toContain('画面共有の KR を見直して')
+    expect(chat().querySelector<HTMLButtonElement>('button[aria-label="提案を反映"]')?.disabled).toBe(true)
+  })
+  expect(chat().querySelector('textarea')).toBeNull()
+})

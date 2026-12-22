@@ -9,7 +9,7 @@ import { Workbench } from '../src/workbench/Workbench'
 import { useRequestHistory, type RequestAccess } from '../src/workbench/Requests'
 import {
   emptyPlan, encodePlanCommand, epicTaskCounts, krProgress, objectiveProgress, PlanStore,
-  quarterKey, quarterNumber, quarterOf, quarterSpan, type Plan, type PlanCommand, updatedByAi, type Chat,
+  quarterKey, quarterNumber, quarterOf, quarterSpan, selectProposal, type Plan, type PlanCommand, updatedByAi, type Chat,
 } from '../src/workbench/plan'
 
 const at = '2027-01-15T12:00:00Z'
@@ -33,6 +33,7 @@ afterEach(() => {
   localStorage.clear()
   history.replaceState(null, '', '/tc-livetail/')
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 function mount(element: Parameters<typeof render>[0]) {
   render(<LocaleProvider>{element}</LocaleProvider>, document.body)
@@ -214,6 +215,8 @@ test('retains failed input and ID, waits for plan confirmation, and excludes pla
   const initial = planOf(index(0))
   mount(<View plan={initial} access="available" send={send} />)
   findButton('Add objective').click()
+  await vi.waitFor(() => expect(buttonText('Enter an objective manually', discussion())).toBeTruthy())
+  buttonText('Enter an objective manually', discussion()).click()
   const editor = () => document.querySelector<HTMLInputElement>('.plan-add-objective input')!
   await vi.waitFor(() => expect(editor()).not.toBeNull())
   editInput(editor(), 'Search project')
@@ -322,6 +325,31 @@ test('validates modern capability, task fields and untrusted references and stri
   expect(encodePlanCommand({ op: 'ask', id: 'a', text: '字'.repeat(2001), auto: false, thread: 't', draft: false })).toBeUndefined()
 })
 
+test('parses and summarizes Bot edits while dropping an unknown operation from the turn', async () => {
+  const edits = [
+    { op: 'editObjective', id: 'existing', title: 'A clearer objective' },
+    { op: 'editKr', id: 'speed', objective: 'existing', base: 5, cur: null, target: 2, source: 'Timing log', text: 'Search latency', unit: 's' },
+    { op: 'editEpic', id: 'existing-epic', objective: 'objective', from: '2027Q1', status: 'doing' },
+    { op: 'editTask', id: 'existing-task', epic: 'epic', repo: 'example/player', title: 'New title', goal: 'New purpose',
+      done: 'New criteria', kind: 'implement' },
+  ]
+  const plan = planOf(modernIndex(['turn']), event({ ...chatFields, state: 'applied',
+    ops: [edits[0], { op: 'futureOperation', id: 'unknown' }, ...edits.slice(1)] }))
+  expect(plan.chats[0]).toMatchObject({ reply: chatFields.reply, ops: edits })
+  const proposal = planOf(modernIndex(['turn']), event({ ...chatFields, draft: true, ops: [...edits, ops[1], ops[3]] })).chats[0].ops
+  expect([...selectProposal(proposal, new Set(), 'existing-task', true)]).toEqual(['existing-task', 'epic', 'objective'])
+  expect([...selectProposal(proposal, new Set(['existing-epic', 'existing-task', 'epic', 'objective']), 'objective', false)]).toEqual([])
+  mount(<View plan={plan} access="available" send={vi.fn()} />)
+  findButton('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  expect([...discussion().querySelectorAll('.plan-proposal li')].map((item) => item.textContent)).toEqual([
+    expect.stringContaining('A clearer objective'),
+    expect.stringContaining('Baseline 5 · Current Unmeasured · Target 2'),
+    expect.stringContaining('Start quarter 2027Q1 · In progress'),
+    expect.stringContaining('New purpose · New criteria'),
+  ])
+})
+
 test('assembles valid discussion choices in part order and omits them for drafts and incomplete answers', () => {
   const option = (label: string) => ({ label, text: 'Send ' + label })
   const first = { ...chatFields, parts: 3, part: 1, reply: 'Answer', options: [option('First'), null] }
@@ -365,7 +393,9 @@ test('shows applied discussion replies and lets the user continue by choice or f
   const option = () => buttonText(options[0].label, entry())
   await vi.waitFor(() => expect(option()?.disabled).toBe(false))
   expect(entry().textContent).toContain('Added and started the investigation.')
-  expect(entry().querySelector('.plan-muted')?.textContent).toBe('Applied')
+  expect(entry().querySelector('.plan-proposal h3')?.textContent).toBe('Added to the plan')
+  expect(entry().querySelector('.plan-proposal li')?.textContent).toContain('Investigate playback')
+  expect(entry().querySelector('.talk-register')).toBeNull()
   expect(discussion().querySelector('.talk-review')).toBeNull()
   option().click()
   expect(JSON.parse(send.mock.calls[1][0])).toMatchObject({ op: 'ask', thread, draft: false, text: options[0].text })
@@ -398,7 +428,7 @@ test('sends a selected option as a same-thread ask, retries refusal, and preserv
   findButton('View discussions').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
   expect(discussion().textContent).toContain(chatFields.reply)
-  expect(discussion().querySelector('.wb-reply-options')).toBeNull()
+  expect(discussion().querySelector('.wb-reply-options, .talk-register')).toBeNull()
 
   mount(<View plan={plan} access="available" send={send} />)
   const option = (text: string) => discussion().querySelector<HTMLButtonElement>(`.wb-reply-options button[title="${text}"]`)!
@@ -406,6 +436,7 @@ test('sends a selected option as a same-thread ask, retries refusal, and preserv
   const defer = () => option('Leave it for later.')
   await vi.waitFor(() => expect(measure().disabled).toBe(false))
   expect(option('Old reply.').disabled).toBe(true)
+  expect(discussion().querySelector('.talk-register')).toBeNull()
   const textarea = editMessage('My own draft')
   measure().click()
   defer().click()
@@ -438,13 +469,12 @@ test('keeps a draft across discussion and screen changes and sends only on a non
   findButton('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
   expect(discussion().querySelector('button[aria-label="Apply suggestion"]')).toBeNull()
-  expect(buttonText('Create a proposal', discussion()).disabled).toBe(false)
-  expect(discussion().textContent).toContain('Nothing has been created')
+  expect(buttonText('Add this to the plan', discussion()).disabled).toBe(false)
   const text = 'First line\nSecond line'
   editMessage(text)
-  findButton('New discussion').click()
+  findButton('New conversation').click()
   await vi.waitFor(() => expect(discussion().querySelector('textarea')!.value).toBe(''))
-  expect(buttonText('Create a proposal', discussion()).disabled).toBe(true)
+  expect(discussion().querySelector('.talk-register')).toBeNull()
   buttonText(chatFields.text, discussion()).click()
   await vi.waitFor(() => expect(discussion().querySelector('textarea')!.value).toBe(text))
   findButton('Progress').click()
@@ -465,10 +495,10 @@ test('keeps a draft across discussion and screen changes and sends only on a non
   expect(send).toHaveBeenCalledTimes(1)
   expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'ask', id: expect.any(String),
     text, auto: false, thread: 'discussion', draft: false })
-  expect(buttonText('Create a proposal', discussion()).disabled).toBe(true)
+  expect(discussion().querySelector('.talk-register')).toBeNull()
 })
 
-test('creates a draft request after an answer, supports failed replies and dismisses a proposal without deleting the discussion', async () => {
+test('registers the discussion directly, retries a failed turn, and can dismiss an old proposal', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const plan = planOf(modernIndex(['turn', 'failed']), event(chatFields),
     event({ ...chatFields, id: 'failed', state: 'failed', reply: 'Temporary problem', text: 'Can we try again?' }))
@@ -482,20 +512,23 @@ test('creates a draft request after an answer, supports failed replies and dismi
   expect(retry.id).not.toBe('failed')
   mount(<View plan={planOf(modernIndex(['turn', retry.id]), event(chatFields), event({ ...chatFields, id: retry.id }))}
     access="available" send={send} />)
-  await vi.waitFor(() => expect(buttonText('Create a proposal', discussion()).disabled).toBe(false))
-  buttonText('Create a proposal', discussion()).click()
+  await vi.waitFor(() => expect(buttonText('Add this to the plan', discussion()).disabled).toBe(false))
+  buttonText('Add this to the plan', discussion()).click()
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
-  const proposal = JSON.parse(send.mock.calls[1][0])
-  expect(proposal).toMatchObject({ op: 'ask', thread: 'discussion', draft: true, auto: false })
-  const next = (state: string) => planOf(modernIndex(['turn', retry.id, proposal.id], [], 3), event(chatFields),
-    event({ ...chatFields, id: retry.id }), event({ ...chatFields, id: proposal.id, draft: true, state, rev: state === 'ready' ? 3 : 4, ops }))
+  const registration = JSON.parse(send.mock.calls[1][0])
+  expect(registration).toMatchObject({ op: 'ask', thread: 'discussion', draft: false, auto: false,
+    text: 'Based on our discussion, add the objectives, key results, roadmap items, and tasks we need to the plan.' })
+  const proposal = { id: 'old-proposal' }
+  const next = (state: string) => planOf(modernIndex(['turn', retry.id, registration.id, proposal.id], [], 3), event(chatFields),
+    event({ ...chatFields, id: retry.id }), event({ ...chatFields, id: registration.id, text: registration.text }),
+    event({ ...chatFields, id: proposal.id, draft: true, state, rev: state === 'ready' ? 3 : 4, ops }))
   mount(<View plan={next('ready')} access="available" send={send} />)
   await vi.waitFor(() => expect(buttonText('Back to discussion', discussion()).disabled).toBe(false))
   buttonText('Back to discussion', discussion()).click()
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
   expect(JSON.parse(send.mock.calls[2][0])).toEqual({ tcPlan: 1, op: 'dismiss', id: proposal.id })
   mount(<View plan={next('dismissed')} access="available" send={send} />)
-  await vi.waitFor(() => expect(buttonText('Create a proposal', discussion()).disabled).toBe(false))
+  await vi.waitFor(() => expect(buttonText('Add this to the plan', discussion()).disabled).toBe(false))
   expect(discussion().textContent).toContain(chatFields.text)
 })
 
@@ -521,10 +554,11 @@ test('selects nested dependencies and sends only the checked operation IDs once 
   await vi.waitFor(() => expect(apply.disabled).toBe(true))
   expect(send).toHaveBeenCalledTimes(1)
   expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'apply', id: 'draft', only: ['task', 'epic', 'objective'] })
-  expect(discussion().querySelector('[aria-current="step"]')?.textContent).toBe('Proposal')
+  expect(discussion().querySelector('.talk-review')).toBeTruthy()
   mount(<View plan={planOf(modernIndex(['turn', 'draft'], ['task'], 3), event(chatFields), latestTask(),
     event({ ...draft, rev: 3, state: 'applied', ops: ops.filter((op) => op.op !== 'addKr') }))} access="available" send={send} />)
-  await vi.waitFor(() => expect(discussion().querySelector('[aria-current="step"]')?.textContent).toBe('Create'))
+  await vi.waitFor(() => expect(discussion().querySelector('.talk-review')).toBeNull())
+  expect(discussion().querySelectorAll('.plan-proposal li')).toHaveLength(3)
 })
 
 test('starts and retries tasks in one click and waits for Bot receipts', async () => {
@@ -585,8 +619,8 @@ test('hides modern operations on old Bots and renders modern shared and demo dat
   mount(<View plan={planOf(index(1))} access="available" send={send} />)
   expect(findButton('Start a discussion')).toBeNull()
   expect(document.querySelector('.plan-task-section')).toBeNull()
-  expect(document.querySelector('#plan-chat[aria-label="Plan consultation"]')).toBeTruthy()
-  expect(document.querySelector('.plan-floating-actions button[aria-controls="plan-chat"]')).toBeTruthy()
+  expect(discussion().querySelector('textarea')).toBeNull()
+  expect(document.querySelector('.plan-floating-actions button[aria-controls="plan-discussion"]')).toBeTruthy()
   const plan = planOf(modernIndex(['draft'], ['task']), latestTask(), event({ ...chatFields, id: 'draft', draft: true, ops }))
   for (const access of ['demo', 'shared'] as const) {
     mount(<View plan={plan} access={access} send={send} />)
@@ -681,51 +715,108 @@ test('stops waiting after ten minutes and lets the user retry the same message',
   expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', text: chatFields.text, thread: chatFields.thread, draft: false })
 })
 
-test('the floating consultation labels its actions and submits the selected goal and auto setting', async () => {
+test('opens one chat on desktop without moving focus, and sends an objective-free starter in one click', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => Object.assign(new EventTarget(), { matches: true })))
   const send = vi.fn().mockResolvedValue(undefined)
-  const chat = { kind: 'chat', rev: 1, at, id: 'suggestion', objective: 'a', state: 'ready', auto: false,
-    text: 'Measure', reply: 'Use timings', ops: [{ op: 'editKr', id: 'speed', objective: 'a', cur: 3 }] }
-  mount(<View plan={planOf(index(1, ['a'], [], [chat.id]), objective('a', 1), event(chat))} access="available" send={send} />)
-  const panel = document.querySelector<HTMLElement>('#plan-chat')!
-  if (panel.hidden) findButton('Plan consultation').click()
-  await vi.waitFor(() => expect(panel.hidden).toBe(false))
-  expect(findButton('Apply suggestion').textContent).toBe('Apply')
-  expect(findButton('Dismiss suggestion').textContent).toBe('Dismiss')
-  const buttons = [...panel.querySelectorAll<HTMLButtonElement>('.plan-shortcuts button')]
-  expect(buttons.map((button) => button.textContent)).toEqual(['Measure', 'Missing KRs', 'Check plan'])
-  expect(buttons.every((button) => button.querySelector('svg'))).toBe(true)
-  const auto = panel.querySelector<HTMLInputElement>('input[type=checkbox]')!
-  auto.click()
-  buttons[1].click()
-  const input = panel.querySelector<HTMLInputElement>('.plan-title-form input')!
-  await vi.waitFor(() => expect(input.value).toBe('Which key results are missing?'))
-  submit(input.form!)
+  mount(<View plan={planOf(modernIndex())} access="available" send={send} />)
+  expect(discussion().hidden).toBe(false)
+  expect(document.activeElement).toBe(document.body)
+  expect(document.querySelectorAll('.roadmap section[role="dialog"]')).toHaveLength(1)
+  expect(discussion().querySelector('select, .talk-steps')).toBeNull()
+  expect(discussion().querySelector('.talk-starters h3')?.textContent).toBe('What would you like to achieve?')
+
+  const emptyEntry = document.querySelector<HTMLButtonElement>('.plan-empty button')!
+  emptyEntry.focus()
+  emptyEntry.click()
+  await vi.waitFor(() => expect(document.activeElement).toBe(discussion().querySelector('textarea')))
+  findButton('Add objective').click()
+  await vi.waitFor(() => expect(document.activeElement).toBe(discussion().querySelector('textarea')))
+  expect(discussion().querySelector('.plan-add-objective')).toBeNull()
+  const starter = discussion().querySelector<HTMLButtonElement>('.talk-examples button')!
+  starter.click()
   await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
-  expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ tcPlan: 1, op: 'ask', objective: 'a', text: buttons[1].title, auto: true })
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'ask', id: expect.any(String),
+    thread: expect.any(String), draft: false, auto: false, text: starter.textContent })
 })
 
-test('quotes a plan reply inside an ask command and keeps the consultation text only', async () => {
+test('keeps one-shot replies and pending task suggestions in one actionable history entry', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
-  const chat = { kind: 'chat', rev: 1, at, id: 'tip', objective: 'a', state: 'ready', auto: false,
-    text: 'Measure', reply: 'Check the median', ops: [] }
-  mount(<View plan={planOf(index(1, ['a'], [], [chat.id]), objective('a', 1), event(chat))} access="available" send={send} />)
-  const panel = document.querySelector<HTMLElement>('#plan-chat')!
-  if (panel.hidden) findButton('Plan consultation').click()
-  await vi.waitFor(() => expect(panel.hidden).toBe(false))
-  expect(panel.querySelectorAll('.wb-resize')).toHaveLength(8)
-  expect(panel.querySelector<HTMLButtonElement>('.plan-attach')!.disabled).toBe(true)
-  const replies = panel.querySelectorAll<HTMLButtonElement>('.wb-reply')
+  const { thread: _thread, draft: _draft, refs: _refs, ...legacy } = chatFields
+  const suggestion = { ...legacy, id: 'suggestion', text: 'Task evaluation', reply: 'Follow-up work remains.', ops: [ops[0]] }
+  const history = { ...legacy, id: 'history', text: 'Earlier question', reply: 'Earlier reply' }
+  const renderPlan = (row = suggestion) => mount(<View plan={planOf(modernIndex(['turn', 'history', 'suggestion']),
+    event(chatFields), event(history), event(row))} access="available" send={send} />)
+  renderPlan()
+  if (discussion().hidden) findButton('Plan chat').click()
+  const legacyEntry = discussion().querySelector<HTMLButtonElement>('.talk-legacy')!
+  expect(legacyEntry.textContent).toBe('Earlier consultations1')
+  legacyEntry.click()
+  await vi.waitFor(() => expect(discussion().textContent).toContain('Earlier reply'))
+  expect(discussion().textContent).toContain('Investigate playback')
+  expect(discussion().querySelector('textarea')).toBeNull()
+  expect(findButton('Dismiss suggestion').disabled).toBe(false)
+  findButton('Apply suggestion').click()
+  await vi.waitFor(() => expect(findButton('Apply suggestion').disabled).toBe(true))
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'apply', id: 'suggestion' })
+  renderPlan({ ...suggestion, rev: 3, state: 'applied' })
+  await vi.waitFor(() => expect(legacyEntry.textContent).toBe('Earlier consultations'))
+  expect(discussion().querySelector('.plan-proposal h3')?.textContent).toBe('Added to the plan')
+  buttonText('New conversation', discussion()).click()
+  await vi.waitFor(() => expect(document.activeElement).toBe(discussion().querySelector('textarea')))
+})
+
+test('opens the same chat from the floating button on narrow screens and restores keyboard focus', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => Object.assign(new EventTarget(), { matches: false })))
+  mount(<View plan={planOf(modernIndex())} access="available" send={vi.fn()} />)
+  expect(discussion().hidden).toBe(true)
+  const toggle = findButton('Plan chat')
+  toggle.focus()
+  toggle.click()
+  await vi.waitFor(() => expect(document.activeElement).toBe(discussion().querySelector('h2')))
+  expect(toggle.getAttribute('aria-controls')).toBe(discussion().id)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(discussion().querySelector('textarea')?.disabled).toBe(false)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await vi.waitFor(() => expect(discussion().hidden).toBe(true))
+  expect(document.activeElement).toBe(toggle)
+})
+
+test('opens context from Discuss this and sends without the objective after removing the chip', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const modern = event({ kind: 'index', rev: 2, objectives: ['a'], epics: [], chats: [], tasks: [] })
+  mount(<View plan={planOf(modern, objective('a', 1, 'Improve search'))} access="available" send={send} />)
+  findButton('Objective details').click()
+  await vi.waitFor(() => expect(buttonText('Discuss this', document.querySelector('.plan-objective')!)).toBeTruthy())
+  buttonText('Discuss this', document.querySelector('.plan-objective')!).click()
+  await vi.waitFor(() => expect(discussion().querySelector('.talk-context')?.textContent).toBe('About “Improve search”'))
+  expect(document.activeElement).toBe(discussion().querySelector('textarea'))
+  findButton('Remove conversation context').click()
+  await vi.waitFor(() => expect(discussion().querySelector('.talk-context')).toBeNull())
+  const input = editMessage('Make search easier to use.')
+  await vi.waitFor(() => expect(discussion().querySelector<HTMLButtonElement>('button[aria-label="Send request"]')!.disabled).toBe(false))
+  keyMessage(input, { ctrlKey: true })
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(JSON.parse(send.mock.calls[0][0])).not.toHaveProperty('objective')
+  expect(JSON.parse(send.mock.calls[0][0]).text).toBe('Make search easier to use.')
+})
+
+test('quotes a threaded reply when sending a follow-up', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  mount(<View plan={planOf(modernIndex(['turn']), event(chatFields))} access="available" send={send} />)
+  findButton('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  const replies = discussion().querySelectorAll<HTMLButtonElement>('.wb-reply')
   expect(replies).toHaveLength(2)
   replies[1].click()
-  const input = panel.querySelector<HTMLInputElement>('.plan-title-form input')!
-  await vi.waitFor(() => expect(panel.querySelector('.wb-quote-bar')?.textContent).toBe(chat.reply))
-  expect(document.activeElement).toBe(input)
-  editInput(input, 'Over how many days?')
-  await vi.waitFor(() => expect(input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false))
-  submit(input.form!)
+  await vi.waitFor(() => expect(discussion().querySelector('.wb-quote-bar')?.textContent).toBe(chatFields.reply))
+  expect(document.activeElement).toBe(discussion().querySelector('textarea'))
+  const input = editMessage('Over how many days?')
+  await vi.waitFor(() => expect(discussion().querySelector<HTMLButtonElement>('button[aria-label="Send request"]')!.disabled).toBe(false))
+  keyMessage(input, { ctrlKey: true })
   await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
-  expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', objective: 'a', text: '> Check the median\nOver how many days?' })
-  await vi.waitFor(() => expect(panel.querySelector('.wb-quote-bar')).toBeNull())
+  expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', thread: 'discussion', draft: false,
+    text: '> Measure first frame timing.\nOver how many days?' })
+  await vi.waitFor(() => expect(discussion().querySelector('.wb-quote-bar')).toBeNull())
 })
 
 test('plan chat attaches files only when the Bot advertises support', async () => {
@@ -738,22 +829,21 @@ test('plan chat attaches files only when the Bot advertises support', async () =
   expect(attach().title).toContain('requires bot support')
   mount(<View plan={indexed(true)} access="available" send={send} attachments={limits} />)
   await vi.waitFor(() => expect(attach().disabled).toBe(false))
-  const picker = document.querySelector<HTMLInputElement>('.plan-chat input[type=file]')!
+  const picker = document.querySelector<HTMLInputElement>('.talk-compose input[type=file]')!
   const pick = (files: File[]) => {
     Object.defineProperty(picker, 'files', { value: files, configurable: true })
     picker.dispatchEvent(new Event('change', { bubbles: true }))
   }
   pick([new File(['far too long a file'], 'big.txt')])
-  await vi.waitFor(() => expect(document.querySelector('.plan-chat [role=alert]')).not.toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('.talk-compose [role=alert]')).not.toBeNull())
   const file = new File(['ok'], 'note.txt')
   pick([file])
-  await vi.waitFor(() => expect(document.querySelector('.plan-chat .request-file')?.textContent).toContain('note.txt'))
-  const form = document.querySelector<HTMLFormElement>('.plan-chat-compose')!
-  editInput(form.querySelector<HTMLInputElement>('input:not([type=file])')!, 'Review this file')
-  await vi.waitFor(() => expect(form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(false))
-  submit(form)
+  await vi.waitFor(() => expect(document.querySelector('.talk-compose .request-file')?.textContent).toContain('note.txt'))
+  const input = editMessage('Review this file')
+  await vi.waitFor(() => expect(discussion().querySelector<HTMLButtonElement>('button[aria-label="Send request"]')!.disabled).toBe(false))
+  keyMessage(input, { ctrlKey: true })
   await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.stringContaining('"op":"ask"'), [file]))
-  await vi.waitFor(() => expect(document.querySelector('.plan-chat .request-file')).toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('.talk-compose .request-file')).toBeNull())
 })
 
 test('marks objectives and key results changed by an applied AI proposal for a day', () => {
@@ -769,8 +859,11 @@ test('plan chats keep the reading position across updates and follow only from t
   const rows = [event({ ...chatFields, thread: '' }), event(other)]
   const show = (...changed: LivetailEvent[]) => mount(<View plan={planOf(modernIndex(['turn', 'other']), ...rows, ...changed)} access="available" send={vi.fn()} />)
   show()
-  const log = document.querySelector<HTMLElement>('#plan-chat .plan-chat-log')!
-  expect(document.querySelector<HTMLElement>('#plan-chat')!.hidden).toBe(false)
+  if (discussion().hidden) findButton('Plan chat').click()
+  discussion().querySelector<HTMLButtonElement>('.talk-legacy')!.click()
+  await vi.waitFor(() => expect(discussion().querySelector('.talk-legacy')?.getAttribute('aria-current')).toBe('true'))
+  const log = discussion().querySelector<HTMLElement>('.plan-chat-log')!
+  expect(discussion().hidden).toBe(false)
   Object.defineProperties(log, { scrollHeight: { value: 500 }, clientHeight: { value: 100 } })
   log.scrollTop = 400
   log.dispatchEvent(new Event('scroll'))

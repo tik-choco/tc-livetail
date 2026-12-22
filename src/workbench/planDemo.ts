@@ -13,7 +13,7 @@ export function planDemoEvents(now: number): Event[] {
       kr('redo', '差し戻しの割合', 20, 14, 8, '%'),
     ]],
     ['mobile', 'モバイルで画面共有を使いやすくする', [
-      kr('start', '再生が始まるまでの時間', 6, 5, 2, '秒'),
+      kr('start', '再生が始まるまでの時間', 6, 5, 2, '秒', '初回フレームの計測ログ'),
       kr('testers', '試用者からの回答数', 0, 2, 12, '件'),
       kr('phones', '動作確認済みの端末', 0, 2, 8, '台'),
     ]],
@@ -72,7 +72,9 @@ export function planDemoEvents(now: number): Event[] {
       refs: ['example/screen-share: docs/playback.md', 'example/screen-share: src/player/metrics.ts'],
     }),
     add({
-      ...discussion, id: 'talk-2', thread: 'mobile-talk', objective: 'mobile', text: '試用時には何を記録すればいい？',
+      ...discussion, id: 'talk-2', thread: 'mobile-talk', objective: 'mobile', state: 'applied',
+      text: '初回表示時間の測り方を計画に登録してください。',
+      ops: [{ op: 'editKr', id: 'start', objective: 'mobile', source: '初回フレームの計測ログ' }],
       reply: '次の項目を記録しましょう。\n\n- 端末と回線\n- **初回表示までの時間**\n- 再接続の成否\n\n> 試用者の回答も合わせると、時間が長い場合に実際にどんな不便があったか確認できます。',
       refs: ['example/screen-share: docs/trial.md'],
     }),

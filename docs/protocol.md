@@ -261,7 +261,9 @@ Activity is separate from work transitions and metrics. Missing optional fields 
 
 A completed investigation can offer an optional follow-up request to implement the findings. In the plan view, clicking **Start task** sends `startTask` immediately. The demo offers a preview of the task details.
 
-For a clear request in a threaded `ask` with `draft: false`, the Bot can update the plan and start work directly. It returns a chat with `state: "applied"`, `draft: false`, and the applied plan operations in `ops`. When it only starts work, `ops` is `[]`. The discussion displays the reply and stays open for further messages.
+For a clear request in a threaded `ask` with `draft: false`, the Bot can update the plan and start work directly. It returns a chat with `state: "applied"`, `draft: false`, and the applied plan operations in `ops`. When it only starts work, `ops` is `[]`. The discussion displays the reply and lists registered changes from `ops`. The **Add this to the plan** button sends another `ask` with `draft: false` in the same thread. The browser also keeps earlier `draft: true` proposals available for review and groups consultations without a thread under **Earlier consultations**.
+
+In a proposal or applied reply, `ops` supports `addObjective`, `editObjective`, `addKr`, `editKr`, `addEpic`, `editEpic`, `addTask`, and `editTask`. Edit operations use the same fields as their corresponding plan commands. In particular, `editKr` accepts `base` and a numeric or null `cur`. The browser skips unrecognized operations while displaying the rest of the reply.
 
 ### Reply options
 
