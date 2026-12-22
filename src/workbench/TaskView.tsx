@@ -10,6 +10,7 @@ import { costOf, dash, eventKind, eventType, failureInfo, isUsage, milestones, m
 import { Icon } from './Icon'
 import { failureName, outcomeName, phaseLabel, stageIcon, useWorkbenchFormats, workerElapsed, workerName } from './presentation'
 import { StepList } from './StepList'
+import { rowKey } from './useStickyScroll'
 
 const standardSteps = ['research', 'review', 'working', 'verifying', ...milestones] as const
 const stageGroups = new Map<string, string>([
@@ -110,7 +111,7 @@ export const EventList = memo(function EventList({ rows, settings, detail = fals
   const format = useWorkbenchFormats()
   if (!rows.length) return <p class="wb-empty">{t('workbench.noEvents')}</p>
   return <ol class={detail ? 'wb-events wb-detail-events' : 'wb-events'} aria-label={t('workbench.recent')}>
-    {rows.map((row, index) => {
+    {rows.map((row) => {
       const { data } = row.event
       const usage = isUsage(row, settings)
       const type = usage ? undefined : eventType(row, settings)
@@ -138,7 +139,7 @@ export const EventList = memo(function EventList({ rows, settings, detail = fals
         failureName(failure.label, t) || undefined].filter(Boolean).join(' · ')
       const icon = usage ? 'intake' : outcome === 'succeeded' ? 'end'
         : failure.blocked || outcome === 'failed' ? 'blocked' : stageIcon(stage ?? type)
-      return <li key={index}>
+      return <li key={rowKey(row)}>
         {detail && <span class="wb-stage-icon" data-tone={icon}><Icon name={icon} /></span>}
         <time dateTime={new Date(row.at).toISOString()}>{format.time.format(row.at)}</time>
         <span class="wb-event-label">{label}{annotation && <small>{annotation}</small>}</span>

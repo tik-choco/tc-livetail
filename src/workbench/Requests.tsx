@@ -1,5 +1,5 @@
 import { memo } from 'preact/compat'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { preview, type AttachmentLimits, type SendRequest } from '../attachments'
 import { AttachmentChips, RequestForm } from '../components/RequestForm'
 import { useFormats, useT } from '../lib/i18n'
@@ -9,6 +9,7 @@ import { ChatTabs, ReleaseStrip, useUnread, type ChatHistory, type ChatTarget } 
 import { excerpt, QuotedMessage, ReplyButton } from './MessageReply'
 import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
+import { useStickyScroll } from './useStickyScroll'
 import { CopyMessage } from './CopyMessage'
 import type { RepositoryRecord, Task } from './data'
 import { repoName, taskIcon, useWorkbenchFormats } from './presentation'
@@ -74,7 +75,6 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   const t = useT()
   const { time } = useFormats()
   const format = useWorkbenchFormats()
-  const thread = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => {
     toggle?.(false)
@@ -84,7 +84,6 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   useLayoutEffect(() => {
     if (open && toggle) windowRef.current?.querySelector<HTMLElement>('#chat-tab')?.focus({ preventScroll: true })
   }, [open, toggle, windowRef])
-  const follow = useRef(true)
   const replies = useMemo(researchFollowUps, [session])
   const replySelection = useReplySelection(session)
   const latestReply = messages.findLast((message) => message.from === 'bot')
@@ -113,25 +112,20 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   const { count, unread } = useUnread(conversations, shown, session, open, replaying)
   const [page, setPage] = useState<{ chat?: string; repo?: string; limit: number }>({ limit: pageSize })
   const limit = page.chat === selected && page.repo === repo ? page.limit : pageSize
-  const older = Math.max(0, shown.length - limit)
+  const view = JSON.stringify([repo, selected])
+  const scroll = useStickyScroll<HTMLDivElement>({ view, open, stick: access !== 'demo', jump: access !== 'demo' || !!(selected || repo) })
+  const first = useRef<{ view: string; key?: string }>()
+  // New messages must not push out the ones being read further up.
+  const held = !scroll.following() && first.current?.view === view
+    ? shown.findIndex(({ key }) => key === first.current?.key) : -1
+  const latest = Math.max(0, shown.length - limit)
+  const older = held < 0 ? latest : Math.min(latest, held)
+  useLayoutEffect(() => { first.current = { view, key: shown[older]?.key } })
   const olderLabel = t('workbench.olderMessages', { count: format.count(older) })
-  const fromBottom = useRef<number>()
   const chats = useMemo(() => [...threads.values()].filter((thread) => !repo || thread.repo === repo)
     .sort((a, b) => b.entries.at(-1)!.at - a.entries.at(-1)!.at), [threads, repo])
-  useLayoutEffect(() => {
-    const el = thread.current
-    if (el && fromBottom.current !== undefined) el.scrollTop = el.scrollHeight - fromBottom.current
-    fromBottom.current = undefined
-  }, [limit])
-  useLayoutEffect(() => {
-    follow.current = true
-    if (open && thread.current && (selected || repo)) thread.current.scrollTop = thread.current.scrollHeight
-  }, [selected, repo, open])
   const [, update] = useState(0)
   const redraw = () => update((value) => value + 1)
-  useEffect(() => {
-    if (open && thread.current && follow.current && access !== 'demo') thread.current.scrollTop = thread.current.scrollHeight
-  }, [entries, messages, access, selected, repo, open])
   const reason = access === 'demo' ? t('workbench.requestDemo')
     : access === 'shared' ? t('workbench.requestShared')
     : access === 'unavailable' ? t('workbench.requestUnavailable') : undefined
@@ -164,12 +158,11 @@ export const Requests = memo(function Requests({ access, session, attachments, c
       <strong class="wb-ellipsis" title={chatLabel(selected)}>{chatTitle(selected)}</strong>
     </div>}
     <div id="chat-panel" role="tabpanel" aria-labelledby="chat-tab">
-      <div class="wb-thread" ref={thread} role="log" aria-label={t('requests.label')} tabIndex={0}
-        onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
+      <div class="wb-thread" ref={scroll.ref} role="log" aria-label={t('requests.label')} tabIndex={0}
+        onScroll={scroll.onScroll}>
         {older > 0 && <button type="button" class="wb-older" title={olderLabel} aria-label={olderLabel} onClick={() => {
-          const el = thread.current
-          fromBottom.current = el ? el.scrollHeight - el.scrollTop : undefined
-          setPage({ chat: selected, repo, limit: limit + pageSize })
+          scroll.hold()
+          setPage({ chat: selected, repo, limit: shown.length - older + pageSize })
         }}><Icon name="collapse" /> {olderLabel}</button>}
         {shown.slice(older).map((entry) => {
           const { key, at, message, files } = entry
@@ -214,7 +207,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
     </div>
   </>
   const form = <RequestForm key={session} open={open} available={access === 'available'} request={send} attachments={attachments}
-    prefix={prefix} route={JSON.stringify([repo, selected])} attachReason={attachReason}
+    prefix={prefix} route={view} attachReason={attachReason}
     placeholder={selected ? t('workbench.taskChatPlaceholder') : repo
       ? t('workbench.repoPlaceholder', { repo: repoName(repo)! }) : t('workbench.requestPlaceholder')} reason={reason}
     shortcuts={quick.map(([key, name, label]) => ({ text: t(`workbench.${key}`), label: t(`workbench.${label}`), icon: <Icon name={name} size={16} /> }))}>

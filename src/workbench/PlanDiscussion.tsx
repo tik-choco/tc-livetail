@@ -11,6 +11,7 @@ import { discussionTimeout, planLimits, planText, selectProposal, type Chat, typ
 import { ReplyOptions, useReplySelection } from './ReplyOptions'
 import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
+import { useStickyScroll } from './useStickyScroll'
 
 export type DiscussionEntry = { id: string; objective?: string; context?: string }
 type Ask = Extract<PlanCommand, { op: 'ask' }>
@@ -88,7 +89,6 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
   const sending = useRef(false)
   const focusComposer = useRef(false)
   const composer = useRef<HTMLTextAreaElement>(null)
-  const log = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
   const threads = new Map<string, Chat[]>()
@@ -126,9 +126,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
     if (focusComposer.current) composer.current?.focus({ preventScroll: true })
     focusComposer.current = false
   }, [thread])
-  useLayoutEffect(() => {
-    if (open && active && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [open, active, thread, lastTurn, awaiting, proposal])
+  const scroll = useStickyScroll<HTMLDivElement>({ view: thread, open: open && active })
   useEffect(() => {
     if (!open || !active || !isWaiting) return
     const timer = window.setInterval(() => setClock(Date.now()), 1000)
@@ -157,6 +155,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
       ...(selectedObjective ? { objective: selectedObjective } : {}) }
     const at = Date.now()
     sending.current = true
+    scroll.follow()
     try {
       const ok = await actions.submit(command)
       if (ok || !previous) setAttempts((current) => ({ ...current, [thread]: { command, accepted: ok, at } }))
@@ -223,7 +222,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
             disabled={busy} onClick={() => setDeleteOpen(true)} />}
         </div>
         {proposal ? <ProposalReview key={`${proposal.id}:${proposal.rev}`} chat={proposal} plan={plan} actions={actions} /> : <>
-          <div class="plan-chat-log" ref={log} role="log" aria-label={t('plan.discussion')} tabIndex={0}>
+          <div class="plan-chat-log" ref={scroll.ref} onScroll={scroll.onScroll} role="log" aria-label={t('plan.discussion')} tabIndex={0}>
             {!turns.length && !awaiting && <p class="plan-muted">{t('plan.chatEmpty')}</p>}
             {turns.map((chat) => {
               const failed = chat.state === 'failed' || (chat.state === 'pending' && now - chat.at >= discussionTimeout)

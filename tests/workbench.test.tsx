@@ -1274,3 +1274,27 @@ test('real Bot records get request titles, readable quota windows and failure na
   await vi.waitFor(() => expect(document.querySelector('.rv-list [aria-pressed=true]')?.textContent).toContain('web'))
   expect(new URLSearchParams(location.search).get('screen')).toBe('review')
 })
+
+test('new messages do not push out or move the ones being read further up', async () => {
+  const events = Array.from({ length: 30 }, (_, i) => chatMessage(40 - i, `m${i}`, 'user', `Message ${i}`))
+  const show = () => mount(<Workbench frame={frameFor(events)} theme="dark" changeTheme={vi.fn()} controls={null}
+    requests={{ session: 0, access: 'available', send: vi.fn(), entries: [] }} />)
+  show()
+  await toggleChat()
+  const thread = document.querySelector<HTMLElement>('.wb-thread')!
+  const texts = () => [...thread.querySelectorAll('.wb-message > p')].map(({ textContent }) => textContent)
+  Object.defineProperties(thread, { scrollHeight: { value: 500 }, clientHeight: { value: 100 } })
+  thread.scrollTop = 50
+  thread.dispatchEvent(new Event('scroll'))
+  events.push(chatMessage(2, 'new', 'bot', 'New'))
+  show()
+  expect(texts()[0]).toBe('Message 18')
+  expect(thread.querySelectorAll('.wb-message')).toHaveLength(13)
+  expect(thread.scrollTop).toBe(50)
+  thread.scrollTop = 400
+  thread.dispatchEvent(new Event('scroll'))
+  events.push(chatMessage(1, 'newer', 'bot', 'Newer'))
+  show()
+  expect(thread.querySelectorAll('.wb-message')).toHaveLength(12)
+  expect(thread.scrollTop).toBe(500)
+})

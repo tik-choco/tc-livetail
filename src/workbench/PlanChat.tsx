@@ -11,6 +11,7 @@ import { ObjectiveSelect, PlanButton, PlanForm, planId, type PlanActions } from 
 import { planLimits, planText, type Chat, type Epic, type Objective, type Proposal } from './plan'
 import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
+import { useStickyScroll } from './useStickyScroll'
 
 const shortcuts = [['quickMeasure', 'ruler'], ['quickMissing', 'addCircle'], ['quickRoadmap', 'calendar']] as const
 
@@ -87,16 +88,12 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
   }
   const [auto, setAuto] = useState(false)
   const id = useRef<string>()
-  const log = useRef<HTMLDivElement>(null)
   const wasOpen = useRef(open)
   const composer = useRef<HTMLInputElement>(null)
   const selected = objectives.some((item) => item.id === objective) ? objective : ''
   const disabled = !!actions.reason || actions.sending
   const shown = selected ? chats.filter((chat) => chat.objective === selected) : chats
-  useEffect(() => {
-    const thread = log.current
-    if (open && active && thread) thread.scrollTop = thread.scrollHeight
-  }, [open, active, chats, selected])
+  const scroll = useStickyScroll<HTMLDivElement>({ view: selected, open: open && active })
   useEffect(() => {
     if (open && active && !wasOpen.current) windowRef.current?.focus({ preventScroll: true })
     wasOpen.current = open
@@ -127,7 +124,7 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
         id.current = undefined
       }} />
     </header>
-    <div class="plan-chat-log" ref={log} role="log" aria-label={t('plan.chat')} tabIndex={0}>
+    <div class="plan-chat-log" ref={scroll.ref} onScroll={scroll.onScroll} role="log" aria-label={t('plan.chat')} tabIndex={0}>
       {shown.map((chat, index) => {
         const waiting = actions.waiting.some((item) => item.key === `chats:${chat.id}`)
         return <article key={chat.id} class="plan-chat-entry">
@@ -157,6 +154,7 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
     {creating || <PlanForm className="plan-chat-compose" disabled={disabled} label={t('plan.chat')} save={() => {
       if (!draft.trim() || tooLong) return
       id.current ??= planId()
+      scroll.follow()
       void actions.submit({ op: 'ask', id: id.current, ...(selected ? { objective: selected } : {}), text: message, auto }, files).then((ok) => {
         if (ok) { setDraft(''); setFiles([]); setQuote(undefined); id.current = undefined }
       })

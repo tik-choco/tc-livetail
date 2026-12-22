@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { TimedEvent } from '../entities'
 import { useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
@@ -15,6 +15,7 @@ import { Allocation, type ProviderActivity } from './Telemetry'
 import { EventList } from './TaskView'
 import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
+import { rowKey, useStickyScroll } from './useStickyScroll'
 
 const roleIcons = { user: 'discord', ai: 'intake', tool: 'working', out: 'out', sys: 'queue' } as const
 
@@ -45,17 +46,11 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   const format = useWorkbenchFormats()
   const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close)
   const closeButton = useRef<HTMLButtonElement>(null)
-  const body = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
   const [linksOpen, setLinksOpen] = useState(false)
   const canLink = task && !worker && !report && epics.some(({ canLink }) => canLink) && runId(task.runId)
   const hasSteps = !!(task && !worker && !report && steps?.length)
   useEffect(() => { closeButton.current?.focus({ preventScroll: true }) }, [])
-  useLayoutEffect(() => {
-    if (body.current && logs?.length && !worker && !report && follow.current && task?.status === 'run') {
-      body.current.scrollTop = body.current.scrollHeight
-    }
-  }, [hasSteps, logs, report, task?.status, worker])
+  const scroll = useStickyScroll<HTMLDivElement>({ view: '', stick: !!logs?.length && !worker && !report && task?.status === 'run' })
 
   const id = system?.id ?? 'queue'
   const title = worker ? workerName(worker, t) : report ? t('workbench.researchReport') : task?.title
@@ -126,13 +121,13 @@ export function Details({ task, worker, report, system, settings, now, close, sh
       <summary>{t('workbench.actions')}</summary>
       <StepList steps={steps} task={task} now={now} />
     </details>}
-    <div class="wb-detail-log" ref={body} tabIndex={0} role={logs?.length && !worker && !report ? 'log' : 'region'}
+    <div class="wb-detail-log" ref={scroll.ref} tabIndex={0} role={logs?.length && !worker && !report ? 'log' : 'region'}
       aria-label={t(id === 'balancer' ? 'workbench.quota' : 'workbench.activity')}
-      onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
+      onScroll={scroll.onScroll}>
       {id === 'balancer' ? <Allocation data={quota} activity={providerActivity} />
         : worker ? worker.state === 'running' && <Activity time={worker.at} />
         : report ? report.reply ? <Markdown class="wb-report-text" text={report.reply.text} /> : last !== undefined && <Activity time={last} />
-        : logs?.length ? <ol class="wb-work-log">{logs.map((entry, index) => <li key={index} data-role={entry.role}>
+        : logs?.length ? <ol class="wb-work-log">{logs.map((entry) => <li key={rowKey(entry)} data-role={entry.role}>
           <span class="wb-log-icon" title={t(`workbench.role_${entry.role}`)} aria-label={t(`workbench.role_${entry.role}`)}>
             <Icon name={roleIcons[entry.role]} size={13} />
           </span>

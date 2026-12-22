@@ -61,12 +61,21 @@ export function ChatTabs({ history, records, tasks, repo, select, unread, open }
     return ['', ...[...activity.keys()].sort((a, b) => activity.get(b)! - activity.get(a)!)]
   }, [history, records, tasks, repo])
   const active = repo ?? ''
+  const revealed = useRef<string>()
+  const inView = useRef(true)
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open) {
+      revealed.current = undefined
+      return
+    }
+    // Activity reorders the tabs. Follow the selected one unless the reader scrolled it out of view.
+    if (revealed.current !== active) inView.current = true
+    revealed.current = active
     const el = list.current
     const current = el?.querySelector<HTMLElement>('[aria-selected=true]')
     if (!el || !current) return
     const reveal = () => {
+      if (!inView.current) return
       const right = current.offsetLeft + current.offsetWidth
       if (current.offsetLeft < el.scrollLeft) el.scrollLeft = current.offsetLeft
       else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth
@@ -76,7 +85,11 @@ export function ChatTabs({ history, records, tasks, repo, select, unread, open }
     observer.observe(el)
     return () => observer.disconnect()
   }, [active, tabs, open])
-  return <div class="wb-chat-tabs" role="tablist" ref={list} aria-label={t('workbench.repository')} onKeyDown={(event) => {
+  return <div class="wb-chat-tabs" role="tablist" ref={list} aria-label={t('workbench.repository')} onScroll={({ currentTarget: el }) => {
+    const current = el.querySelector<HTMLElement>('[aria-selected=true]')
+    if (current) inView.current = current.offsetLeft >= el.scrollLeft - 1
+      && current.offsetLeft + current.offsetWidth <= el.scrollLeft + el.clientWidth + 1
+  }} onKeyDown={(event) => {
     const index = tabs.indexOf(active)
     const next = event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
       : event.key === 'ArrowRight' ? (index + 1) % tabs.length

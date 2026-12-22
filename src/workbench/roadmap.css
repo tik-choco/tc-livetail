@@ -159,7 +159,7 @@
 .roadmap .plan-grip { flex: 1; cursor: grab; touch-action: none; align-self: stretch; align-content: center; color: var(--tv-mu); }
 .roadmap .plan-auto { font-size: 12px; display: flex; gap: 6px; align-items: center; color: var(--c52); }
 .roadmap .plan-auto input { width: 16px; height: 16px; margin: 0; accent-color: var(--wb-accent); }
-.roadmap .plan-chat-log { flex: 1; overflow: auto; padding: 14px 16px; }
+.roadmap .plan-chat-log { overflow-anchor: none; flex: 1; overflow: auto; padding: 14px 16px; }
 .roadmap .plan-chat-entry { display: flex; flex-direction: column; align-items: start; gap: 4px; margin-bottom: 12px; }
 .roadmap .plan-chat-entry time { align-self: end; font: 11px Inter, system-ui, sans-serif; color: var(--tv-mu); }
 .roadmap :is(.plan-question, .plan-answer) { max-width: 92%; line-height: 20px; padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }

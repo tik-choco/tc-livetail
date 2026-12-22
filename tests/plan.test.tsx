@@ -763,3 +763,26 @@ test('marks objectives and key results changed by an applied AI proposal for a d
   expect([...updated]).toEqual([['o', new Set(['k'])], ['new', new Set()]])
   expect(updatedByAi([chat({ ops: edits })], 1000 + 24 * 60 * 60_000).size).toBe(0)
 })
+
+test('plan chats keep the reading position across updates and follow only from the bottom', async () => {
+  const other = { ...chatFields, thread: '', id: 'other' }
+  const rows = [event({ ...chatFields, thread: '' }), event(other)]
+  const show = (...changed: LivetailEvent[]) => mount(<View plan={planOf(modernIndex(['turn', 'other']), ...rows, ...changed)} access="available" send={vi.fn()} />)
+  show()
+  const log = document.querySelector<HTMLElement>('#plan-chat .plan-chat-log')!
+  expect(document.querySelector<HTMLElement>('#plan-chat')!.hidden).toBe(false)
+  Object.defineProperties(log, { scrollHeight: { value: 500 }, clientHeight: { value: 100 } })
+  log.scrollTop = 400
+  log.dispatchEvent(new Event('scroll'))
+  // The update arrives before the scroll event.
+  log.scrollTop = 390
+  show()
+  expect(log.scrollTop).toBe(390)
+  show(event({ ...other, rev: 3, reply: 'Changed reply' }))
+  expect(log.textContent).toContain('Changed reply')
+  expect(log.scrollTop).toBe(390)
+  log.scrollTop = 400
+  log.dispatchEvent(new Event('scroll'))
+  show()
+  expect(log.scrollTop).toBe(500)
+})
