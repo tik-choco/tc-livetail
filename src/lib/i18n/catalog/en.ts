@@ -360,6 +360,8 @@ export default {
     sending: "Sending…",
     accepted: "Request accepted.",
     failed: "Couldn’t send the request. Please try again.",
+    replyOptions: "Reply options",
+    optionSelected: "{label} (selected)",
   },
   demo: {
     loadJsonl: "Load JSONL",

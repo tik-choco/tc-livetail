@@ -660,6 +660,10 @@
 .workbench .wb-message:first-child { margin-top: 0; }
 .workbench .wb-message[data-from="bot"] { justify-items: start; }
 .workbench .wb-message-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.workbench .wb-reply-options { min-width: 0; max-width: 100%; }
+.workbench .wb-reply-options button { max-width: 100%; overflow-wrap: anywhere; }
+.workbench .wb-reply-options button[aria-pressed="true"] { opacity: 1; border-color: var(--wb-accent); }
+.workbench .wb-reply-options small { color: var(--st-blocked); }
 .workbench .wb-approve { background: var(--wb-accent); color: var(--wb-accent-ink); border-color: var(--wb-accent); }
 .workbench .wb-approve:enabled:hover { background: color-mix(in srgb, var(--wb-accent) 85%, var(--tv-fg)); }
 .workbench .wb-message-task {

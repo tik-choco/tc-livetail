@@ -360,6 +360,8 @@ export default {
     sending: "送信中…",
     accepted: "依頼を受け付けました。",
     failed: "送信できませんでした。もう一度お試しください。",
+    replyOptions: "返信の選択肢",
+    optionSelected: "{label}（選択済み）",
   },
   demo: {
     loadJsonl: "JSONL を読み込む",

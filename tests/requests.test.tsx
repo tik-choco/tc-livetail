@@ -495,3 +495,51 @@ test('keeps local attachment previews when an echoed message replaces the origin
   expect(entries).toHaveLength(1)
   expect(entries[0]).toMatchObject({ text: 'Review', message: { id: 'echo' }, files })
 })
+
+test('submits only current Bot reply choices and locks the selected choice after request acceptance', async () => {
+  const wire = await mountPaired()
+  await wire.emit({ ...initialView, settings: { layout: 'workbench' }, requests: true })
+  const reply = (id: string, at: number, options?: { label: string; text: string }[]) => ({
+    at, data: { type: 'message', at: new Date(at).toISOString(), message: { id, from: 'bot', text: id, options } },
+  })
+  const now = Date.now()
+  await wire.emit({ t: 'events', cursor: 2, events: [
+    reply('previous', now - 1000, [{ label: 'Old', text: 'Old reply' }]),
+    reply('current', now, [{ label: 'Investigate', text: 'Please investigate.' }, { label: 'Defer', text: 'Please defer.' }]),
+  ] })
+  expect(await wire.read()).toEqual({ t: 'ack', cursor: 2 })
+  const choice = (text: string) => document.querySelector<HTMLButtonElement>(`.wb-reply-options button[title="${text}"]`)!
+  const current = () => choice('Please investigate.')
+  const other = () => choice('Please defer.')
+  await vi.waitFor(() => expect(current().disabled).toBe(false))
+  expect(choice('Old reply').disabled).toBe(true)
+  choice('Old reply').click()
+  current().click()
+  other().click()
+  const request = await wire.read()
+  expect(request).toMatchObject({ t: 'request', text: 'Please investigate.' })
+  await vi.waitFor(() => {
+    expect(current().disabled).toBe(true)
+    expect(other().disabled).toBe(true)
+    expect(current().getAttribute('aria-pressed')).toBe('false')
+  })
+  await wire.emit({ t: 'request_result', id: request.id, ok: false })
+  await vi.waitFor(() => {
+    expect(current().disabled).toBe(false)
+    expect(other().disabled).toBe(false)
+  })
+  current().click()
+  expect(await wire.read()).toEqual(request)
+  await wire.emit({ t: 'request_result', id: request.id, ok: true })
+  await vi.waitFor(() => {
+    expect(current().getAttribute('aria-pressed')).toBe('true')
+    expect(current().textContent).toBe('Investigate (selected)')
+  })
+  expect(current().disabled).toBe(true)
+  expect(other().disabled).toBe(true)
+  expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(false)
+  await wire.emit({ t: 'events', cursor: 3, events: [reply('newest', now + 1000)] })
+  expect(await wire.read()).toEqual({ t: 'ack', cursor: 3 })
+  expect(current().disabled).toBe(true)
+  expect(current().getAttribute('aria-pressed')).toBe('true')
+})

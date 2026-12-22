@@ -316,6 +316,75 @@ test('validates modern capability, task fields and untrusted references and stri
   expect(encodePlanCommand({ op: 'ask', id: 'a', text: '字'.repeat(2001), auto: false, thread: 't', draft: false })).toBeUndefined()
 })
 
+test('assembles valid discussion choices in part order and only attaches them to ready answers', () => {
+  const option = (label: string) => ({ label, text: 'Send ' + label })
+  const first = { ...chatFields, parts: 3, part: 1, reply: 'Answer', options: [option('First'), null] }
+  const second = { ...chatFields, parts: 3, part: 2, text: '', reply: '', options: [option('Second'), { label: '', text: 'Broken' }] }
+  const third = { ...chatFields, parts: 3, part: 3, text: '', reply: '', options: [option('Third'), option('Fourth'), option('Fifth')] }
+  const store = new PlanStore()
+  store.append([modernIndex(['turn', 'draft', 'pending', 'blank', 'legacy', 'plain']), event(third), event(second)])
+  expect(store.snapshot.chats).toHaveLength(0)
+  store.append([event(first),
+    event({ ...chatFields, id: 'draft', draft: true, options: [option('Draft')] }),
+    event({ ...chatFields, id: 'pending', state: 'pending', options: [option('Pending')] }),
+    event({ ...chatFields, id: 'blank', reply: '', options: [option('Blank')] }),
+    event({ ...chatFields, id: 'legacy', thread: '', options: [option('Legacy')] }),
+    event({ ...chatFields, id: 'plain' }),
+  ])
+  expect(store.snapshot.chats[0].options?.map(({ label }) => label)).toEqual(['First', 'Second', 'Third', 'Fourth'])
+  for (const chat of store.snapshot.chats.slice(1)) expect(chat).not.toHaveProperty('options')
+  const laterOnly = planOf(modernIndex(['turn']), event({ ...third, part: 2, parts: 2, options: [option('Later')] }),
+    event({ ...first, parts: 2, options: undefined }))
+  expect(laterOnly.chats[0].options).toEqual([option('Later')])
+})
+
+test('sends a selected option as a same-thread ask, retries refusal, and preserves a free-text draft', async () => {
+  const current = { ...chatFields, id: 'current', options: [
+    { label: 'Measure', text: 'Please measure startup.' }, { label: 'Defer', text: 'Leave it for later.' },
+  ] }
+  const old = { ...chatFields, options: [{ label: 'Old', text: 'Old reply.' }] }
+  const plan = planOf(modernIndex(['turn', 'current']), event(old), event(current))
+  let refuse!: (error: Error) => void
+  let accept!: () => void
+  const send = vi.fn().mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { refuse = reject }))
+    .mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve }))
+  mount(<View plan={plan} access="shared" send={send} />)
+  buttonText('View discussions').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  expect(discussion().textContent).toContain(chatFields.reply)
+  expect(discussion().querySelector('.wb-reply-options')).toBeNull()
+
+  mount(<View plan={plan} access="available" send={send} />)
+  const option = (text: string) => discussion().querySelector<HTMLButtonElement>(`.wb-reply-options button[title="${text}"]`)!
+  const measure = () => option('Please measure startup.')
+  const defer = () => option('Leave it for later.')
+  await vi.waitFor(() => expect(measure().disabled).toBe(false))
+  expect(option('Old reply.').disabled).toBe(true)
+  const textarea = editMessage('My own draft')
+  measure().click()
+  defer().click()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(send.mock.calls[0][0])).toEqual({ tcPlan: 1, op: 'ask', id: expect.any(String), text: 'Please measure startup.',
+    thread: 'discussion', draft: false, auto: false })
+  await vi.waitFor(() => {
+    expect(measure().disabled).toBe(true)
+    expect(defer().disabled).toBe(true)
+    expect(measure().getAttribute('aria-pressed')).toBe('false')
+  })
+  refuse(new Error('Request refused'))
+  await vi.waitFor(() => {
+    expect(measure().disabled).toBe(false)
+    expect(defer().disabled).toBe(false)
+  })
+  measure().click()
+  expect(send.mock.calls[1][0]).toBe(send.mock.calls[0][0])
+  accept()
+  await vi.waitFor(() => expect(measure().textContent).toBe('Measure (selected)'))
+  expect(measure().disabled).toBe(true)
+  expect(defer().disabled).toBe(true)
+  expect(textarea.value).toBe('My own draft')
+})
+
 test('keeps a draft across discussion and screen changes and sends only on a non-IME shortcut', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const plan = planOf(modernIndex(['turn']), event({ ...chatFields, ops }))

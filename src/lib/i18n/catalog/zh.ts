@@ -360,6 +360,8 @@ export default {
     sending: "正在发送…",
     accepted: "请求已受理。",
     failed: "发送失败，请重试。",
+    replyOptions: "回复选项",
+    optionSelected: "{label}（已选择）",
   },
   demo: {
     loadJsonl: "加载 JSONL",

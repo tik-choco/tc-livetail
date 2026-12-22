@@ -9,6 +9,7 @@ import type { Task } from './data'
 import { repoName, taskIcon, useWorkbenchFormats } from './presentation'
 import type { EntitySettings } from '../view'
 import { Icon, type IconName } from './Icon'
+import { ReplyOptions, useReplySelection } from './ReplyOptions'
 
 export type RequestAccess = 'available' | 'demo' | 'shared' | 'unavailable'
 
@@ -46,12 +47,13 @@ const quick = [
   ['continue', 'continue'], ['merge', 'main'], ['investigate', 'research'], ['progress', 'progress'],
 ] as const satisfies readonly [string, IconName][]
 
-export const Requests = memo(function Requests({ access, session, attachments, send, entries, messages = [], tasks, settings, inspect, decisions }: RequestProps & {
+export const Requests = memo(function Requests({ access, session, attachments, send, entries, messages = [], tasks, settings, inspect, decisions, replySelection }: RequestProps & {
   messages?: readonly Message[]
   tasks?: ReadonlyMap<string, Task>
   settings?: EntitySettings
   inspect?: (task: Task, element: HTMLElement) => void
   decisions?: ReturnType<typeof researchDecisions>
+  replySelection?: ReturnType<typeof useReplySelection>
 }) {
   const t = useT()
   const { time } = useFormats()
@@ -60,6 +62,8 @@ export const Requests = memo(function Requests({ access, session, attachments, s
   const follow = useRef(true)
   const [ownDecisions] = useState(researchDecisions)
   const replies = decisions ?? ownDecisions
+  const ownReplySelection = useReplySelection(session)
+  const latestReply = messages.findLast((message) => message.from === 'bot')
   const reports = new Map<string, string>()
   for (const message of messages) {
     const closed = message.task ? tasks?.get(message.task)?.entity.closed : undefined
@@ -91,6 +95,8 @@ export const Requests = memo(function Requests({ access, session, attachments, s
           <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
           {from === 'bot' ? <Markdown text={displayText} /> : <p>{displayText}</p>}
           {files && <AttachmentChips files={files} />}
+          {access === 'available' && !!message?.options?.length && <ReplyOptions id={message.id} options={message.options}
+            selection={replySelection ?? ownReplySelection} send={send} disabled={message !== latestReply} reportFailure />}
           {!message && <small>{t('requests.accepted')}</small>}
           {approval && researchKey && repo && (!state || state === 'sending') && <div class="wb-message-actions">
             <button type="button" class="wb-approve" disabled={access !== 'available' || !!state} onClick={() => {

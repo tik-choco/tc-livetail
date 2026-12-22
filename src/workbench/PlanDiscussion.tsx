@@ -7,6 +7,7 @@ import { PlanMessage, PlanReferences, ProposalSummary } from './PlanChat'
 import { ObjectiveSelect, PlanButton, planId, type PlanActions } from './PlanEditors'
 import { TaskFacts } from './PlanTasks'
 import { discussionTimeout, planLimits, planText, selectProposal, type Chat, type Plan, type PlanCommand } from './plan'
+import { ReplyOptions, useReplySelection } from './ReplyOptions'
 import { useFloatingWindow } from './useFloatingWindow'
 
 export type DiscussionEntry = { id: string; objective?: string; context?: string }
@@ -74,6 +75,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
   const { windowRef, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active, true)
   const [drafts, setDrafts] = useState<Record<string, { text: string; context?: string; objective?: string }>>({})
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({})
+  const replySelection = useReplySelection()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [clock, setClock] = useState(Date.now)
   const composing = useRef(false)
@@ -137,8 +139,8 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
   const selectedObjective = plan.objectives.some(({ id }) => id === objective) ? objective : ''
   const message = [!turns.length ? context : undefined, input.trim()].filter(Boolean).join('\n\n')
   const tooLong = !planText(message, planLimits.discussion, true)
-  async function send(draft: boolean, text: string, retry?: Ask) {
-    if (!writable || busy || sending.current || proposal || !thread || composing.current || !planText(text, planLimits.discussion)) return
+  async function send(draft: boolean, text: string, { retry, keepDraft }: { retry?: Ask; keepDraft?: boolean } = {}) {
+    if (!writable || busy || sending.current || proposal || !thread || composing.current || !planText(text, planLimits.discussion)) return false
     const previous = retry ?? (attempt && !attempt.accepted && attempt.command.draft === draft && attempt.command.text === text
       && (attempt.command.objective ?? '') === selectedObjective ? attempt.command : undefined)
     const command: Ask = previous ?? { op: 'ask', id: planId(), thread, draft, text, auto: false,
@@ -148,7 +150,8 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
     try {
       const ok = await actions.submit(command)
       if (ok || !previous) setAttempts((current) => ({ ...current, [thread]: { command, accepted: ok, at } }))
-      if (ok && !draft && !retry) updateDraft('')
+      if (ok && !draft && !retry && !keepDraft) updateDraft('')
+      return ok
     } finally {
       sending.current = false
     }
@@ -217,6 +220,8 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               return <article class="plan-chat-entry" key={chat.id}>
                 <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
                 <PlanMessage chat={chat} />
+                {writable && !!chat.options?.length && <ReplyOptions id={chat.id} options={chat.options} selection={replySelection}
+                  send={(text) => send(false, text, { keepDraft: true })} disabled={chat !== lastTurn || busy || !!awaiting} />}
                 <PlanReferences refs={chat.refs} />
                 {failed && <div class="plan-row-actions">
                   <span class="plan-error">{t(chat.state === 'failed' ? 'plan.chat_failed' : 'plan.discussionTimedOut')}</span>
@@ -229,7 +234,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               <PlanMessage chat={{ text: awaiting.command.text, reply: '' }} />
               {!isWaiting && <div class="plan-row-actions">
                 <span class="plan-error">{t('plan.discussionTimedOut')}</span>
-                {writable && <button type="button" disabled={busy} onClick={() => void send(!!awaiting.command.draft, awaiting.command.text, awaiting.command)}>{t('plan.retryMessage')}</button>}
+                {writable && <button type="button" disabled={busy} onClick={() => void send(!!awaiting.command.draft, awaiting.command.text, { retry: awaiting.command })}>{t('plan.retryMessage')}</button>}
               </div>}
             </article>}
             {isWaiting && <div class="talk-wait">

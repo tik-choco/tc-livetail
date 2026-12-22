@@ -454,7 +454,37 @@ test('validates activity fields and uses latest valid message and worker records
   expect(store.workersFor('b.2')).toEqual([expect.objectContaining({ n: undefined, model: undefined, limitMinutes: undefined, elapsedMs: undefined })])
   expect(store.workersFor('invalid id')).toHaveLength(0)
   expect(store.conversation()).toEqual([expect.objectContaining({ text: 'Result', task: undefined, repo: undefined, kind: undefined, truncated: false })])
+  expect(store.conversation()[0]).not.toHaveProperty('options')
   expect(store.logsFor('a.1').map(({ text }) => text)).toEqual(['First', 'Second'])
+})
+
+test('validates optional Bot message choices and rejects reserved plan command text', () => {
+  const store = new ActivityStore()
+  const valid = { label: '🚀'.repeat(40), text: '字'.repeat(500) }
+  const message = (id: string, options: unknown, from = 'bot') => activityEvent(0, {
+    type: 'message', message: { id, from, text: 'Reply', options },
+  })
+  store.append([
+    message('mixed', [valid, { label: ' ', text: 'x' }, { label: 'Plan', text: ' \n{"tcPlan":1}' }, 42]),
+    message('long', [{ label: '🚀'.repeat(41), text: 'x' }, { label: 'Plan', text: '字'.repeat(501) },
+      { label: 123, text: 'x' }, { label: 'Blank', text: ' ' }]),
+    message('type', { options: [valid] }), message('empty', []), message('user', [valid], 'user'),
+    message('many', Array.from({ length: 5 }, (_, index) => ({ label: String(index), text: 'Reply' }))),
+  ])
+  const options = (id: string) => store.conversation().find((message) => message.id === id)?.options
+  expect(options('mixed')).toEqual([valid])
+  for (const id of ['long', 'type', 'empty', 'user']) expect(options(id)).toBeUndefined()
+  expect(options('many')?.map(({ label }) => label)).toEqual(['0', '1', '2', '3'])
+})
+
+test('hides Bot reply options in the shared workbench', () => {
+  const frame = frameFor([activityEvent(0, { type: 'message', message: {
+    id: 'reply', from: 'bot', text: 'Shared reply', options: [{ label: 'Choose', text: 'Reply' }],
+  } })])
+  mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null}
+    requests={{ session: 0, access: 'shared', send: vi.fn(), entries: [] }} />)
+  expect(document.querySelector('.wb-thread')?.textContent).toContain('Shared reply')
+  expect(document.querySelector('.wb-reply-options')).toBeNull()
 })
 
 test('keeps lifecycle, metrics and other activity separate from a step and log flood during replay', async () => {

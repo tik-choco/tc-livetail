@@ -11,6 +11,7 @@ import { useWorkbenchFormats } from './presentation'
 import { representativeQuota } from './quota'
 import { Records } from './Records'
 import { Requests, type RequestProps } from './Requests'
+import { useReplySelection } from './ReplyOptions'
 import { TaskTree } from './TaskTree'
 import { TaskView } from './TaskView'
 import { Telemetry } from './Telemetry'
@@ -49,6 +50,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   const planning = page === 'plan'
   const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: props.requests.send })
   const decisions = useMemo(researchDecisions, [props.requests.session])
+  const replySelection = useReplySelection(props.requests.session)
   const changedPage = useRef(false)
   const activeButton = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
@@ -76,17 +78,19 @@ function WorkbenchSession(props: WorkbenchProps) {
     </nav>
   </>
   return <>
-    {!planning && <Progress {...props} navigation={navigation} actions={actions} decisions={decisions} selectedRun={selectedRun} />}
+    {!planning && <Progress {...props} navigation={navigation} actions={actions} decisions={decisions}
+      replySelection={replySelection} selectedRun={selectedRun} />}
     <Roadmap active={planning} theme={theme} controls={planning ? <><div class="wb-controls">{props.planControls ?? props.controls}</div>{navigation}</> : null}
       notice={planning ? notice : undefined} plan={plan} actions={actions} preview={planPreview}
       runFor={runFor} showRun={(id) => changePage('progress', id)} />
   </>
 }
 
-function Progress({ frame, theme, controls, connect, notice, requests, navigation, plan = emptyPlan, actions, decisions, selectedRun }: WorkbenchProps & {
+function Progress({ frame, theme, controls, connect, notice, requests, navigation, plan = emptyPlan, actions, decisions, replySelection, selectedRun }: WorkbenchProps & {
   navigation: ComponentChildren
   actions: ReturnType<typeof usePlanActions>
   decisions: ReturnType<typeof researchDecisions>
+  replySelection: ReturnType<typeof useReplySelection>
   selectedRun?: string
 }) {
   const t = useT()
@@ -240,7 +244,8 @@ function Progress({ frame, theme, controls, connect, notice, requests, navigatio
         messages={messages} data={data} quota={telemetry.quota} providerActivity={providerActivity} metrics={metrics}
         epics={plan.epics} actions={actions} now={clock} close={close} showTask={() => { setView('task'); close() }} />}
     </section>
-    <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity} inspect={inspect} decisions={decisions} />
+    <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity} inspect={inspect}
+      decisions={decisions} replySelection={replySelection} />
     <Telemetry {...telemetry} now={end} activity={providerActivity} />
   </div>
 }

@@ -18,8 +18,10 @@ export type TaskFields = { epic: string; repo: string; title: string; goal: stri
 export type TaskDefinition = Revision & Omit<TaskFields, 'kind'> & {
   kind: 'task'; id: string; taskKind: TaskFields['kind']; state: typeof taskStates[number]; run: string; error: string
 }
+export type ReplyOption = { label: string; text: string }
 export type Chat = Revision & { kind: 'chat'; id: string; at: number; objective: string; text: string; reply: string
-  state: typeof chatStates[number]; auto: boolean; ops: Proposal[]; thread: string; draft: boolean; refs: string[] }
+  state: typeof chatStates[number]; auto: boolean; ops: Proposal[]; thread: string; draft: boolean; refs: string[]
+  options?: readonly ReplyOption[] }
 type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[] }
 type Item = Objective | Epic | Chat | TaskDefinition
 type RecordPart = Index | Exclude<Item, Chat> | (Chat & { legacy?: true })
@@ -197,6 +199,18 @@ function entries<T>(value: unknown, limit: number, parse: (item: unknown) => T |
   })
 }
 
+const replyOptionLimit = 4
+
+export function parseReplyOptions(value: unknown, context: 'message' | 'plan') {
+  const options = entries(value, replyOptionLimit, (item) => {
+    const option = record(item)
+    if (!option || !planText(option.label, 40) || !planText(option.text, 500)) return
+    if (context === 'message' && option.text.trimStart().startsWith('{"tcPlan"')) return
+    return { label: option.label, text: option.text }
+  })
+  return options?.length ? options : undefined
+}
+
 function unique<T>(items: T[], key: (item: T) => string) {
   const seen = new Set<string>()
   return items.filter((item) => {
@@ -262,8 +276,10 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
       && planText(p.text, thread ? planLimits.discussion : planLimits.text, true)
       && planText(p.reply, 4_000, true) && typeof p.auto === 'boolean' && refs && ops
       && (!thread || (!p.auto && (draft || (state !== 'applied' && state !== 'dismissed'))))) {
+      const options = thread && p.draft === false && state === 'ready' ? parseReplyOptions(p.options, 'plan') : undefined
       return { ...common, kind, at, state, objective: p.objective, text: p.text, reply: p.reply,
         auto: p.auto, thread, draft, refs, ops: thread && !draft ? [] : ops,
+        ...(options ? { options } : {}),
         ...(!Object.hasOwn(p, 'thread') && !Object.hasOwn(p, 'refs') ? { legacy: true } : {}) }
     }
   }
@@ -295,8 +311,10 @@ function assemble(parts: RecordPart[]): RecordPart | undefined {
     const text = repeated ? first.text : rows.map((p) => p.text).join('')
     const reply = repeated ? first.reply : rows.map((p) => p.reply).join('')
     if (!planText(text, first.thread ? planLimits.discussion : planLimits.text) || !planText(reply, 4_000, true)) return
-    const { legacy: _legacy, ...chat } = first
+    const { legacy: _legacy, options: _options, ...chat } = first
+    const options = reply.trim() ? rows.flatMap((p) => p.options ?? []).slice(0, replyOptionLimit) : []
     return { ...chat, text, reply, refs: [...new Set(rows.flatMap((p) => p.refs))].slice(0, 10),
+      ...(options.length ? { options } : {}),
       ops: rows.flatMap((p) => p.ops).slice(0, 100) }
   }
   if (first.kind === 'epic') {

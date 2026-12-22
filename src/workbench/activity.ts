@@ -1,7 +1,7 @@
 import type { AttachmentPreview } from '../attachments'
 import type { Event } from '../protocol'
 import { asTime, numericValue } from '../view'
-import { runId } from './plan'
+import { parseReplyOptions, runId, type ReplyOption } from './plan'
 
 export const logRoles = ['user', 'ai', 'tool', 'out', 'sys'] as const
 const states = ['running', 'done', 'failed'] as const
@@ -30,7 +30,7 @@ export type Step = {
 }
 export type Message = {
   type: 'message'; at: number; id: string; from: 'user' | 'bot'; text: string
-  task?: string; repo?: string; kind?: string; truncated: boolean
+  task?: string; repo?: string; kind?: string; truncated: boolean; options?: readonly ReplyOption[]
 }
 
 export function parseActivity({ data }: Event): WorkLog | Worker | Message | Step | undefined {
@@ -42,8 +42,12 @@ export function parseActivity({ data }: Event): WorkLog | Worker | Message | Ste
     const id = string(m?.id)
     const from = choice(['user', 'bot'] as const, m?.from)
     const text = string(m?.text)
-    if (id && from && text) return { type, at, id, from, text, task: runId(m?.task) ? m.task : undefined,
-      repo: string(m?.repo), kind: string(m?.kind), truncated: m?.truncated === true }
+    if (id && from && text) {
+      const options = from === 'bot' ? parseReplyOptions(m?.options, 'message') : undefined
+      return { type, at, id, from, text, task: runId(m?.task) ? m.task : undefined,
+        repo: string(m?.repo), kind: string(m?.kind), truncated: m?.truncated === true,
+        ...(options ? { options } : {}) }
+    }
     return
   }
   const task = data.task

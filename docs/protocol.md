@@ -249,6 +249,14 @@ Optional JSONL records use RFC 3339 `at`. Work events can include a top-level `b
 - `type: "log"` has `task`, `repo`, `role` (`user|ai|tool|out|sys`), `text`, and optional `truncated`.
 - `type: "worker"` has `task`, `repo`, and `worker: {id,n,title,backend,model,tier,state,limitMinutes,elapsedMs}`. Backends are `claude|codex|agy`. States are `running|done|failed`. The newest record wins for each task and worker ID.
 - `type: "step"` has the job ID in `task`, optional `repo`, and `step: {id,kind,detail,state,elapsedMs}`. Use the same non-empty string ID to update a step from `running` to `done` or `failed`. The newest `at` wins per task and step ID. Kinds are `test|build|lint|install|github|git|search|edit|web|delegate|run`. Unknown or missing kinds display as `run`. Optional `detail` is a short description or relative path. Optional `elapsedMs` is a finite non-negative duration in milliseconds.
-- `type: "message"` has `message: {id,from,text,task,repo,kind,truncated}`. Authors are `user|bot`. The newest record wins for each message ID. A successful investigation can carry the task kind `investigate` in its final reply.
+- `type: "message"` has `message: {id,from,text,task,repo,kind,truncated,options}`. Authors are `user|bot`. The newest record wins for each message ID. A successful investigation can carry the task kind `investigate` in its final reply. Only Bot replies can carry reply options.
 
 Activity is separate from work transitions and metrics. Missing optional fields and older streams are supported.
+
+### Reply options
+
+Bot replies may include `"options":[{"label":"Option A","text":"Please proceed with option A"}]` in `message.options` for normal chat, or in `plan.options` for a `type: "plan"` event with `kind: "chat"`, a thread ID, `state: "ready"`, `draft: false` and a nonblank assembled reply. Omit the field when there are no choices. In split plan records the choices may appear on any part, including a later part. The browser combines choices in ascending part order and displays up to four once the revision is assembled and included in the plan index.
+
+Supply an array of one to four choices in display order. Each `label` is a nonblank string of 1–40 Unicode code points and each `text` a nonblank string of 1–500 Unicode code points. The browser checks up to the first four entries per record and discards invalid entries. For normal chat it also discards text starting with `{"tcPlan"` after leading whitespace, because that prefix is reserved for plan commands.
+
+A click sends `text` through the regular request path. In a plan discussion it sends an `ask` command for the same thread with `draft: false` and `auto: false`. Only the latest reply can accept a choice. Its buttons are disabled while submitting, and the chosen label is marked selected after `request_result.ok: true`. A failed submission can be retried while the reply is current. Shared viewing hides reply options and private chat still supports free text.
