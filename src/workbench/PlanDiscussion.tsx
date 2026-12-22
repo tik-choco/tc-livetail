@@ -3,11 +3,13 @@ import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
 import { Icon } from './Icon'
+import { excerpt, QuoteBar, quotedText } from './MessageReply'
 import { PlanMessage, PlanReferences, ProposalSummary } from './PlanChat'
 import { ObjectiveSelect, PlanButton, planId, type PlanActions } from './PlanEditors'
 import { TaskFacts } from './PlanTasks'
 import { discussionTimeout, planLimits, planText, selectProposal, type Chat, type Plan, type PlanCommand } from './plan'
 import { ReplyOptions, useReplySelection } from './ReplyOptions'
+import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
 
 export type DiscussionEntry = { id: string; objective?: string; context?: string }
@@ -70,14 +72,14 @@ function ProposalReview({ chat, plan, actions }: { chat: Chat; plan: Plan; actio
   </section>
 }
 
-export function PlanDiscussion({ plan, actions, open, active, entry, select, close, feedback, showLegacy, demo }: {
+export function PlanDiscussion({ plan, actions, open, active, entry, select, close, feedback, demo }: {
   plan: Plan; actions: PlanActions; open: boolean; active: boolean; entry?: DiscussionEntry
-  select: (entry: DiscussionEntry) => void; close: () => void; feedback?: string; showLegacy?: () => void; demo: boolean
+  select: (entry: DiscussionEntry) => void; close: () => void; feedback?: string; demo: boolean
 }) {
   const t = useT()
   const { time, number } = useFormats()
-  const { windowRef, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active, true)
-  const [drafts, setDrafts] = useState<Record<string, { text: string; context?: string; objective?: string }>>({})
+  const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active, true)
+  const [drafts, setDrafts] = useState<Record<string, { text: string; context?: string; objective?: string; quote?: string }>>({})
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({})
   const replySelection = useReplySelection()
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -136,12 +138,16 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
     if (open && active && document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
   }, [open, active, stage])
 
-  function updateDraft(text: string, selected = objective) {
-    setDrafts((current) => ({ ...current, [thread]: { text, context, objective: selected } }))
+  function updateDraft(text: string, selected = objective, quote = local?.quote) {
+    setDrafts((current) => ({ ...current, [thread]: { text, context, objective: selected, quote } }))
+  }
+  function reply(text: string) {
+    updateDraft(input, objective, excerpt(text))
+    composer.current?.focus()
   }
 
   const selectedObjective = plan.objectives.some(({ id }) => id === objective) ? objective : ''
-  const message = [!turns.length ? context : undefined, input.trim()].filter(Boolean).join('\n\n')
+  const message = [!turns.length ? context : undefined, quotedText(input.trim(), local?.quote)].filter(Boolean).join('\n\n')
   const tooLong = !planText(message, planLimits.discussion, true)
   async function send(draft: boolean, text: string, { retry, keepDraft }: { retry?: Ask; keepDraft?: boolean } = {}) {
     if (!writable || busy || sending.current || proposal || !thread || composing.current || !planText(text, planLimits.discussion)) return false
@@ -154,7 +160,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
     try {
       const ok = await actions.submit(command)
       if (ok || !previous) setAttempts((current) => ({ ...current, [thread]: { command, accepted: ok, at } }))
-      if (ok && !draft && !retry && !keepDraft) updateDraft('')
+      if (ok && !draft && !retry && !keepDraft) updateDraft('', objective, '')
       return ok
     } finally {
       sending.current = false
@@ -182,9 +188,10 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
   }
   return <section id="plan-discussion" ref={windowRef} class="wb-card plan-chat plan-discussion" role="dialog"
     aria-labelledby="plan-discussion-title" hidden={!open} style={style} data-max={maximized || undefined}>
-    <header class="talk-header">
+    {open && !maximized && <ResizeGrips {...grips} minWidth={560} minHeight={440} />}
+    <header class="talk-header" {...handle}>
       <div class="talk-heading">
-        <div class="plan-grip" {...handle} tabIndex={maximized ? undefined : 0}
+        <div class="plan-grip" role="group" onKeyDown={handle.onKeyDown} tabIndex={maximized ? undefined : 0}
           title={t('plan.moveWindow')} aria-label={t('plan.moveWindow')}><Icon name="grip" /></div>
         <h2 id="plan-discussion-title" ref={heading} tabIndex={-1}>{t('plan.discussion')}</h2>
         <PlanButton icon={maximized ? 'restore' : 'maximize'} label={t(maximized ? 'workbench.restore' : 'workbench.maximize')}
@@ -207,7 +214,6 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
           {threadIds.map((id) => <button key={id} class="talk-thread" type="button" title={title(id)}
             aria-current={id === thread ? 'true' : undefined}
             onClick={() => select({ id, ...(id === thread ? entry : undefined) })}>{title(id)}</button>)}
-          {showLegacy && <button type="button" onClick={showLegacy}>{t('plan.previousConsultations')}</button>}
         </nav>
       </aside>
       <div class="talk-main">
@@ -223,7 +229,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               const failed = chat.state === 'failed' || (chat.state === 'pending' && now - chat.at >= discussionTimeout)
               return <article class="plan-chat-entry" key={chat.id}>
                 <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
-                <PlanMessage chat={chat} />
+                <PlanMessage chat={chat} reply={writable || demo ? reply : undefined} disabled={actions.sending} />
                 {writable && !!chat.options?.length && <ReplyOptions id={chat.id} options={chat.options} selection={replySelection}
                   send={(text) => send(false, text, { keepDraft: true })} disabled={chat !== lastTurn || busy || !!awaiting} />}
                 <PlanReferences refs={chat.refs} />
@@ -236,7 +242,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
               </article>
             })}
             {awaiting && <article class="plan-chat-entry">
-              <PlanMessage chat={{ text: awaiting.command.text, reply: '' }} />
+              <PlanMessage chat={{ text: awaiting.command.text, reply: '' }} reply={writable || demo ? reply : undefined} disabled={actions.sending} />
               {!isWaiting && <div class="plan-row-actions">
                 <span class="plan-error">{t('plan.discussionTimedOut')}</span>
                 {writable && <button type="button" disabled={busy} onClick={() => void send(!!awaiting.command.draft, awaiting.command.text, { retry: awaiting.command })}>{t('plan.retryMessage')}</button>}
@@ -256,6 +262,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, clo
                 <div class="talk-examples">{(['exampleProjects', 'exampleMeasure', 'exampleTasks'] as const).map((key) =>
                   <button key={key} type="button" disabled={busy} onClick={() => { updateDraft(t(`plan.${key}`)); composer.current?.focus() }}>{t(`plan.${key}`)}</button>)}</div>
               </div>}
+              {local?.quote && <QuoteBar quote={local.quote} disabled={actions.sending} cancel={() => reply('')} />}
               <div class="talk-input">
                 <textarea ref={composer} rows={3} value={input} maxLength={planLimits.discussion * 2} disabled={!writable} readOnly={actions.sending}
                   aria-label={t('plan.discussionMessage')} aria-describedby="talk-keyboard" aria-invalid={tooLong || undefined}

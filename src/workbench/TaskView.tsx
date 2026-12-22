@@ -6,12 +6,12 @@ import type { Settings } from '../view'
 import type { Step, Worker } from './activity'
 import type { InspectChild } from './Overview'
 import { ModelName } from './ModelName'
-import { costOf, dash, eventKind, eventType, failureInfo, isUsage, modelLabel, nonNegative, text, type Task } from './data'
+import { costOf, dash, eventKind, eventType, failureInfo, isUsage, milestones, modelLabel, nonNegative, text, type Task } from './data'
 import { Icon } from './Icon'
 import { outcomeName, phaseLabel, stageIcon, useWorkbenchFormats, workerElapsed, workerName } from './presentation'
 import { StepList } from './StepList'
 
-const standardSteps = ['research', 'review', 'working', 'verifying', 'develop', 'main', 'deploy'] as const
+const standardSteps = ['research', 'review', 'working', 'verifying', ...milestones] as const
 const stageGroups = new Map<string, string>([
   ...standardSteps.map((stage): [string, string] => [stage, stage]),
   ['queued', 'queued'], ['waiting', 'waiting'], ['investigating', 'research'], ['approval', 'review'],
@@ -73,7 +73,7 @@ export const TaskView = memo(function TaskView({ task, settings, now, workers = 
             current ? text(task.latestWork?.event.data.stage) : undefined].filter(Boolean).join(' · ')
           return <li key={name} data-step={state} data-tone={icon} aria-current={current ? 'step' : undefined}>
             <span class="wb-step-icon"><Icon name={icon} size={20} /></span>
-            <strong>{format.stage(settings.entity, name)}</strong>
+            <strong>{standard && milestones.some((stage) => stage === name) ? name : format.stage(settings.entity, name)}</strong>
             <time dateTime={visit ? new Date(visit.start).toISOString() : undefined}>{visit ? format.time.format(visit.start) : dash}</time>
             <small>{visit ? <>{caption && `${caption} · `}<span class="wb-nowrap">
               {format.elapsed(Math.max(0, (visit.end ?? now) - visit.start))}

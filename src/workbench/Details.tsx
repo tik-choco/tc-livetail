@@ -3,7 +3,7 @@ import type { TimedEvent } from '../entities'
 import { useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
 import type { Settings } from '../view'
-import { discordPrefix, type Message, type Step, type Worker, type WorkLog } from './activity'
+import { conversationText, type ConversationEntry, type Message, type Step, type Worker, type WorkLog } from './activity'
 import { dash, modelLabel, nonNegative, text, type latestTelemetry, type Task, type workbenchData, type workbenchMetrics } from './data'
 import { Icon, type IconName } from './Icon'
 import type { SystemNode } from './Overview'
@@ -11,13 +11,14 @@ import { runId, type Epic } from './plan'
 import type { PlanActions } from './PlanEditors'
 import { modelTitle, outcomeName, phaseLabel, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerTone } from './presentation'
 import { StepList } from './StepList'
-import { QuotaDetails, type ProviderActivity } from './Telemetry'
+import { Allocation, type ProviderActivity } from './Telemetry'
 import { EventList } from './TaskView'
+import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
 
 const roleIcons = { user: 'discord', ai: 'intake', tool: 'working', out: 'out', sys: 'queue' } as const
 
-export function Details({ task, worker, report, system, settings, now, close, showTask, showChat, logs, steps, workerCount, messages,
+export function Details({ task, worker, report, system, settings, now, close, showTask, showChat, logs, steps, showSteps, workerCount, messages,
   data, metrics, quota, providerActivity, epics, actions }: {
   task?: Task
   worker?: Worker
@@ -30,8 +31,9 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   showChat?: () => void
   logs?: readonly WorkLog[]
   steps?: readonly Step[]
+  showSteps?: boolean
   workerCount?: number
-  messages: readonly Message[]
+  messages: readonly ConversationEntry[]
   data: ReturnType<typeof workbenchData>
   metrics: ReturnType<typeof workbenchMetrics>
   quota: ReturnType<typeof latestTelemetry>['quota']
@@ -41,7 +43,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
-  const { windowRef, handle, maximized, style, toggleMax } = useFloatingWindow(close)
+  const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close)
   const closeButton = useRef<HTMLButtonElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -81,13 +83,13 @@ export function Details({ task, worker, report, system, settings, now, close, sh
     [t('workbench.stage'), rawStage && rawStage !== task.stage ? `${stageName} · ${rawStage}` : stageName],
     [t('workbench.elapsed'), task.budget ? `${elapsed} / ${format.elapsed(task.budget * 1000)}` : elapsed],
     [t('workbench.turns'), format.count(task.turns)], [t('workbench.cost'), format.money(task.cost)],
-    [t('workbench.model'), task.model ? modelTitle(task.model, t) : dash], [t('workbench.branch'), task.branch ?? dash], [t('workbench.workerCount'), format.count(workerCount)],
+    [t('workbench.branch'), task.branch ?? dash], [t('workbench.workerCount'), format.count(workerCount)],
   ] : id === 'balancer' ? [] : id === 'queue' ? [
     [t('workbench.run'), format.count(metrics.running)], [t('workbench.wait'), format.count(metrics.waiting)],
     [t('workbench.next'), next?.repo ?? next?.title ?? dash],
   ] : id === 'discord' && messages.length ? [
-    [t('workbench.role_user'), format.count(messages.filter(({ from }) => from === 'user').length)],
-    [t('workbench.replyCount'), format.count(messages.filter(({ from }) => from === 'bot').length)],
+    [t('workbench.role_user'), format.count(messages.filter(({ message }) => message?.from === 'user').length)],
+    [t('workbench.replyCount'), format.count(messages.filter(({ message }) => message?.from === 'bot').length)],
   ] : id === 'intake' ? [
     [t('workbench.intake'), format.count(data.intake)], [t('workbench.recent'), latest],
     [t('workbench.cost'), format.money(data.costs.find(([kind]) => kind === 'intake')?.[1])],
@@ -96,19 +98,20 @@ export function Details({ task, worker, report, system, settings, now, close, sh
     [t('workbench.recent'), latest], [t('workbench.delivered'), format.count(deliveryCount)],
   ]
   const subtitle = task ? [worker?.repo ?? task.repo, worker?.backend ?? (!report && task.model && modelLabel(task.model)), worker?.model && modelLabel(worker.model), worker?.tier].filter(Boolean).join(' · ')
-    : id === 'balancer' ? t('workbench.quota') : id === 'discord' ? t('workbench.discordCaption')
+    : id === 'balancer' ? t('settings.auto') : id === 'discord' ? t('workbench.discordCaption')
     : t('workbench.eventCount', { count: format.count(system?.count) })
 
   return <section ref={windowRef} class="wb-detail wb-card" role="dialog" aria-labelledby="wb-detail-title"
-    data-max={maximized || undefined} style={style}>
+    data-max={maximized || undefined} data-system={system?.id} style={style}>
+    {!maximized && <ResizeGrips {...grips} />}
     <header role="group" {...handle} tabIndex={maximized ? undefined : 0} aria-label={t('plan.moveWindow')}>
       <span class="wb-detail-icon" data-tone={tone}><Icon name={icon} size={16} /></span>
       <div class="wb-detail-heading">
         <h2 class="wb-ellipsis" id="wb-detail-title" title={title}>{title}</h2>
-        <p class="wb-ellipsis">{subtitle}</p>
+        <p class="wb-ellipsis" title={task?.model && !worker && !report ? modelTitle(task.model, t) : subtitle}>{subtitle}</p>
       </div>
+      {task && showChat && <button type="button" title={t(task.repo ? 'workbench.repoChat' : 'workbench.taskChat')} aria-label={t(task.repo ? 'workbench.repoChat' : 'workbench.taskChat')} onClick={showChat}><Icon name="discord" /></button>}
       {task && <button type="button" title={t('workbench.task')} aria-label={t('workbench.task')} onClick={showTask}><Icon name="task" /></button>}
-      {task && showChat && <button type="button" title={t('workbench.taskChat')} aria-label={t('workbench.taskChat')} onClick={showChat}><Icon name="discord" /></button>}
       {canLink && <button type="button" title={t('plan.roadmap')} aria-label={t('plan.roadmap')} aria-expanded={linksOpen}
         onClick={() => setLinksOpen(!linksOpen)}><Icon name="plan" /></button>}
       <button type="button" title={t(maximized ? 'workbench.restore' : 'workbench.maximize')} aria-pressed={maximized}
@@ -119,11 +122,14 @@ export function Details({ task, worker, report, system, settings, now, close, sh
     </header>
     {values.length > 0 && <dl>{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
     {canLink && linksOpen && <TaskLinks task={task.runId} epics={epics.filter(({ canLink }) => canLink)} actions={actions} />}
-    {hasSteps && task && steps && <StepList steps={steps} task={task} now={now} />}
+    {hasSteps && task && steps && <details class="wb-detail-steps" open={showSteps || !logs?.length}>
+      <summary>{t('workbench.actions')}</summary>
+      <StepList steps={steps} task={task} now={now} />
+    </details>}
     <div class="wb-detail-log" ref={body} tabIndex={0} role={logs?.length && !worker && !report ? 'log' : 'region'}
       aria-label={t(id === 'balancer' ? 'workbench.quota' : 'workbench.activity')}
       onScroll={({ currentTarget: el }) => { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
-      {id === 'balancer' ? <QuotaDetails data={quota} activity={providerActivity} />
+      {id === 'balancer' ? <Allocation data={quota} activity={providerActivity} />
         : worker ? worker.state === 'running' && <Activity time={worker.at} />
         : report ? report.reply ? <Markdown class="wb-report-text" text={report.reply.text} /> : last !== undefined && <Activity time={last} />
         : logs?.length ? <ol class="wb-work-log">{logs.map((entry, index) => <li key={index} data-role={entry.role}>
@@ -134,10 +140,10 @@ export function Details({ task, worker, report, system, settings, now, close, sh
             <p>{entry.text}{entry.truncated && !/[….]$/.test(entry.text) && '…'}</p>
           </div>
         </li>)}</ol>
-        : id === 'discord' && messages.length && !task ? <ol class="wb-work-log">{messages.map((message) =>
-          <li key={message.id} data-role={message.from === 'bot' ? 'ai' : 'user'}>
-            <span class="wb-log-icon"><Icon name={message.from === 'bot' ? 'intake' : 'discord'} /></span>
-            <div><time>{format.time.format(message.at)}</time><p>{message.from === 'user' && message.text.startsWith(discordPrefix) ? message.text.slice(discordPrefix.length) : message.text}</p></div>
+        : id === 'discord' && messages.length && !task ? <ol class="wb-work-log">{messages.map((entry) =>
+          <li key={entry.key} data-role={entry.message?.from === 'bot' ? 'ai' : 'user'}>
+            <span class="wb-log-icon"><Icon name={entry.message?.from === 'bot' ? 'intake' : 'discord'} /></span>
+            <div><time>{format.time.format(entry.at)}</time><p>{conversationText(entry)}</p></div>
           </li>)}</ol>
         : <EventList rows={task?.rows ?? system?.rows ?? []} settings={settings} detail />}
       {task?.status === 'run' && !worker && !report && last !== undefined && <Activity time={last} />}

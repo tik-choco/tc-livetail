@@ -200,7 +200,10 @@ test('never sends without an index or for demo, shared or request-disabled conne
     const form = document.querySelector<HTMLFormElement>('.plan-epic-form')!
     form.querySelector('input')!.value = 'Would send if enabled'
     submit(form)
-    expect(document.querySelector('.plan-header-status')?.textContent).toBeTruthy()
+    const reason = document.querySelector('#plan-action-reason')!.textContent
+    expect(reason).toBeTruthy()
+    expect(form.querySelector('button')?.title).toBe(reason)
+    expect(document.querySelector('.plan-header-status')?.textContent).not.toContain(reason)
   }
   expect(send).not.toHaveBeenCalled()
 })
@@ -273,7 +276,7 @@ test('shows threaded KR proposals with either null or missing current values', a
   const plan = planOf(modernIndex(['turn', 'draft']), event(chatFields), draft)
   expect(plan.chats[1].ops).toEqual([...proposals, ops[3]])
   mount(<View plan={plan} access="available" send={vi.fn()} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   const labels = () => [...discussion().querySelectorAll('.plan-proposal-choice')].map((node) => node.textContent)
   await vi.waitFor(() => expect(labels().filter((label) => label?.includes('Current Unmeasured'))).toHaveLength(2))
 })
@@ -343,10 +346,10 @@ test('assembles valid discussion choices in part order and omits them for drafts
 test('shows applied discussion replies and lets the user continue by choice or free text', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   mount(<View plan={planOf(modernIndex())} access="available" send={send} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
   const input = editMessage('Investigate playback.')
-  await vi.waitFor(() => expect(findButton('Send request').disabled).toBe(false))
+  await vi.waitFor(() => expect(discussion().querySelector<HTMLButtonElement>('button[aria-label="Send request"]')!.disabled).toBe(false))
   keyMessage(input, { ctrlKey: true })
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   const { id, thread, text } = JSON.parse(send.mock.calls[0][0])
@@ -374,7 +377,7 @@ test('shows applied discussion replies and lets the user continue by choice or f
   await vi.waitFor(() => expect(discussion().querySelector('.plan-chat-entry:last-child')?.textContent).toContain('Task started'))
   expect(discussion().querySelector('.plan-chat-entry:last-child')?.textContent).toContain('Started the next task.')
   const followUp = editMessage('How is it going?')
-  await vi.waitFor(() => expect(findButton('Send request').disabled).toBe(false))
+  await vi.waitFor(() => expect(discussion().querySelector<HTMLButtonElement>('button[aria-label="Send request"]')!.disabled).toBe(false))
   keyMessage(followUp, { ctrlKey: true })
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
   expect(JSON.parse(send.mock.calls[2][0])).toMatchObject({ op: 'ask', thread, draft: false, text: 'How is it going?' })
@@ -391,7 +394,7 @@ test('sends a selected option as a same-thread ask, retries refusal, and preserv
   const send = vi.fn().mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { refuse = reject }))
     .mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve }))
   mount(<View plan={plan} access="shared" send={send} />)
-  buttonText('View discussions').click()
+  findButton('View discussions').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
   expect(discussion().textContent).toContain(chatFields.reply)
   expect(discussion().querySelector('.wb-reply-options')).toBeNull()
@@ -431,7 +434,7 @@ test('keeps a draft across discussion and screen changes and sends only on a non
   const send = vi.fn().mockResolvedValue(undefined)
   const plan = planOf(modernIndex(['turn']), event({ ...chatFields, ops }))
   mount(<View plan={plan} access="available" send={send} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
   expect(discussion().querySelector('button[aria-label="Apply suggestion"]')).toBeNull()
   expect(buttonText('Create a proposal', discussion()).disabled).toBe(false)
@@ -469,7 +472,7 @@ test('creates a draft request after an answer, supports failed replies and dismi
   const plan = planOf(modernIndex(['turn', 'failed']), event(chatFields),
     event({ ...chatFields, id: 'failed', state: 'failed', reply: 'Temporary problem', text: 'Can we try again?' }))
   mount(<View plan={plan} access="available" send={send} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   await vi.waitFor(() => expect(buttonText('Send again', discussion())).toBeTruthy())
   buttonText('Send again', discussion()).click()
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
@@ -499,7 +502,7 @@ test('selects nested dependencies and sends only the checked operation IDs once 
   const send = vi.fn().mockResolvedValue(undefined)
   const draft = { ...chatFields, id: 'draft', draft: true, ops }
   mount(<View plan={planOf(modernIndex(['turn', 'draft']), event(chatFields), event(draft))} access="available" send={send} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   const choices = () => [...discussion().querySelectorAll<HTMLInputElement>('.plan-proposal-choice input')]
   await vi.waitFor(() => expect(choices()).toHaveLength(4))
   expect(choices().map((node) => node.closest('label')?.textContent)).toEqual([
@@ -579,13 +582,14 @@ test('shows the task start preview in demo without sending a request', async () 
 test('hides modern operations on old Bots and renders modern shared and demo data read-only', async () => {
   const send = vi.fn()
   mount(<View plan={planOf(index(1))} access="available" send={send} />)
-  expect(buttonText('Start a discussion')).toBeUndefined()
+  expect(findButton('Start a discussion')).toBeNull()
   expect(document.querySelector('.plan-task-section')).toBeNull()
-  expect(findButton('Plan consultation')).toBeTruthy()
+  expect(document.querySelector('#plan-chat[aria-label="Plan consultation"]')).toBeTruthy()
+  expect(document.querySelector('.plan-floating-actions button[aria-controls="plan-chat"]')).toBeTruthy()
   const plan = planOf(modernIndex(['draft'], ['task']), latestTask(), event({ ...chatFields, id: 'draft', draft: true, ops }))
   for (const access of ['demo', 'shared'] as const) {
     mount(<View plan={plan} access={access} send={send} />)
-    buttonText('View discussions').click()
+    findButton('View discussions').click()
     await vi.waitFor(() => expect(discussion().hidden).toBe(false))
     expect(buttonText('Create 4 selected items', discussion()).disabled).toBe(true)
     expect(buttonText('Back to discussion', discussion()).disabled).toBe(true)
@@ -599,11 +603,18 @@ test('hides modern operations on old Bots and renders modern shared and demo dat
 })
 
 test('deduplicates started runs shared by an epic link and a task definition', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(at))
   const plan = planOf(event({ kind: 'index', rev: 2, objectives: [], epics: ['epic'], tasks: ['task', 'todo'], chats: [] }),
     event({ kind: 'epic', id: 'epic', rev: 2, title: 'Playback', objective: '', from: '2027Q1', to: '2027Q2',
       status: 'doing', tasks: ['run1', 'run1', 'run2'] }),
     latestTask({ epic: 'epic', state: 'started', run: 'run1' }), latestTask({ epic: 'epic', id: 'todo' }))
-  expect(epicTaskCounts(plan.epics[0], plan.tasks)).toEqual({ definitions: 2, started: 2 })
+  expect(epicTaskCounts(plan.epics[0], plan.tasks)).toEqual({ definitions: 2, started: 2, total: 3 })
+  mount(<View plan={plan} access="available" send={vi.fn()} />)
+  const bar = document.querySelector<HTMLButtonElement>('.plan-epic-bar')!
+  expect(bar.querySelector('small')?.textContent).toBe('3 tasks')
+  expect(bar.textContent).not.toContain('defined')
+  expect(bar.title).toContain('2 defined · 2 started')
 })
 
 test('renders raw HTML as text in discussion answers and confirms before removing a thread', async () => {
@@ -611,7 +622,7 @@ test('renders raw HTML as text in discussion answers and confirms before removin
   const answer = '<img src=invalid>\nSecond line'
   const plan = planOf(modernIndex(['turn']), event({ ...chatFields, reply: answer }))
   mount(<View plan={plan} access="available" send={send} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().hidden).toBe(false))
   expect(discussion().querySelector('.plan-answer')?.textContent).toBe(answer.replace('\n', ''))
   expect(discussion().querySelector('.plan-answer br')).not.toBeNull()
@@ -630,7 +641,7 @@ test('renders raw HTML as text in discussion answers and confirms before removin
 test('renders Markdown in discussion replies while preserving plain-text questions', async () => {
   const plan = planOf(modernIndex(['turn']), event({ ...chatFields, text: '**question**', reply: '**answer**' }))
   mount(<View plan={plan} access="available" send={vi.fn()} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().querySelector('.plan-answer strong')?.textContent).toBe('answer'))
   expect(discussion().querySelector('.plan-question')?.textContent).toBe('**question**')
   expect(discussion().querySelector('.plan-question strong')).toBeNull()
@@ -642,7 +653,7 @@ test('copies the raw question and Markdown reply of a discussion message', async
   try {
     const plan = planOf(modernIndex(['turn']), event({ ...chatFields, text: 'question\nline', reply: '**answer**' }))
     mount(<View plan={plan} access="available" send={vi.fn()} />)
-    buttonText('Start a discussion').click()
+    findButton('Start a discussion').click()
     const copies = () => [...discussion().querySelectorAll<HTMLButtonElement>('.plan-copy button')]
     await vi.waitFor(() => expect(copies()).toHaveLength(2))
     expect(copies()[0].getAttribute('aria-label')).toBe('Copy message')
@@ -661,10 +672,57 @@ test('stops waiting after ten minutes and lets the user retry the same message',
   const expired = new Date(Date.now() - 601_000).toISOString()
   const plan = planOf(modernIndex(['turn']), event({ ...chatFields, at: expired, state: 'pending', reply: '' }))
   mount(<View plan={plan} access="available" send={send} />)
-  buttonText('Start a discussion').click()
+  findButton('Start a discussion').click()
   await vi.waitFor(() => expect(discussion().textContent).toContain('The response timed out.'))
   expect(discussion().querySelector('[role="timer"]')).toBeNull()
   buttonText('Send again', discussion()).click()
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', text: chatFields.text, thread: chatFields.thread, draft: false })
+})
+
+test('the floating consultation labels its actions and submits the selected goal and auto setting', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const chat = { kind: 'chat', rev: 1, at, id: 'suggestion', objective: 'a', state: 'ready', auto: false,
+    text: 'Measure', reply: 'Use timings', ops: [{ op: 'editKr', id: 'speed', objective: 'a', cur: 3 }] }
+  mount(<View plan={planOf(index(1, ['a'], [], [chat.id]), objective('a', 1), event(chat))} access="available" send={send} />)
+  const panel = document.querySelector<HTMLElement>('#plan-chat')!
+  if (panel.hidden) findButton('Plan consultation').click()
+  await vi.waitFor(() => expect(panel.hidden).toBe(false))
+  expect(findButton('Apply suggestion').textContent).toBe('Apply')
+  expect(findButton('Dismiss suggestion').textContent).toBe('Dismiss')
+  const buttons = [...panel.querySelectorAll<HTMLButtonElement>('.plan-shortcuts button')]
+  expect(buttons.map((button) => button.textContent)).toEqual(['Measure', 'Missing KRs', 'Check plan'])
+  expect(buttons.every((button) => button.querySelector('svg'))).toBe(true)
+  const auto = panel.querySelector<HTMLInputElement>('input[type=checkbox]')!
+  auto.click()
+  buttons[1].click()
+  const input = panel.querySelector<HTMLInputElement>('.plan-title-form input')!
+  await vi.waitFor(() => expect(input.value).toBe('Which key results are missing?'))
+  submit(input.form!)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ tcPlan: 1, op: 'ask', objective: 'a', text: buttons[1].title, auto: true })
+})
+
+test('quotes a plan reply inside an ask command and keeps the consultation text only', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const chat = { kind: 'chat', rev: 1, at, id: 'tip', objective: 'a', state: 'ready', auto: false,
+    text: 'Measure', reply: 'Check the median', ops: [] }
+  mount(<View plan={planOf(index(1, ['a'], [], [chat.id]), objective('a', 1), event(chat))} access="available" send={send} />)
+  const panel = document.querySelector<HTMLElement>('#plan-chat')!
+  if (panel.hidden) findButton('Plan consultation').click()
+  await vi.waitFor(() => expect(panel.hidden).toBe(false))
+  expect(panel.querySelectorAll('.wb-resize')).toHaveLength(8)
+  expect(panel.querySelector('input[type=file], .request-attach')).toBeNull()
+  const replies = panel.querySelectorAll<HTMLButtonElement>('.wb-reply')
+  expect(replies).toHaveLength(2)
+  replies[1].click()
+  const input = panel.querySelector<HTMLInputElement>('.plan-title-form input')!
+  await vi.waitFor(() => expect(panel.querySelector('.wb-quote-bar')?.textContent).toBe(chat.reply))
+  expect(document.activeElement).toBe(input)
+  editInput(input, 'Over how many days?')
+  await vi.waitFor(() => expect(input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false))
+  submit(input.form!)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', objective: 'a', text: '> Check the median\nOver how many days?' })
+  await vi.waitFor(() => expect(panel.querySelector('.wb-quote-bar')).toBeNull())
 })

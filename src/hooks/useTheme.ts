@@ -1,27 +1,39 @@
 import { useEffect, useState } from 'preact/hooks'
 
-export type Theme = 'light' | 'dark'
+export const themeModes = ['auto', 'dark', 'light'] as const
+export type ThemeMode = typeof themeModes[number]
+export type Theme = Exclude<ThemeMode, 'auto'>
 const THEME_KEY = 'tc-livetail:workbench-theme'
 
-function initialTheme(): Theme {
-  const preferred = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+function initialMode(): ThemeMode {
   try {
     const saved = localStorage.getItem(THEME_KEY)
-    return saved === 'dark' || saved === 'light' ? saved : preferred
-  } catch {
-    return preferred
-  }
+    if (saved === 'dark' || saved === 'light') return saved
+  } catch { /* Storage may be unavailable. */ }
+  return 'auto'
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState(initialTheme)
+  const [mode, setMode] = useState(initialMode)
+  const [media] = useState(() => matchMedia('(prefers-color-scheme: dark)'))
+  const [dark, setDark] = useState(media.matches)
+  const theme: Theme = mode === 'auto' ? dark ? 'dark' : 'light' : mode
+  useEffect(() => {
+    const update = () => setDark(media.matches)
+    media.addEventListener('change', update)
+    update()
+    return () => media.removeEventListener('change', update)
+  }, [media])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+  }, [theme])
+  useEffect(() => {
     try {
-      localStorage.setItem(THEME_KEY, theme)
+      localStorage.setItem(THEME_KEY, mode)
     } catch {
       // Keep the in-memory theme.
     }
-  }, [theme])
-  return { theme, setTheme }
+  }, [mode])
+  const cycle = () => setMode((value) => themeModes[(themeModes.indexOf(value) + 1) % themeModes.length])
+  return { theme, mode, setMode, cycle }
 }

@@ -211,7 +211,9 @@ test.each(['leaving the room', 'switching invites', 'switching to an invalid inv
   await vi.waitFor(() => expect(window.__livetailShareDiag?.().topology?.pinnedHost).toBe(true))
 
   if (action === 'leaving the room') {
-    const leave = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Leave shared view')
+    document.querySelector<HTMLButtonElement>('#menu-button')!.click()
+    await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#menu-panel')?.hidden).toBe(false))
+    const leave = [...document.querySelectorAll<HTMLButtonElement>('#menu-panel button')].find((button) => button.textContent === 'Leave shared view')
     expect(leave).toBeDefined()
     leave!.click()
   } else if (action === 'switching invites') {

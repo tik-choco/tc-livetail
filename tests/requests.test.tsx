@@ -148,11 +148,16 @@ async function mountPaired() {
   history.replaceState(null, '', '/tc-livetail/')
   localStorage.setItem('tc-livetail:locale', 'en')
   render(<LocaleProvider><App /></LocaleProvider>, document.body)
+  document.querySelector<HTMLButtonElement>('#menu-button')!.click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#menu-panel')?.hidden).toBe(false))
   document.querySelector<HTMLButtonElement>('#connect')!.click()
   const pairButton = () => document.querySelector<HTMLButtonElement>('#pairs .pair-row button')
   await vi.waitFor(() => expect(pairButton()).not.toBeNull())
   pairButton()!.click()
-  return handshake()
+  const wire = await handshake()
+  document.querySelector<HTMLButtonElement>('.wb-chat-toggle')!.click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#wb-chat')?.hidden).toBe(false))
+  return wire
 }
 
 test('requires the initial paired view to advertise requests', async () => {
@@ -183,6 +188,9 @@ test('keeps failed text, blocks IME and duplicate submissions, and clears after 
     return event.defaultPrevented
   }
   await input('🚀'.repeat(4001))
+  await vi.waitFor(() => expect(form.querySelector('#request-limit')?.textContent).toContain('2 parts'))
+  await vi.waitFor(() => expect(button.disabled).toBe(false))
+  await input('🚀'.repeat(30001))
   await vi.waitFor(() => expect(textarea.getAttribute('aria-invalid')).toBe('true'))
   expect(button.disabled).toBe(true)
   await input('  調べてください  ')
@@ -375,7 +383,7 @@ function fileEvent(target: HTMLElement, type: 'paste' | 'dragover' | 'drop', ...
 test('pastes, drops and picks files, sends nonempty fallback text, then shows chips in local history', async () => {
   const wire = await mountPaired()
   await wire.emit(uploadView)
-  await vi.waitFor(() => expect(document.querySelector('.request-attach')).not.toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('.request-attach[aria-disabled="false"]')).not.toBeNull())
   const form = document.querySelector<HTMLFormElement>('.wb-compose')!
   const textarea = form.querySelector('textarea')!
   const picker = form.querySelector<HTMLInputElement>('input[type=file]')!
@@ -389,11 +397,13 @@ test('pastes, drops and picks files, sends nonempty fallback text, then shows ch
   await vi.waitFor(() => expect(form.querySelector('img')?.src).toMatch(/^blob:/))
   const url = form.querySelector('img')!.src
   expect(chips()[0].textContent).toContain('3 B')
-  expect(fileEvent(form, 'dragover', zip)).toBe(true)
-  await vi.waitFor(() => expect(form.hasAttribute('data-dropping')).toBe(true))
-  expect(fileEvent(form, 'drop', zip)).toBe(true)
+  const panel = document.querySelector<HTMLElement>('.wb-requests')!
+  const thread = panel.querySelector<HTMLElement>('.wb-thread')!
+  expect(fileEvent(thread, 'dragover', zip)).toBe(true)
+  await vi.waitFor(() => expect(panel.hasAttribute('data-dropping')).toBe(true))
+  expect(fileEvent(thread, 'drop', zip)).toBe(true)
   await vi.waitFor(() => expect(chips()).toHaveLength(2))
-  expect(form.hasAttribute('data-dropping')).toBe(false)
+  expect(panel.hasAttribute('data-dropping')).toBe(false)
   chips()[0].querySelector('button')!.click()
   await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith(url))
   expect(chips()).toHaveLength(1)
@@ -424,6 +434,11 @@ test('pastes, drops and picks files, sends nonempty fallback text, then shows ch
   expect(document.querySelectorAll('.wb-message .request-file')).toHaveLength(2)
   expect(chips()).toHaveLength(0)
   const sent = document.querySelector<HTMLImageElement>('.wb-message img')!.src
+  document.querySelector<HTMLButtonElement>('.wb-message .request-image')!.click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLDialogElement>('#request-image-dialog')?.open).toBe(true))
+  expect(document.querySelector('#request-image-dialog img')?.getAttribute('alt')).toBe('a.png')
+  document.querySelector<HTMLButtonElement>('#request-image-dialog .dialog-close')!.click()
+  await vi.waitFor(() => expect(document.querySelector('#request-image-dialog')).toBeNull())
   render(null, document.body)
   expect(revoke).toHaveBeenCalledWith(sent)
   revoke.mockRestore()
@@ -432,7 +447,7 @@ test('pastes, drops and picks files, sends nonempty fallback text, then shows ch
 test('checks count, size and sealed request length before sending, and keeps files on refusal', async () => {
   const wire = await mountPaired()
   await wire.emit({ ...uploadView, attachments: { max_files: 1, max_bytes: 3 } })
-  await vi.waitFor(() => expect(document.querySelector('.request-attach')).not.toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('.request-attach[aria-disabled="false"]')).not.toBeNull())
   const form = document.querySelector<HTMLFormElement>('.wb-compose')!
   const send = form.querySelector<HTMLButtonElement>('button[type=submit]')!
   const note = () => form.querySelector('.request-status')?.textContent
@@ -447,6 +462,10 @@ test('checks count, size and sealed request length before sending, and keeps fil
   await vi.waitFor(() => expect(send.disabled).toBe(false))
   const text = form.querySelector('textarea')!
   text.value = '\u0001'.repeat(3000)
+  text.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(form.querySelector('#request-limit')?.textContent).toContain('2 parts'))
+  expect(send.disabled).toBe(false)
+  text.value = '\u0001'.repeat(30_000)
   text.dispatchEvent(new Event('input'))
   await vi.waitFor(() => expect(note()).toContain('encrypted record'))
   expect(send.disabled).toBe(true)
@@ -542,4 +561,44 @@ test('submits only current Bot reply choices and locks the selected choice after
   expect(await wire.read()).toEqual({ t: 'ack', cursor: 3 })
   expect(current().disabled).toBe(true)
   expect(current().getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a host without attachments explains the upgrade on drop, click and paste while text stays available', async () => {
+  const wire = await mountPaired()
+  await wire.emit({ ...initialView, requests: true })
+  const input = document.querySelector<HTMLTextAreaElement>('#request-text')!
+  await vi.waitFor(() => expect(input.disabled).toBe(false))
+  expect(document.querySelector('#status')?.classList.contains('wb-sr')).toBe(true)
+  expect(document.querySelector('#status')?.textContent).toBe('Connected')
+  const attach = document.querySelector<HTMLButtonElement>('.request-attach')!
+  expect(attach.getAttribute('aria-disabled')).toBe('true')
+  expect(attach.disabled).toBe(false)
+  const pick = vi.spyOn(document.querySelector<HTMLInputElement>('.wb-compose input[type=file]')!, 'click')
+  const image = new File(['abc'], 'image.png', { type: 'image/png' })
+  expect(fileEvent(document.body, 'drop', image)).toBe(true)
+  expect(fileEvent(document.querySelector('.wb-center')!, 'drop', image)).toBe(true)
+  expect(document.querySelector('.request-status')?.textContent).toBe('')
+  expect(fileEvent(document.querySelector('.wb-thread')!, 'drop', image)).toBe(true)
+  await vi.waitFor(() => expect(document.querySelector('.request-status')?.textContent).toContain('Update and restart'))
+  attach.click()
+  expect(pick).not.toHaveBeenCalled()
+  expect(fileEvent(input, 'paste', image)).toBe(true)
+  expect(document.querySelector('.request-file')).toBeNull()
+  expect(input.disabled).toBe(false)
+})
+
+test('a JSONL drop on demo chat reports the attachment restriction and only the main area imports it', async () => {
+  Object.defineProperty(HTMLElement.prototype, 'ondrop', { value: null, writable: true, configurable: true })
+  onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, 'ondrop') })
+  history.replaceState(null, '', '/tc-livetail/?demo')
+  localStorage.setItem('tc-livetail:locale', 'en')
+  render(<LocaleProvider><App /></LocaleProvider>, document.body)
+  await vi.waitFor(() => expect(document.querySelector('.wb-task-node')).not.toBeNull())
+  const file = new File([JSON.stringify({ type: 'started', task: 'test', name: 'Imported' })], 'new.jsonl')
+  expect(fileEvent(document.querySelector('.wb-thread')!, 'drop', file)).toBe(true)
+  await vi.waitFor(() => expect(document.querySelector('.request-status')?.textContent).toContain('demo mode'))
+  expect(document.querySelector('#notice')).toBeNull()
+  expect(fileEvent(document.querySelector('.wb-center')!, 'drop', file)).toBe(true)
+  await vi.waitFor(() => expect(document.querySelector('#notice')?.textContent).toBe('new.jsonl'))
+  expect(document.querySelector('.wb-task-row')?.textContent).toContain('Imported')
 })

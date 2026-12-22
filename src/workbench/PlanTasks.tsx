@@ -68,7 +68,7 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
   const canStart = (task: TaskDefinition) => writable && !actions.sending && !waiting(task.id) && task.state === 'todo'
   return <section class={`plan-task-section ${epic ? 'plan-task-in-epic' : 'wb-card'}`} aria-label={t(epic ? 'plan.taskDefinitions' : 'plan.unassignedTasks')}>
     <header>
-      <h3>{t(epic ? 'plan.taskDefinitions' : 'plan.unassignedTasks')}</h3>
+      {epic && <h3>{t('plan.taskDefinitions')}</h3>}
       {writable && <button type="button" disabled={actions.sending || editing !== undefined}
         onClick={() => setEditing('')}>{t('plan.addTask')}</button>}
     </header>

@@ -73,6 +73,37 @@ export function milestoneOf(row: TimedEvent, settings: Settings): Milestone | un
   return milestones.find((name) => name === row.event.data.stage)
 }
 
+export type RepositoryRecord = { at: number; main: boolean; releasedAt: number; pending: Set<Entity> }
+
+// Delivery is relative to the last recorded main/deploy, even outside the selected time window.
+export function repositoryRecords(rows: readonly TimedEvent[], model: EntityModel, settings: Settings) {
+  const repositories = new Map<string, RepositoryRecord>()
+  const names = new Map<Entity, string>()
+  for (const { event } of rows) {
+    const repo = text(event.data.repo)
+    const entity = repo && model.entityForEvent(event)
+    if (entity && repo) names.set(entity, repo)
+  }
+  for (const row of rows) {
+    const entity = model.entityForEvent(row.event)
+    const milestone = milestoneOf(row, settings)
+    if (!entity && !milestone) continue
+    const repo = text(row.event.data.repo) ?? (entity && names.get(entity))
+    if (!repo) continue
+    let record = repositories.get(repo)
+    if (!record) repositories.set(repo, record = { at: row.at, main: false, releasedAt: -Infinity, pending: new Set() })
+    record.at = row.at
+    if (milestone === 'main' || milestone === 'deploy') {
+      record.main ||= milestone === 'main'
+      record.releasedAt = row.at
+      record.pending.clear()
+    } else if (milestone === 'develop' && entity?.closed && !entity.expired && row.at > record.releasedAt) {
+      record.pending.add(entity)
+    }
+  }
+  return repositories
+}
+
 export function failureInfo(row?: TimedEvent) {
   const failure = record(row?.event.data.failure)
   return {

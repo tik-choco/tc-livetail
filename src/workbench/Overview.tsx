@@ -14,12 +14,12 @@ export type SystemNode = 'discord' | 'intake' | 'queue' | 'balancer' | Milestone
 export type InspectChild = (task: Task, child: { worker: string } | { report: true } | { steps: true }, element: HTMLElement) => void
 type Point = { x: number; y: number }
 type Pan = Point & { zoom: number }
-type Edge = { from: string; to: string; d: string; tone?: string; animated?: boolean; returnPath?: boolean }
+type Edge = { from: string; to: string; d: string; tone?: string; animated?: boolean; returnPath?: boolean; delegation?: boolean }
 type NodeInteraction = Pick<JSX.IntrinsicElements['button'], 'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'> & { 'data-near'?: boolean }
 const desktopWidth = 980
-const flow = (from: Point, to: Point) => {
+const flow = (from: Point, to: Point, inset = 0) => {
   const offset = (to.x - from.x) / 2
-  return `M ${from.x} ${from.y} C ${from.x + offset} ${from.y}, ${to.x - offset} ${to.y}, ${to.x} ${to.y}`
+  return `M ${from.x - inset} ${from.y} H ${from.x} C ${from.x + offset} ${from.y}, ${to.x - offset} ${to.y}, ${to.x} ${to.y}`
 }
 
 function layoutTasks(tasks: readonly Task[], compact: boolean, workers: ReadonlyMap<string, readonly Worker[]>,
@@ -33,9 +33,9 @@ function layoutTasks(tasks: readonly Task[], compact: boolean, workers: Readonly
     const action = graphStep(steps.get(task.runId) ?? [], task, !!workers.get(task.runId)?.length)
     return action ? [[task.key, action] as const] : []
   }))
-  const baseGap = compact ? 120 : 165
-  let top = tasks.length === 3 ? 124 : Math.max(95, 280 - (tasks.length - 1) * 82)
-  if (compact) top = actions.size ? 186 : 163
+  const baseGap = compact || tasks.length > 3 ? 128 : 165
+  let top = Math.max(90, 278 - (tasks.length - 1) * 82)
+  if (compact) top = 184
   const groups = [...repos.values()].map((items) => {
     const groupTop = top
     const nodes = items.map((task) => {
@@ -43,25 +43,26 @@ function layoutTasks(tasks: readonly Task[], compact: boolean, workers: Readonly
       const { visible, remaining } = workerPreview(workers.get(task.runId) ?? [], expanded)
       const count = visible.length + Number(remaining > 0) + Number(task.research)
       const action = actions.get(task.key)
-      const gap = compact || action ? 52 : 84
-      const actionSlot = action ? 88 : 0
+      const gap = compact || action || count > 2 ? 50 : 84
+      const actionSlot = action ? 90 : 0
       const childHeight = count * gap + actionSlot
-      const height = Math.max(!compact && task.research ? 140 : baseGap, childHeight + (compact || action ? 16 : 0))
-      const inset = compact ? 12 : task.research ? 2 : taskIcon(task) === 'working' ? 0 : 6
-      const point = { x: compact ? 96 : 470, y: top + height / 2 - inset }
-      const childX = compact ? 194 : 661
-      const childPoint = (index: number) => ({ x: childX, y: point.y - childHeight / 2 + (index + .5) * gap })
+      const height = Math.max(task.research ? 140 : baseGap, childHeight + (action ? 12 : 0))
+      const inset = height < 150 ? 14 : 6
+      const point = { x: compact ? 88 : 470, y: top + height / 2 - inset }
+      const childX = compact ? 194 : 660
+      const firstChild = top + (height - childHeight + gap) / 2
+      const childPoint = (index: number) => ({ x: childX, y: firstChild + index * gap })
       const bottom = top + height
       top += Math.max(baseGap + 5, height + 2)
       return { task, id: `task:${task.key}`, point, bottom,
         children: visible.map((worker, index) => ({ worker, point: childPoint(index), id: `worker:${JSON.stringify([task.key, worker.id])}` })),
         more: remaining ? { id: `more:${task.key}`, point: childPoint(visible.length), expanded, remaining } : undefined,
         report: task.research ? { id: `report:${task.key}`, point: childPoint(visible.length + Number(remaining > 0)) } : undefined,
-        action: action && { ...action, id: `action:${task.key}`, point: { x: childX, y: point.y + count * gap / 2 - 8 } } }
+        action: action && { ...action, id: `action:${task.key}`, point: { x: childX, y: bottom - (height - childHeight) / 2 - actionSlot + 20 } } }
     })
     return { key: items[0].repo ?? '', top: groupTop, nodes, height: nodes.at(-1)!.bottom - groupTop }
   })
-  return { groups, hasActions: actions.size > 0, sceneHeight: Math.max(compact ? 575 : 640, top + (compact ? 25 : 0)) }
+  return { groups, sceneHeight: Math.max(compact ? 575 : 640, top + (compact ? 25 : 0)) }
 }
 
 export const Overview = memo(function Overview({ active, data, metrics, settings, now, selected, selectedChild, selectedSystem, inspect, inspectSystem, inspectChild, workers, steps, balancer }: {
@@ -85,9 +86,9 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   const viewport = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ x: desktopWidth, y: 640 })
   const compact = size.x < 500
-  const sceneWidth = compact ? 416 : desktopWidth
+  const sceneWidth = compact ? 456 : desktopWidth
   const [allWorkers, setAllWorkers] = useState<Record<string, boolean>>({})
-  const { groups, hasActions, sceneHeight } = useMemo(() => layoutTasks(active, compact, workers, steps, allWorkers), [active, compact, workers, steps, allWorkers])
+  const { groups, sceneHeight } = useMemo(() => layoutTasks(active, compact, workers, steps, allWorkers), [active, compact, workers, steps, allWorkers])
   const [pan, setPan] = useState<Pan>()
   const [moving, setMoving] = useState(false)
   const [hovered, setHovered] = useState<string>()
@@ -95,64 +96,71 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   const [pointerLast, setPointerLast] = useState(false)
   const [smooth, setSmooth] = useState(false)
   const drag = useRef<{ id: number; start: Point; origin: Pan }>()
-  const centered = size.x >= sceneWidth && size.y >= sceneHeight + 30
   const widthZoom = Math.min(1, Math.max(.03, (size.x - 22) / sceneWidth))
-  const entireZoom = Math.min(widthZoom, Math.max(.03, (size.y - 74) / sceneHeight))
-  const fitZoom = sceneHeight > 720 ? Math.max(entireZoom, Math.min(widthZoom, .65)) : entireZoom
-  const fit = { zoom: Math.max(.03, fitZoom), x: centered ? 0 : Math.max(8, (size.x - sceneWidth * fitZoom) / 2),
-    y: centered ? 29 : Math.max(45, (size.y - sceneHeight * fitZoom) / 2) }
+  const gutter = compact ? 118 : 50
+  const entireZoom = Math.min(widthZoom, Math.max(.03, (size.y - gutter - 24) / sceneHeight))
+  const fitZoom = active.length > 6 || sceneHeight > 1200 ? Math.max(entireZoom, Math.min(widthZoom, .65)) : entireZoom
+  const fit = { zoom: Math.max(.03, fitZoom), x: Math.max(8, (size.x - sceneWidth * fitZoom) / 2),
+    y: Math.max(gutter, (size.y - sceneHeight * fitZoom + gutter - 24) / 2) }
   const frame = pan ?? fit
   const frameRef = useRef(frame)
   useEffect(() => { frameRef.current = frame }, [frame])
   const center = { x: size.x / 2, y: size.y / 2 }
-  const baseline = 362
+  const baseline = Math.max(362, sceneHeight / 2)
   const discord = compact ? { x: 51, y: 77 } : { x: 90, y: baseline - 170 }
   const intake = compact ? { x: 154, y: 77 } : { x: 90, y: baseline }
   const queue = compact ? { x: 258, y: 77 } : { x: 260, y: baseline }
   const balance = compact ? { x: 361, y: 77 } : { x: 260, y: baseline - 170 }
   const targets: Record<Milestone, Point> = compact ? {
-    develop: { x: 375, y: 228 }, main: { x: 375, y: 339 }, deploy: { x: 375, y: 450 },
+    develop: { x: 404, y: 228 }, main: { x: 404, y: 339 }, deploy: { x: 404, y: 450 },
   } : {
     develop: { x: 900, y: baseline + 15 }, main: { x: 900, y: baseline + 125 }, deploy: { x: 900, y: baseline + 218 },
   }
 
+  // Stop vertical edges below the two caption lines. Horizontal paths get
+  // straight ends so even steep curves stay outside the adjacent labels.
   const edges: Edge[] = [
-    { from: 'discord', to: 'intake', d: flow(discord, intake) },
+    { from: 'discord', to: 'intake', d: compact ? flow(discord, intake)
+      : flow({ ...discord, y: discord.y + 66 }, intake) },
     { from: 'intake', to: 'queue', d: flow(intake, queue) },
   ]
-  if (balancer) edges.push({ from: 'balancer', to: 'queue', d: flow(balance, queue) })
+  if (balancer) edges.push({ from: 'balancer', to: 'queue', d: compact ? flow(balance, queue)
+    : flow({ ...balance, y: balance.y + 84 }, queue) })
   for (const { nodes } of groups) {
     for (const { task, id, point, children, more, report, action } of nodes) {
       const icon = taskIcon(task)
       edges.push({ from: 'queue', to: id, tone: icon === 'working' ? 'active-work' : icon, animated: true,
-        d: compact ? `M ${queue.x} ${queue.y + 25} V 148 H 24 V ${point.y} H ${point.x - 30}`
-          : flow({ x: queue.x + 28, y: queue.y }, { x: point.x - 30, y: point.y }) })
-      const connect = (child: { id: string; point: Point }, tone?: string, animated?: boolean, inset = 16) => {
-        edges.push({ from: id, to: child.id, tone, animated,
-          d: flow({ x: point.x + 30, y: point.y }, { x: child.point.x - inset, y: child.point.y }) })
+        d: compact ? `M ${queue.x + 30} ${queue.y} H 309 V 157 Q 309 171 295 171 H 26 Q 12 171 12 185 V ${point.y - 24} Q 12 ${point.y} 36 ${point.y} H ${point.x - 30}`
+          : `M ${queue.x + 28} ${queue.y} H 302 C 376 ${queue.y} 350 ${point.y} 427 ${point.y} H ${point.x - 30}` })
+      const connect = (child: { id: string; point: Point }, tone?: string, animated?: boolean, delegation?: boolean) => {
+        const start = point.x + (compact ? 64 : 80)
+        edges.push({ from: id, to: child.id, tone, animated, delegation,
+          d: flow({ x: start, y: point.y }, { x: child.point.x - 16, y: child.point.y }, start - point.x - 30) })
       }
-      for (const child of children) connect(child, workerTone(child.worker, now), child.worker.state === 'running')
-      if (more) connect(more)
+      for (const child of children) connect(child, 'verifying', child.worker.state === 'running', true)
+      if (more) connect(more, 'verifying', false, true)
       if (report) connect(report, 'report', true)
       if (action) connect(action, 'working', action.step.state === 'running')
-      if (task.milestone && !children.length && !report && !action) {
-        connect({ id: task.milestone, point: targets[task.milestone] }, task.milestone, true, 20)
-      }
+      const hasChildren = children.length || report || action
+      const start = hasChildren ? (compact ? 342 : 818) : point.x + 30
+      const bend = compact ? 353 : 840
+      const end = targets.develop
+      edges.push({ from: id, to: 'develop', tone: 'develop', animated: task.milestone === 'develop',
+        d: `M ${start} ${point.y} H ${bend} C ${bend + 12} ${point.y} ${bend + 12} ${end.y} ${end.x - 26} ${end.y}` })
     }
   }
+  const delivering = new Set(active.map((task) => task.milestone))
   edges.push(
-    { from: 'develop', to: 'main', tone: 'main', animated: !!data.delivery.get('main')?.size, d: deliveryPath(targets.develop, targets.main) },
-    { from: 'main', to: 'deploy', tone: 'deploy', animated: !!data.delivery.get('deploy')?.size, d: deliveryPath(targets.main, targets.deploy) },
+    { from: 'develop', to: 'main', tone: 'main', animated: delivering.has('main'), d: deliveryPath(targets.develop, targets.main) },
+    { from: 'main', to: 'deploy', tone: 'deploy', animated: delivering.has('deploy'), d: deliveryPath(targets.main, targets.deploy) },
+    { from: 'develop', to: 'discord', tone: 'deploy', animated: delivering.has('develop'), returnPath: true,
+      d: compact ? `M 404 202 Q 430 181 430 147 V 72 Q 430 23 360 23 H 86 Q 51 23 51 51`
+        : `M 900 ${targets.develop.y - 26} V 145 Q 900 48 774 48 Q 90 48 90 ${discord.y - 26}` },
   )
-  if (data.delivery.get('develop')?.size) {
-    edges.push({ from: 'develop', to: 'discord', tone: 'deploy', animated: true, returnPath: true,
-      d: compact ? `M ${targets.develop.x} ${targets.develop.y - 25} C 406 177 428 31 371 31 H 78 Q 51 31 51 ${discord.y - 25}`
-        : `M ${targets.develop.x} ${targets.develop.y - 26} Q ${targets.develop.x} 67 650 67 Q 110 70 ${discord.x} ${discord.y - 26}` })
-  }
 
   const touches = ({ from, to }: Edge, id?: string) => from === id || to === id
   const candidates = pointerLast ? [hovered, focused] : [focused, hovered]
-  const focus = moving ? undefined : candidates.find((id) => id !== undefined && edges.some((edge) => touches(edge, id)))
+  const focus = moving || selected || selectedSystem ? undefined : candidates.find((id) => id !== undefined && edges.some((edge) => touches(edge, id)))
   const near = new Set<string>()
   if (focus) for (const edge of edges) {
     if (touches(edge, focus)) {
@@ -182,7 +190,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
 
   function fitAll(): Pan {
     return entireZoom === fit.zoom ? fit
-      : { zoom: entireZoom, x: Math.max(8, (size.x - sceneWidth * entireZoom) / 2), y: 45 }
+      : { zoom: entireZoom, x: Math.max(8, (size.x - sceneWidth * entireZoom) / 2), y: gutter }
   }
 
   function zoom(factor: number) {
@@ -245,14 +253,14 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
         setPan((current) => ({ ...(current ?? frame), x: (current ?? frame).x + dx, y: (current ?? frame).y + dy }))
       } else return
       event.preventDefault()
-    }} data-moving={moving || undefined} data-actions={hasActions || undefined}>
+    }} data-moving={moving || undefined} data-compact={compact || undefined}>
     <span class="wb-sr" id="wb-graph-keys">{t('workbench.graphKeys')}</span>
     <div class="wb-scene" data-compact={compact || undefined} data-smooth={smooth || undefined} style={{ width: sceneWidth, height: sceneHeight,
       transform: `translate(${frame.x}px, ${frame.y}px) scale(${frame.zoom})` }}>
       {groups.map((group) => <div class="wb-lane" key={group.key} style={{ top: group.top, height: group.height }} />)}
       <svg aria-hidden="true" class="wb-edges" width={sceneWidth} height={sceneHeight}>
         {edges.map((edge) => <path key={JSON.stringify([edge.from, edge.to])} d={edge.d} data-tone={edge.tone}
-          class={edge.returnPath ? 'wb-return wb-flow' : edge.animated ? 'wb-flow' : undefined}
+          class={`${edge.animated ? 'wb-flow' : ''}${edge.returnPath ? ' wb-return' : ''}`} data-delegation={edge.delegation}
           data-near={touches(edge, focus) || undefined} />)}
       </svg>
       {node(discord, 'discord', t('workbench.discord'), t('workbench.discordCaption'), 'discord', false)}
@@ -267,7 +275,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
       }), 'queue', !!(active.length || metrics.waiting))}
       {milestones.map((name) => {
         const count = data.delivery.get(name)?.size ?? 0
-        return node(targets[name], name, t(`workbench.milestone_${name}`), t('workbench.taskCount', { count: format.count(count) }), name, !!count)
+        return node(targets[name], name, t(`workbench.milestone_${name}`), t('workbench.taskCount', { count: format.count(count) }), name, delivering.has(name))
       })}
       {groups.flatMap(({ nodes }) => nodes.map(({ task, id, point, children, more, report, action }) => {
         const icon = taskIcon(task)
@@ -364,11 +372,11 @@ function ActionNode({ action, now, selected, inspect, interaction }: {
 }
 
 function deliveryPath(from: Point, to: Point) {
-  return `M ${from.x + 18} ${from.y + 14} C ${from.x + 37} ${from.y + 36}, ${to.x + 37} ${to.y - 28}, ${to.x + 16} ${to.y - 14}`
+  return `M ${from.x} ${from.y + 66} V ${to.y - 20}`
 }
 
 function zoomAt(current: Pan, factor: number, point: Point): Pan {
-  const zoom = Math.min(2.5, Math.max(Math.min(.16, current.zoom), current.zoom * factor))
+  const zoom = Math.min(2.5, Math.max(Math.min(.4, current.zoom), current.zoom * factor))
   const ratio = zoom / current.zoom
   return { zoom, x: point.x - (point.x - current.x) * ratio, y: point.y - (point.y - current.y) * ratio }
 }

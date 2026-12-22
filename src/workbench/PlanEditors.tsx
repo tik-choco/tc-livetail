@@ -7,15 +7,15 @@ import type { usePlanActions } from './usePlanActions'
 
 export type PlanActions = ReturnType<typeof usePlanActions>
 
-export function PlanButton({ icon, label, ...props }: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
-  return <button type="button" title={label} aria-label={label} {...props}><Icon name={icon} /></button>
+export function PlanButton({ icon, label, caption, ...props }: JSX.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; caption?: string }) {
+  return <button type="button" title={label} aria-label={label} {...props}><Icon name={icon} />{caption}</button>
 }
 
 export function ObjectiveSelect({ objectives, ...props }: JSX.SelectHTMLAttributes<HTMLSelectElement> & { objectives: readonly Objective[] }) {
   const t = useT()
   return <select {...props} aria-label={t('plan.objective')}>
     <option value="">{t('plan.noObjective')}</option>
-    {objectives.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+    {objectives.map(({ id, title }, index) => <option key={id} value={id}>O{index + 1} {title}</option>)}
   </select>
 }
 
@@ -83,8 +83,11 @@ export function EpicEditor({ epic, objectives, start, full, actions, close }: {
       <select name="status" aria-label={t('plan.status')} defaultValue={epic?.status ?? 'todo'}>
         {epicStatuses.map((status) => <option key={status} value={status}>{t(`plan.${status}`)}</option>)}
       </select>
-      <PlanButton class="plan-primary" type="submit" icon={epic ? 'end' : 'plus'} label={t(epic ? 'plan.save' : 'plan.addEpic')} />
+      <PlanButton class="plan-primary" type="submit" icon={epic ? 'end' : 'plus'} label={t(epic ? 'plan.save' : 'plan.addEpic')}
+        caption={epic ? undefined : t('plan.addLabel')} aria-describedby={actions.reason ? 'plan-action-reason' : undefined}
+        title={actions.reason ? t(actions.reason) : t(epic ? 'plan.save' : 'plan.addEpic')} />
     </fieldset>
+    {!epic && actions.reason && <span class="wb-sr" id="plan-action-reason">{t(actions.reason)}</span>}
     {close && <PlanButton icon="close" label={t('common.close')} onClick={close} />}
     {error && <p class="plan-error" role="alert">{t('plan.quarterOrder')}</p>}
     {full && !epic && <p class="plan-muted">{t('plan.limit', { count: planLimits.epics })}</p>}
@@ -162,7 +165,7 @@ export function ObjectiveCard({ objective, color, order, actions, remove, taskCo
         style={{ '--progress': `${ratio * 100}%` }}>
         <span aria-hidden="true">{number.format(Math.round(ratio * 100))}</span>
       </div>}
-      <div><small class="plan-objective-order wb-mono">O{order}</small><h3>{objective.title}</h3>
+      <div><small class="plan-objective-order wb-mono">O{order}</small><h3 title={objective.title}>{objective.title}</h3>
         {ratio === undefined && <small class="plan-unmeasured">{t('plan.unmeasured')}</small>}
       </div>
     </header>
@@ -174,7 +177,7 @@ export function ObjectiveCard({ objective, color, order, actions, remove, taskCo
           <span class={expanded ? undefined : 'wb-ellipsis'} title={kr.text}>{kr.text}</span>
           {value === undefined ? <span class="plan-unmeasured">{t('plan.unmeasured')}</span> : <>
             <span class="wb-meter" aria-hidden="true"><span style={{ width: `${value * 100}%` }} /></span>
-            <span class="wb-mono">{percent.format(value)}</span>
+            <span class="wb-mono">{percent.format(Math.round(value * 100) / 100)}</span>
           </>}
         </div>
         {expanded && <>
@@ -196,16 +199,14 @@ export function ObjectiveCard({ objective, color, order, actions, remove, taskCo
     })}</ul>
     {krEdit?.key === '' && <KrEditor objective={objective.id} actions={actions} currentOnly={false} close={() => setKrEdit(undefined)} />}
     <footer class="plan-row-actions">
-      <small class="wb-mono" title={t('workbench.taskCount', { count: number.format(taskCount) })}><Icon name="success" size={12} /> {number.format(taskCount)}</small>
+      <small class="wb-mono" title={t('workbench.taskCount', { count: number.format(taskCount) })}><Icon name="checklist" size={12} /> {number.format(taskCount)}</small>
       {expanded && !actions.reason && <>
         <PlanButton icon="edit" label={t('plan.editObjective')} disabled={disabled || waiting} onClick={() => setEditing(!editing)} />
         <PlanButton icon="trash" label={t('plan.removeObjective')} disabled={disabled || waiting}
           onClick={() => remove({ op: 'removeObjective', id: objective.id }, objective.title)} />
       </>}
       <span class="plan-spacer" />
-      {discuss && (expanded
-        ? <button type="button" onClick={discuss}>{t('plan.discussThis')}</button>
-        : <PlanButton icon="discord" label={t('plan.discussThis')} onClick={discuss} />)}
+      {discuss && expanded && <button type="button" onClick={discuss}>{t('plan.discussThis')}</button>}
       <PlanButton icon="plus" label={objective.krs.length >= planLimits.krs ? t('plan.limit', { count: planLimits.krs }) : t('plan.addKr')}
         disabled={disabled || waiting || objective.krs.length >= planLimits.krs} onClick={() => setKrEdit({ key: '', currentOnly: false })} />
       <PlanButton class="plan-expand" icon="chevron" label={t(expanded ? 'common.close' : 'plan.details')}

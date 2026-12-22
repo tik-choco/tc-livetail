@@ -19,7 +19,7 @@ test('renders the workbench demo in three languages and preserves language, wind
   history.replaceState(null, '', '/tc-livetail/?demo&layout=standard')
   localStorage.setItem('livetail-language', 'zh')
   localStorage.setItem('tc-livetail:theme', 'light')
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+  vi.stubGlobal('matchMedia', vi.fn(() => Object.assign(new EventTarget(), { matches: true })))
   document.body.innerHTML = '<div id="app"></div>'
   const root = document.getElementById('app')!
   const mount = () => render(<LocaleProvider><App /></LocaleProvider>, root)
@@ -282,4 +282,49 @@ test('publishes replay progress without projecting partial history and completes
     expect(current().replayCount).toBeUndefined()
     expect(current().frame.visible.map(({ event }) => event.data.task)).toEqual(['retained'])
   })
+})
+
+test('auto theme follows system changes live, manual choices persist and the menu works on both pages', async () => {
+  history.replaceState(null, '', '/tc-livetail/?demo')
+  localStorage.setItem('tc-livetail:locale', 'en')
+  const media = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', () => media)
+  document.body.innerHTML = '<div id="app"></div>'
+  render(<LocaleProvider><App /></LocaleProvider>, document.getElementById('app')!)
+  const theme = () => document.querySelector<HTMLButtonElement>('.wb-theme')!
+  const mode = () => document.querySelector<HTMLSelectElement>('#theme')!.value
+  await vi.waitFor(() => expect(document.querySelector('.wb-task-node')).not.toBeNull())
+  expect(theme().title).toContain('Auto')
+  expect(mode()).toBe('auto')
+  expect(document.documentElement.dataset.theme).toBe('light')
+  media.matches = true
+  media.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
+  theme().click()
+  await vi.waitFor(() => expect(mode()).toBe('dark'))
+  media.matches = false
+  media.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(localStorage.getItem('tc-livetail:workbench-theme')).toBe('dark'))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  theme().click()
+  await vi.waitFor(() => expect(mode()).toBe('light'))
+  theme().click()
+  await vi.waitFor(() => expect(mode()).toBe('auto'))
+  const menu = () => document.querySelector<HTMLButtonElement>('#menu-button')!
+  menu().click()
+  await vi.waitFor(() => expect(menu().getAttribute('aria-expanded')).toBe('true'))
+  document.querySelector<HTMLButtonElement>('#connect')!.focus()
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#menu-panel')!.hidden).toBe(true))
+  expect(document.activeElement).toBe(menu())
+  document.querySelector<HTMLButtonElement>('.wb-workbench-nav button:nth-child(2)')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.plan-header #menu-button')).not.toBeNull())
+  menu().click()
+  await vi.waitFor(() => expect(menu().getAttribute('aria-expanded')).toBe('true'))
+  for (const id of ['mode-link', 'window', 'connect', 'settings', 'load', 'log-file']) {
+    expect(document.querySelectorAll(`#menu-panel #${id}`)).toHaveLength(1)
+  }
+  expect(document.querySelector('.plan-header #status')?.textContent).toBe('Demo mode')
+  document.body.click()
+  await vi.waitFor(() => expect(menu().getAttribute('aria-expanded')).toBe('false'))
 })

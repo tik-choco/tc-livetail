@@ -1,0 +1,122 @@
+.workbench .rv {
+  display: grid;
+  grid-template-columns: min(var(--rv-left), 23%) minmax(0, 1fr) min(var(--rv-right), 32%);
+  gap: 16px; height: max(710px, calc(100dvh - 136px)); font-size: 12px;
+  animation: wb-in 280ms var(--wb-ease);
+}
+.rv > .wb-card { min-width: 0; min-height: 0; position: relative; background: var(--tb-bg); border-color: var(--tv-bd); }
+.rv h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; min-height: 30px; }
+.rv h2 span { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.rv h2 button.rv-fold { width: 26px; min-height: 26px; padding: 0; border-radius: 6px; }
+.rv button, .rv-toolbar a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; }
+.rv button:disabled { color: var(--c46); background: var(--tv-bg); }
+.rv input:not([type=checkbox]), .rv textarea { background: var(--tv-bg); min-width: 0; padding: 7px 10px; }
+.rv-list { padding: 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+.rv-list h2 { margin-inline: 10px; }
+.rv-list > div:first-of-type { overflow: auto; }
+.rv-list > div button {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; text-align: start; gap: 4px 8px;
+  padding: 10px 12px; margin-bottom: 4px; border-color: transparent;
+}
+.rv-list button[aria-pressed=true] { background: var(--seg-on); border-color: var(--tv-bd); }
+.rv-list button span { grid-column: 1 / -1; color: var(--tb-fg); }
+.rv-list button small { color: var(--tone); }
+.rv-list button small[data-tone=blocked] { color: var(--wb-error); }
+.rv-center { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.rv-toolbar, .rv-totals, .rv-actions, .rv-checklist form, .rv-failure { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rv-toolbar { padding: 10px 12px; border-bottom: 1px solid var(--tv-bd); }
+.rv-toolbar input, .rv-checklist input:not([type=checkbox]) { flex: 1 1 130px; }
+.rv-toolbar button { min-height: 34px; }
+.rv-toolbar a { width: 24px; }
+.rv-switch { display: flex; border: 1px solid var(--tv-bd); border-radius: 8px; }
+.rv-switch button { border: 0; border-radius: 6px; min-height: 32px; padding-inline: 10px; }
+.rv-switch button[aria-pressed=true] { background: var(--seg-on); }
+.rv-viewport { flex: 1; min-height: 200px; display: grid; place-items: center; padding: 16px; background: var(--tv-bg); }
+.rv-viewport > :is(iframe, .rv-sample, .rv-hint) {
+  width: 100%; height: 100%; min-width: 0; background: var(--tb-bg); border-radius: 8px; border: 1px solid var(--tv-line);
+}
+.rv-viewport[data-device=tablet] > * { max-width: 768px; border-radius: 16px; }
+.rv-viewport[data-device=phone] > * { max-width: 390px; border-radius: 22px; }
+.rv-hint { display: grid; place-content: center; text-align: center; padding: 8px; }
+.rv-sample { display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.rv-sample strong { padding: 16px; border-bottom: 1px solid var(--tv-bd); font-size: 16px; }
+.rv-sample span { margin-inline: 14px; border-radius: 12px; background: var(--tv-bg); align-self: start; padding: 10px; }
+.rv-sample span:last-child { align-self: end; background: color-mix(in srgb, var(--st-work) 14%, var(--tb-bg)); }
+.rv-tests { border-top: 1px solid var(--tv-bd); max-height: 55%; overflow: auto; padding: 8px 12px 12px; }
+.rv-totals { margin-bottom: 6px; gap: 10px; }
+.rv-totals > strong { font-size: 13px; }
+.rv-totals b { font: 12px var(--wb-mono); color: var(--st-deployed); }
+.rv-totals b[data-fail=true], .rv-flow[data-fail=true] > div:first-child small { color: var(--wb-error); }
+.rv-bar { flex: 1 0 60px; display: flex; gap: 2px; overflow: hidden; }
+.rv [data-state] { --step: var(--tv-mu); }
+.rv [data-state=done] { --step: var(--st-deployed); }
+.rv [data-state=failed] { --step: var(--wb-error); }
+.rv [data-state=running] { --step: var(--wb-accent); }
+.rv-bar i { flex: 1; background: var(--step); height: 8px; border-radius: 3px; }
+.rv-flows, .rv-checklist { display: grid; gap: 6px; }
+.rv-flow {
+  display: grid; grid-template-columns: 17% minmax(0, 1fr); gap: 8px; border: 1px solid var(--tv-bd); border-radius: 10px;
+  min-height: 63px; padding: 8px 10px; overflow-wrap: anywhere;
+}
+.rv-flow[data-fail=true] { border-color: var(--wb-error); background: color-mix(in srgb, var(--wb-error) 7%, transparent); }
+.rv-flow small, .rv-summary small { display: block; margin-top: 3px; }
+.rv-path { display: flex; padding: 4px 0 0; overflow: auto; }
+.rv-path > div { flex: 1 0 48px; text-align: center; position: relative; }
+.rv-path > div + div::before {
+  content: ''; position: absolute; top: 11px; right: 50%; width: 100%; border-top: 2px solid var(--step);
+}
+.workbench .rv-path :is(button, span) {
+  display: inline-grid; place-items: center; position: relative; z-index: 1; padding: 0; border: 0; border-radius: 50%;
+  background: var(--step); color: var(--wb-accent-ink); min-height: 24px; width: 24px;
+}
+.rv-path button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--tb-bg), 0 0 0 4px var(--wb-accent); }
+.rv-path > div[data-state=failed]::before { border-top-color: var(--st-deployed); }
+.rv-failure { background: var(--tv-bg); border-radius: 10px; padding: 10px 12px; gap: 12px; align-items: end; overflow-wrap: anywhere; }
+.rv-failure > div:first-child { flex: 1 1 200px; line-height: 1.8; }
+.rv-failure > div > div:first-of-type { color: var(--st-deployed); }
+.rv-failure > div > div:last-of-type { color: var(--wb-error); }
+.rv-failure img, .rv-example-image { max-width: 150px; max-height: 90px; border: 2px solid var(--wb-error); border-radius: 8px; }
+.rv-example-image { background: var(--tb-bg); width: 150px; padding: 6px; }
+.rv-example-image span { display: block; height: 48px; border-radius: 4px; background: var(--wb-accent-ink); }
+.workbench[data-theme=light] .rv-example-image span { background: var(--tv-fg); }
+.rv-example-image::before, .rv-example-image::after {
+  display: block; content: ''; height: 8px; background: var(--tv-bd); border-radius: 3px;
+}
+.rv-example-image::before { margin: 0 60% 5px 0; }
+.rv-example-image::after { margin: 5px 30% 0 0; }
+.rv-feedback { height: 100%; padding: 12px 12px 36px; display: flex; flex-direction: column; gap: 14px; overflow: auto; overflow-wrap: anywhere; }
+.rv-summary strong { font-size: 14px; }
+.rv-feedback li { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.rv-item { display: flex; align-items: center; gap: 4px; border: 1px solid var(--tv-bd); padding: 3px 6px 3px 12px; border-radius: 8px; }
+.rv-item label { flex: 1; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.rv-item input { flex: none; width: 16px; height: 16px; accent-color: var(--st-deployed); }
+.rv-item button { border: none; color: var(--tv-mu); }
+.rv-notes { margin-top: auto; display: grid; gap: 8px; }
+.rv-notes .request-form { margin: 0; }
+.rv-notes textarea { width: 100%; resize: vertical; min-height: 70px; font-size: 13px; }
+.rv-actions > button { min-height: 40px; flex: 1; }
+.rv-actions > button[aria-label] { flex: none; }
+.rv-actions .wb-release { border: 0; padding: 0; flex: 1; }
+.rv-actions .wb-release > div { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.rv-actions .wb-release > button { width: 100%; min-height: 40px; }
+.rv-actions .wb-approve { background: var(--st-deployed); border-color: var(--st-deployed); color: var(--wb-accent-ink); }
+@media (min-width: 1121px) {
+  .rv [data-folded] h2 { margin: 0; justify-content: center; }
+  .rv [data-folded] h2 span, .rv [data-folded] h2 ~ * { display: none; }
+}
+@media (max-width: 1120px) {
+  .workbench .rv { grid-template-columns: minmax(0, 1fr) 310px; height: auto; }
+  .rv-list { grid-column: 1 / -1; }
+  .rv-list > div:first-of-type { display: flex; }
+  .rv-list > div button { flex: 1 0 210px; }
+  .rv .wb-resize, .rv h2 button.rv-fold { display: none; }
+  .rv-viewport { flex: none; height: 50dvh; }
+  .rv-tests { max-height: none; }
+  .rv-flow { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  .workbench .rv { grid-template-columns: minmax(0, 1fr); padding-bottom: 60px; }
+  .rv-viewport { padding: 6px; }
+  .rv-checklist input:not([type=checkbox]), .rv textarea, .rv-toolbar input { font-size: 16px; }
+  .rv-toolbar button, .rv-actions > button, .rv-actions .wb-release > button { min-height: 44px; }
+}

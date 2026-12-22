@@ -39,7 +39,11 @@ With multiple inputs, each forwarded event carries a top-level `file` source tag
 
 Run `livetail serve --file events.jsonl --inbox requests.jsonl` to let paired browsers submit requests. The CLI appends requests to a private JSONL file separate from the `--file` inputs. Submissions are off by default, and shared viewers have read-only access.
 
-Paired users can paste, drop or select images, ZIP archives and other files. Each request accepts up to 10 files of 25 MiB each by default. The CLI stores each distinct file once in `requests.jsonl.files/` and writes its metadata and absolute path to the inbox. Use `--attachments DIR` to choose a private directory and `--attachment-max-mb N` to change the per-file limit in MiB. See [request attachments](docs/protocol.md#request-attachments) for details.
+Open chat with the round button at the bottom right. Its badge counts unread bot messages. **Escape** closes chat and keeps your draft and files. **Reply** quotes an excerpt and links the reply to the original task when available. Use the paperclip to attach files. Plan chat accepts text only.
+
+Chat accepts up to 30,000 Unicode characters, including the quote. Long messages are sent in order as up to nine numbered requests, with attachments on the last one. If sending fails, retry the remaining text in the composer to resume at the failed part.
+
+Paste files into the composer, drop them anywhere in chat or choose **Attach**. If attachments are unavailable, choose **Attach** to see why. Select a sent image to enlarge it. Each request accepts up to 10 files of 25 MiB each by default. The CLI stores each distinct file once in `requests.jsonl.files/` and writes its metadata and absolute path to the inbox. Use `--attachments DIR` to choose a private directory and `--attachment-max-mb N` to change the per-file limit in MiB. See [request attachments](docs/protocol.md#request-attachments) for details.
 
 For example, a file can contain this event.
 
@@ -55,9 +59,9 @@ In another terminal under the same account, run:
 livetail pair
 ```
 
-1. Open the dashboard and choose **Connect**. Enter the code shown by the CLI and choose **Find host**.
+1. Open the dashboard and choose **Menu → Connect**. Enter the code shown by the CLI and choose **Find host**.
 2. Compare the six-digit confirmation and the displayed fingerprints in the terminal and browser. Approve in the browser and enter `y` at the terminal prompt if they match.
-3. After pairing, the dashboard opens the private stream. To reconnect later, use **Connect** and select the host under **Paired hosts**.
+3. After pairing, the dashboard opens the private stream. To reconnect later, use **Menu → Connect** and select the host under **Paired hosts**.
 
 List or revoke browser identities using the leaf DID shown by `livetail peers list`.
 
@@ -66,7 +70,7 @@ livetail peers list
 livetail peers revoke '<browser-did>'
 ```
 
-New pairs use a mistseed Ed25519 identity. In **Settings → Pair with mistl**, enter the code from `mistl key pair` and approve the request on that device to obtain a delegation. The CLI shows a verified root DID during host pairing and records it in `peers list`. Add root DIDs to `allow_roots` to mark their devices as trusted during approval. Both endpoints still compare the confirmation and approve the Livetail pairing. A valid same-origin delegation for the browser DID is picked up automatically. Existing pairs continue to use their original browser key.
+New pairs use a mistseed Ed25519 identity. In **Menu → Settings → Pair with mistl**, enter the code from `mistl key pair` and approve the request on that device to obtain a delegation. The CLI shows a verified root DID during host pairing and records it in `peers list`. Add root DIDs to `allow_roots` to mark their devices as trusted during approval. Both endpoints still compare the confirmation and approve the Livetail pairing. A valid same-origin delegation for the browser DID is picked up automatically. Existing pairs continue to use their original browser key.
 
 Upgrade the CLI and dashboard together. Older releases use a different discovery namespace and cannot find an updated peer. The dashboard migrates saved pairs and their original keys on the same browser origin.
 
@@ -137,7 +141,9 @@ view = '''
 
 Without `stages` and `done`, the dashboard uses built-in event types such as `queued`, `started`, `verifying`, `publishing`, `done` and `failed`. The dashboard ignores `panels`, `layout`, `entity.detail`, `entity.actor`, `entity.flags` and `entity.measures`.
 
-The task tree groups tasks by repository, using `repo` values in the form `owner/name`, and shows their workers. The center switches between the flow graph, the selected task's stages and events, and records: a timeline, issues, costs and recent events. Select a task to open its details. Chat and requests sit alongside, with host and quota readings when the log contains them. The chat shows the most recent messages, and a button reveals earlier ones. To read and send messages about one task, choose its conversation above the chat or open it from the task details. The plan view (`?screen=plan`) shows the roadmap and plan chat. Sending requests or plan changes requires a paired browser and `--inbox`.
+The task tree groups tasks by repository, using `repo` values in the form `owner/name`, and shows their workers. The center switches between the flow graph, the selected task's stages and events, and records: a timeline, issues, costs and recent events. In the tree, select an organization for all chat or a repository to direct requests to it. Select a task to see its stages and conversation, or a worker to open its details alongside the conversation. Use chat history to switch conversations and load older messages. **Release** lists finished tasks pushed to develop since the last main or deploy event. Approval sends a request to merge and deploy. The plan view (`?screen=plan`) shows the roadmap and plan chat. Sending requests or plan changes requires a paired browser and `--inbox`.
+
+The page switch also links to Review (`?screen=review`) and Organization (`?screen=org`). On desktop, drag a panel or window edge, or focus its grip and press the arrow keys. Double-click a grip to reset the size. The task header lets you collapse the tree or move it to either side. The browser remembers panel sizes and placement. **Auto** shows running tasks and workers by agent and model.
 
 These views also read fixed fields from events. For example, `model` and `branch` describe a task, and an event with `kind`, `costUsd` and `turns` but no `type` records usage. Events whose `type` is `log`, `worker`, `step` or `message` supply task activity and chat, `host` and `quota` supply the readings, and `plan` supplies the plan view.
 
@@ -156,7 +162,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173/tc-livetail/?demo` to see the workbench with fictional tasks across several repositories, their workers, a plan chat, and quota and host readings. Demo mode also accepts a local JSONL file via **Load JSONL** or drag and drop. Loaded files use the default view settings. Edits to the UI are served by Vite as you work. Open `http://localhost:5173/tc-livetail/` for a live connection. In **Settings**, choose English, Japanese or Simplified Chinese and a light or dark theme. The dashboard saves these choices and respects the system’s reduced-motion preference.
+Open `http://localhost:5173/tc-livetail/?demo` to see the workbench with fictional tasks across several repositories, their workers, a plan chat, and quota and host readings. Demo mode also accepts a local JSONL file via **Menu → Load JSONL** or a drop outside chat. Loaded files use the default view settings. Edits to the UI are served by Vite as you work. Open `http://localhost:5173/tc-livetail/` for a live connection. In **Menu → Settings**, choose English, Japanese or Simplified Chinese. The theme button cycles through Auto (system default), Dark and Light. The dashboard saves these choices and respects the system’s reduced-motion preference.
 
 ## Tests
 

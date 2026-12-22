@@ -129,6 +129,8 @@ For private attempts the browser initially allows 32 seconds and resets a 25-sec
 
 Each browser DID can submit up to 10 new valid requests in a rolling minute. The host remembers the last 128 successful IDs per DID in memory and acknowledges a valid retry of a remembered ID without appending it again or charging the rate limit. This state survives reconnects to the running host. Both accepted and refused requests leave the stream's cursor, batch acknowledgments and heartbeat deadlines alone. Malformed record shapes follow the existing unexpected-record handling.
 
+For dashboard chat messages up to 30,000 Unicode code points, the browser can send up to nine ordinary requests. Each repeats the routing prefix and includes a numbered continuation line. The browser waits for each acknowledgment before sending the next part and reserves room for attachment metadata on the final part. Plan commands retain their own limits.
+
 ### Request attachments
 
 Attachments use the existing paired v1 channel. The first `view` of each private attempt must advertise both `requests: true` and `attachments: {"max_bytes":26214400,"max_files":10}` (example defaults). The limits are positive integers. A missing or invalid capability leaves attachments disabled, even if a later `view_update` advertises them. Older CLIs can close the connection on unknown records. Older browsers can ignore the new field and keep sending text. Shared rooms have no upload or submission records.

@@ -141,18 +141,25 @@ test('validates partial host and quota records, using the newest reading of each
   expect(document.querySelectorAll('.wb-reading[data-stale="true"] time')).toHaveLength(2)
 })
 
-test('disables the request composer with a reason in demo, shared and unsupported connections', () => {
+test('disables the request composer with a reason in demo, shared and unsupported connections', async () => {
   const send = vi.fn()
   const cases = [
-    [requestAccess(true, false, true), 'demo mode'],
-    [requestAccess(false, true, true), 'Shared viewers'],
-    [requestAccess(false, false, false), 'does not accept requests'],
+    [requestAccess(true, false, true), 'demo mode', 'demo mode'],
+    [requestAccess(false, true, true), 'Shared viewers', 'Shared viewers'],
+    [requestAccess(false, false, false), 'does not accept requests', 'Connect to a host'],
   ] as const
-  for (const [access, reason] of cases) {
+  for (const [access, reason, hint] of cases) {
     mount(<Requests session={0} access={access} send={send} entries={[]} />)
     expect(document.querySelector<HTMLTextAreaElement>('#request-text')?.disabled).toBe(true)
     expect(document.getElementById('request-reason')?.textContent).toContain(reason)
     expect(document.querySelectorAll('.wb-shortcuts button:disabled')).toHaveLength(4)
+    const attach = document.querySelector<HTMLButtonElement>('.request-attach')!
+    expect(attach.disabled).toBe(false)
+    expect(attach.getAttribute('aria-disabled')).toBe('true')
+    attach.focus()
+    expect(document.activeElement).toBe(attach)
+    attach.click()
+    await vi.waitFor(() => expect(document.querySelector('.request-status')?.textContent).toContain(hint))
   }
   expect(send).not.toHaveBeenCalled()
 })
@@ -244,7 +251,7 @@ test('highlights only a hovered or focused graph node and its immediate connecti
   const queue = system('queue')
   await hover(queue, [queue, system('intake'), system('balancer'), ...taskNodes], taskNodes.length + 2)
   const children = [...workerTask.parentElement!.querySelectorAll<HTMLButtonElement>('.wb-child-node')]
-  await hover(workerTask, [workerTask, queue, ...children], children.length + 1)
+  await hover(workerTask, [workerTask, queue, system('develop'), ...children], children.length + 2)
   await hover(publishTask, [publishTask, queue, system('develop')], 2)
   const returns = Number(!!graph.querySelector('.wb-edges .wb-return'))
   await hover(system('discord'), [system('discord'), system('intake'), ...(returns ? [system('develop')] : [])], 1 + returns)
@@ -391,7 +398,7 @@ test('renders steps and the failure filter in the task view and in details opene
   const common = [event(10, { task: 'run.1', name: 'Fix reconnect', type: 'started' })]
   mountWorkbench(frameFor(common))
   expect(document.querySelector('.wb-action-node')).toBeNull()
-  document.querySelector<HTMLButtonElement>('.wb-task-row')!.click()
+  document.querySelector<HTMLButtonElement>('.wb-task-node')!.click()
   await vi.waitFor(() => expect(document.querySelector('.wb-detail')).not.toBeNull())
   expect(document.querySelector('.wb-actions-list')).toBeNull()
 
@@ -427,7 +434,7 @@ test('names each work phase in the flow, tree and details while retaining the co
     expect(row.querySelector('.wb-dot')).toBeNull()
     expect(row.querySelector('.wb-stage-icon')?.getAttribute('title')).toBe(`Running · ${label}`)
   }
-  document.querySelector<HTMLButtonElement>('.wb-task-row[aria-description="Running · Checking"]')!.click()
+  document.querySelector<HTMLButtonElement>('.wb-task-node[title^="checking"]')!.click()
   await vi.waitFor(() => expect(document.querySelector('.wb-detail dd')?.textContent).toBe('Checking'))
 })
 
@@ -555,17 +562,22 @@ test('renders remaining quota with matching values, tones, and a limit scoped to
   expect(meters().map((meter) => [meter.getAttribute('aria-valuenow'), meter.parentElement?.dataset.remaining])).toEqual([
     ['80', 'high'], ['50', 'mid'], ['0', 'low'],
   ])
-  expect(card.textContent).toContain('3p-sonnet')
-  expect(card.textContent).toContain('Limit reached')
+  const rows = [...card.querySelectorAll<HTMLLIElement>('.wb-providers > li')]
+  expect(rows).toHaveLength(3)
+  expect(rows.map((row) => row.querySelector('.wb-quota-value')?.textContent)).toEqual(['80%', '50%', '0%'])
+  expect(rows[0].textContent).toContain('Share 60%')
+  expect(rows[2].title).toContain('3p-sonnet')
+  expect(rows[2].title).toContain('Limit reached')
+  expect(card.querySelector('.wb-quota-window-name, .wb-quota-reset, .wb-quota-status')).toBeNull()
   expect(card.textContent).not.toContain('Paused')
   expect(document.querySelector('.wb-node[data-tone="balancer"]')?.textContent).toContain('3p-sonnet')
-  card.querySelector('button')!.click()
+  card.querySelector<HTMLButtonElement>('.wb-reading-toggle')!.click()
   await vi.waitFor(() => expect(meters()).toHaveLength(5))
   expect(meters().find((meter) => meter.getAttribute('aria-valuenow') === '20')?.getAttribute('aria-valuetext')).toBe('20% remaining · Low remaining quota')
   expect(card.querySelector('time')?.dateTime).toBe('2026-12-21T01:00:00.000Z')
 })
 
-test('shows each provider’s earliest future reset in the collapsed quota card', async () => {
+test('keeps all valid reset times in the row title and expanded quota windows', async () => {
   const first = '2026-12-20T02:00:00Z'
   const later = '2026-12-27T01:00:00Z'
   const frame = frameFor([activityEvent(1, { type: 'quota', providers: [
@@ -579,16 +591,18 @@ test('shows each provider’s earliest future reset in the collapsed quota card'
     { name: 'agy', windows: [{ name: 'invalid', resetsAt: 'Monday' }] },
   ] })])
   mountWorkbench(frame)
-  const resets = () => [...document.querySelectorAll<HTMLTimeElement>('.wb-providers > li time')]
-  expect(resets().map(({ dateTime }) => dateTime)).toEqual([new Date(first).toISOString(), new Date(later).toISOString()])
-  expect(resets()[0].textContent).toMatch(/^Resets \d+\/\d+,? \d{2}:\d{2}$/)
-  expect(resets()[1].closest('li')?.textContent).toContain('Codex')
-  mountWorkbench({ ...frame, end: Date.parse(first) })
-  expect(resets().map(({ dateTime }) => dateTime)).toEqual([new Date(later).toISOString(), new Date(later).toISOString()])
+  const rows = [...document.querySelectorAll<HTMLLIElement>('.wb-providers > li')]
+  expect(rows[0].title.match(/Resets/g)).toHaveLength(3)
+  expect(rows[0].title).toContain('2026')
+  expect(rows[1].title.match(/Resets/g)).toHaveLength(1)
+  expect(rows[2].title).not.toContain('Resets')
+  expect(document.querySelector('.wb-providers time')).toBeNull()
   document.querySelector<HTMLButtonElement>('.wb-quota .wb-reading-toggle')!.click()
   const details = () => document.querySelectorAll('.wb-quota .wb-reading-details time')
   await vi.waitFor(() => expect(details()).toHaveLength(4))
-  expect(details()[0].textContent).toContain('2026')
+  expect([...details()].map((node) => node.getAttribute('datetime'))).toEqual(
+    [later, first, '2026-12-19T23:00:00Z', later].map((value) => new Date(value).toISOString()))
+  for (const node of details()) expect(node.textContent).toContain('2026')
 })
 
 test('validates optional telemetry and preserves per-core positions', () => {
@@ -637,12 +651,12 @@ test('reports completed investigations and sends an implementation request only 
   await vi.waitFor(() => expect(document.querySelector('.wb-detail dl')?.textContent).toContain('In preparation'))
   show(completed)
   await vi.waitFor(() => expect(document.querySelector('.wb-detail dl')?.textContent).toContain('Research complete'))
-  expect(document.querySelector('[role="group"][aria-label="Waiting"]')?.textContent).toBe('0')
+  expect(document.querySelector('[role="group"][aria-label="Waiting"] strong')?.textContent).toBe('0')
   expect(document.querySelector('.wb-kpi[aria-label="Needs attention · 0"]')).toBeTruthy()
   const reports = [...document.querySelectorAll('.wb-message')].filter((message) => message.textContent?.includes('Research complete'))
   expect(reports).toHaveLength(2)
   const actions = document.querySelectorAll<HTMLButtonElement>('.wb-message-actions button')
-  expect([...actions].map((button) => button.textContent)).toEqual(['Proceed to implementation', 'Proceed to implementation'])
+  expect([...actions].map((button) => button.textContent?.trim())).toEqual(['Proceed to implementation', 'Proceed to implementation'])
   expect(send).not.toHaveBeenCalled()
   actions[0].click()
   actions[0].click()
@@ -739,6 +753,7 @@ const chatMessage = (ago: number, id: string, from: string, text: string, task?:
 
 test('limits the chat to recent messages and reveals earlier ones on request', async () => {
   mountWorkbench(frameFor(Array.from({ length: 30 }, (_, i) => chatMessage(30 - i, `m${i}`, 'user', `Message ${i}`))))
+  await toggleChat()
   const texts = () => [...document.querySelectorAll('.wb-message > p')].map(({ textContent }) => textContent)
   expect(texts()).toHaveLength(12)
   expect(texts().at(-1)).toBe('Message 29')
@@ -764,9 +779,16 @@ test('opens one task’s conversation, links its follow-ups and marks what it se
   expect(texts()).toHaveLength(6)
   const select = document.querySelector<HTMLSelectElement>('.wb-chat-bar select')!
   expect([...select.options].map(({ text }) => text)).toEqual(['Recent messages', 'web · Fix login (4)', 'web · Other request (1)'])
-  document.querySelector<HTMLButtonElement>('.wb-task-row')!.click()
-  await vi.waitFor(() => expect(document.querySelector('.wb-detail button[aria-label="Task conversation"]')).not.toBeNull())
-  document.querySelector<HTMLButtonElement>('.wb-detail button[aria-label="Task conversation"]')!.click()
+  document.querySelector<HTMLButtonElement>('.wb-task-node')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-detail button[aria-label="Repository chat"]')).not.toBeNull())
+  document.querySelector<HTMLButtonElement>('.wb-detail button[aria-label="Repository chat"]')!.click()
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/web'))
+  expect(chatWindow().hidden).toBe(false)
+  expect(document.querySelector('.wb-chat-title')).toBeNull()
+  tab('All').click()
+  await vi.waitFor(() => expect(activeTab()).toBe('All'))
+  select.value = 'run.1'
+  select.dispatchEvent(new Event('change'))
   await vi.waitFor(() => expect(texts()).toEqual(['Fix login', 'Started', 'Also logout', 'Logout done']))
   expect(select.value).toBe('run.1')
   document.querySelector<HTMLButtonElement>('.wb-shortcuts button')!.click()
@@ -774,6 +796,433 @@ test('opens one task’s conversation, links its follow-ups and marks what it se
   await vi.waitFor(() => expect(input.value).toBe('Continue'))
   input.form!.dispatchEvent(new globalThis.Event('submit', { bubbles: true, cancelable: true }))
   await vi.waitFor(() => expect(send).toHaveBeenCalledWith('[Re: run.1] owner/web · Fix login\nContinue'))
-  document.querySelector<HTMLButtonElement>('.wb-chat-bar button')!.click()
+  document.querySelector<HTMLButtonElement>('.wb-chat-title button')!.click()
   await vi.waitFor(() => expect(texts()).toHaveLength(6))
+})
+
+const tab = (title: string) => document.querySelector<HTMLButtonElement>(`.wb-chat-tabs [title="${title}"]`)!
+const activeTab = () => document.querySelector('.wb-chat-tabs [aria-selected="true"]')?.getAttribute('title')
+const threadTexts = () => [...document.querySelectorAll('.wb-message > :is(p, .md)')].map(({ textContent }) => textContent?.trim())
+
+test('orders repository tabs by activity, filters replies by root and marks only new bot messages unread', async () => {
+  const events = [
+    event(20, { type: 'working', task: 'web', repo: 'owner/web' }),
+    event(18, { type: 'working', task: 'tools', repo: 'owner/tools' }),
+    activityEvent(16, { type: 'message', message: { id: 'a', task: 'web', from: 'user', text: 'Fix' } }),
+    activityEvent(14, { type: 'message', message: { id: 'b', task: 'other', from: 'bot', text: 'Other', repo: 'org/notes' } }),
+    activityEvent(12, { type: 'message', message: { id: 'c', task: 'follow', from: 'user',
+      text: discordPrefix + '[repo: owner/web]\n[Re: web] Fix\nFollow-up' } }),
+    activityEvent(10, { type: 'message', message: { id: 'd', task: 'follow', from: 'bot', text: 'Done', repo: 'org/notes' } }),
+  ]
+  const show = (replaying = false) => mount(<Workbench frame={frameFor(events)} theme="light" changeTheme={vi.fn()} controls={null}
+    requests={{ access: 'available', session: 1, entries: [], send: vi.fn(), replaying }} />)
+  show(true)
+  show()
+  await toggleChat()
+  expect([...document.querySelectorAll('[role=tablist] [role=tab]')].map((el) => el.textContent)).toEqual(['', 'web', 'notes', 'tools'])
+  expect(tab('All').getAttribute('aria-label')).toBe('All')
+  expect(tab('All').querySelector('svg')).not.toBeNull()
+  expect(document.querySelector('.wb-unread')).toBeNull()
+  tab('All').focus()
+  tab('All').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/web'))
+  expect(document.activeElement).toBe(tab('owner/web'))
+  expect(threadTexts()).toEqual(['Fix', 'Follow-up', 'Done'])
+  expect(document.querySelectorAll('.wb-chat-bar option')).toHaveLength(2)
+  events.push(activityEvent(8, { type: 'message', message: { id: 'e', from: 'user', text: 'New', repo: 'org/notes' } }))
+  show()
+  expect(document.querySelector('.wb-unread')).toBeNull()
+  events.push(activityEvent(6, { type: 'message', message: { id: 'f', from: 'bot', text: 'Update', repo: 'org/notes' } }))
+  show()
+  expect(tab('org/notes').getAttribute('aria-label')).toContain('unread')
+  expect(tab('All').querySelector('.wb-unread')).not.toBeNull()
+  expect(document.querySelectorAll('[role=tab]')[1]).toBe(tab('org/notes'))
+  tab('org/notes').click()
+  await vi.waitFor(() => expect(threadTexts()).toEqual(['Other', 'New', 'Update']))
+  expect(tab('org/notes').querySelector('.wb-unread')).toBeNull()
+  tab('All').click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-unread')).toBeNull())
+  expect(threadTexts()).toHaveLength(6)
+})
+
+test('counts the repository and reply headers in the limit, hides them in chat and matches the echo', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const events = [chatMessage(10, 'm', 'user', 'Fix login', 'run.1')]
+  function Connected() {
+    return <Workbench frame={frameFor(events)} theme="light" changeTheme={vi.fn()} controls={null}
+      requests={{ access: 'available', session: 1, ...useRequestHistory(send) }} />
+  }
+  mount(<Connected />)
+  await toggleChat()
+  tab('owner/web').click()
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/web'))
+  const select = document.querySelector<HTMLSelectElement>('.wb-chat-bar select')!
+  select.value = 'run.1'
+  select.dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(document.querySelector('.wb-chat-title')?.textContent).toContain('Fix login'))
+  const input = document.querySelector<HTMLTextAreaElement>('#request-text')!
+  const submit = input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const prefix = '[repo: owner/web]\n[Re: run.1] owner/web · Fix login\n'
+  input.value = '🚀'.repeat(4001 - prefix.length)
+  input.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(document.querySelector('#request-limit')?.textContent).toContain('2 parts'))
+  expect(submit.disabled).toBe(false)
+  input.value = 'Try again'
+  input.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(submit.disabled).toBe(false))
+  submit.click()
+  await vi.waitFor(() => expect(threadTexts()).toEqual(['Fix login', 'Try again']))
+  expect(send).toHaveBeenCalledExactlyOnceWith(prefix + 'Try again')
+  const text = prefix + 'Try again'
+  const echo = { id: 'echo', type: 'message', text: discordPrefix + text, at: 10, from: 'user', task: 'new', truncated: false } as const
+  const files = [{ name: 'note', size: 1 }]
+  expect(conversationEntries([echo], [{ at: 8, text, files }])).toMatchObject([{ text, files, message: echo }])
+})
+
+test('release approval counts finished tasks once since main or deploy and sends only after confirmation', async () => {
+  const repo = 'owner/web'
+  const rows = [
+    event(20, { repo, type: 'publishing', task: 'old' }), event(19, { type: 'finished', task: 'old' }),
+    event(18, { repo, type: 'releasing' }), event(17, { repo, type: 'deploying' }),
+    event(17, { repo, type: 'publishing', task: 'same' }), event(16, { type: 'finished', task: 'same' }),
+    event(15, { repo, type: 'started', task: '1', name: 'Fix one' }),
+    event(12, { type: 'publishing', task: '1' }), event(11, { type: 'publishing', task: '1' }),
+    event(10, { type: 'finished', task: '1' }),
+    event(9, { type: 'publishing', repo, task: '2', name: 'Fix two' }), event(7, { type: 'finished', task: '2' }),
+    event(6, { repo, type: 'publishing', task: 'open' }), event(4, { repo: 'owner/other', type: 'deploying' }),
+  ]
+  let refuse!: () => void
+  const send = vi.fn().mockImplementationOnce(() => new Promise<void>((_, reject) => { refuse = reject }))
+    .mockResolvedValue(undefined)
+  const show = (access: 'available' | 'shared') => mount(<Workbench frame={frameFor(rows)} theme="light" changeTheme={vi.fn()} controls={null}
+    requests={{ access, session: 1, entries: [], send }} />)
+  show('shared')
+  expect(document.querySelector('.wb-release')).toBeNull()
+  tab(repo).click()
+  const release = () => document.querySelector<HTMLButtonElement>('.wb-release > button')!
+  await vi.waitFor(() => expect(release().disabled).toBe(true))
+  show('available')
+  expect(release().disabled).toBe(false)
+  release().click()
+  const dialog = () => document.querySelector<HTMLDialogElement>('#release-dialog')
+  await vi.waitFor(() => expect(dialog()?.open).toBe(true))
+  expect(dialog()?.textContent).toContain('Release owner/web?')
+  expect(dialog()?.textContent).toContain('develop → main · 2 tasks')
+  expect(dialog()?.textContent).toContain('Bot checks before merging')
+  expect(dialog()?.textContent).toContain('revert')
+  expect([...dialog()!.querySelectorAll('li')].map(el => el.textContent)).toEqual(['Fix one', 'Fix two'])
+  dialog()!.querySelector<HTMLButtonElement>('.dialog-actions button')!.click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(send).not.toHaveBeenCalled()
+  release().click()
+  await vi.waitFor(() => expect(dialog()?.open).toBe(true))
+  const confirm = () => dialog()!.querySelector<HTMLButtonElement>('.wb-approve')!
+  confirm().click()
+  confirm().click()
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('Sending'))
+  expect(confirm().disabled).toBe(true)
+  expect(send).toHaveBeenCalledTimes(1)
+  refuse()
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain('Please try again'))
+  confirm().click()
+  await vi.waitFor(() => expect(dialog()).toBeNull())
+  expect(send).toHaveBeenLastCalledWith('[repo: owner/web]\nPlease merge develop into main and deploy.')
+  rows.push(event(2, { repo, type: 'deploying' }))
+  show('available')
+  expect(release().disabled).toBe(true)
+  expect(document.querySelector('.wb-release')?.textContent).toContain('Released')
+  tab('owner/other').click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-release')?.textContent).toContain('No record'))
+  expect(release().disabled).toBe(true)
+})
+
+test('tree chevrons only expand, names navigate chat, and workers open the requested details', async () => {
+  mountWorkbench(frameFor([
+    event(41, { type: 'started', task: 'run', name: 'Run job', repo: 'owner/web', model: 'opus' }),
+    event(15, { type: 'queued', task: 'wait', name: 'Next', repo: 'owner/app' }),
+    event(10, { type: 'started', task: 'end', name: 'Closed', repo: 'owner/app' }),
+    event(5, { type: 'finished', task: 'end' }),
+    chatMessage(6, 'm1', 'user', 'The request', 'run'),
+    chatMessage(4, 'm2', 'bot', 'In progress', 'run'),
+    activityEvent(3, { type: 'worker', task: 'run', worker: { id: 'worker-1', n: 1, state: 'running', title: 'Build', backend: 'codex' } }),
+  ]), 'ja')
+  const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!
+  const org = button('.wb-group-name[title="owner"]')
+  const repo = button('.wb-group-name[title="owner/web"]')
+  const toggle = repo.previousElementSibling as HTMLButtonElement
+  toggle.focus()
+  toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  expect(document.activeElement).toBe(repo)
+  toggle.click()
+  await vi.waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('false'))
+  expect(activeTab()).toBe('全体')
+  expect(chatWindow().hidden).toBe(true)
+  repo.click()
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/web'))
+  expect(chatWindow().hidden).toBe(false)
+  expect(repo.getAttribute('aria-current')).toBe('true')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  org.click()
+  await vi.waitFor(() => expect(activeTab()).toBe('全体'))
+  expect(org.getAttribute('aria-current')).toBe('true')
+  toggle.click()
+  const run = () => button('.wb-task-row[title^="Run job"]')
+  await vi.waitFor(() => expect(run().querySelector('small')?.textContent).toBe('41分'))
+  expect(run().querySelector('.wb-model')?.textContent).toBe('CL')
+  expect(button('.wb-task-row[title^="Closed"]').title).toContain('5分')
+  expect(button('.wb-task-row[title^="Closed"]').querySelector('small')).toBeNull()
+  const next = button('.wb-task-row[title^="Next"]')
+  expect(next.querySelector('small')?.textContent).toBe('待ち')
+  next.click()
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/app'))
+  expect(document.querySelector('.wb-chat-title')).toBeNull()
+  expect(document.querySelector('.wb-task-view h2')?.textContent).toBe('Next')
+  expect(next.getAttribute('aria-current')).toBe('true')
+  run().click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-task-view h2')?.textContent).toBe('Run job'))
+  expect(run().getAttribute('aria-current')).toBe('true')
+  expect(document.querySelector('.wb-chat-title')?.textContent).toContain('The request')
+  expect(document.querySelector('.wb-detail')).toBeNull()
+  org.click()
+  await vi.waitFor(() => expect(activeTab()).toBe('全体'))
+  const worker = button('.wb-worker-row')
+  worker.click()
+  await vi.waitFor(() => expect(document.querySelector('#wb-detail-title')?.textContent).toBe('worker-1'))
+  expect(worker.getAttribute('aria-current')).toBe('true')
+  expect(activeTab()).toBe('owner/web')
+  expect(document.querySelector('.wb-chat-title')?.textContent).toContain('The request')
+})
+
+test('uses branch labels in the graph and the seven-step task view', async () => {
+  mountWorkbench(frameFor(workbenchDemoEvents(now), workbenchDemoView), 'ja')
+  const graph = document.querySelector('.wb-graph')!
+  const branches = ['develop', 'main', 'deploy']
+  for (const name of branches) {
+    expect(graph.querySelector(`.wb-node[data-tone="${name}"] strong`)?.textContent).toBe(name)
+  }
+  expect(graph.querySelectorAll('[data-delegation][data-tone="verifying"]')).toHaveLength(graph.querySelectorAll('.wb-worker-node').length)
+  expect(graph.querySelector('.wb-return')).not.toBeNull()
+  document.querySelector<HTMLButtonElement>('.wb-task-row')!.click()
+  await vi.waitFor(() => expect([...document.querySelectorAll('.wb-steps > li > strong')].map((node) => node.textContent))
+    .toEqual(['調査', '承認', '作業', 'QA', ...branches]))
+})
+
+test('sends sequentially and retries only the unaccepted remainder with the original numbering and files', async () => {
+  let accept!: () => void
+  const send = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => { accept = resolve }))
+    .mockRejectedValueOnce(new Error('Rejected')).mockResolvedValue(undefined)
+  function Connected() {
+    return <Requests session={0} access="available" attachments={{ max_files: 2, max_bytes: 500 }}
+      chat={{ repo: 'owner/web' }} {...useRequestHistory(send)} />
+  }
+  mount(<Connected />, 'ja')
+  const input = document.querySelector<HTMLTextAreaElement>('#request-text')!
+  const submit = input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const file = new File(['test'], 'file.txt')
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [file], types: ['Files'] } })
+  input.dispatchEvent(paste)
+  await vi.waitFor(() => expect(input.form!.querySelector('.request-file')).not.toBeNull())
+  const body = 'テスト🚀'.repeat(2100)
+  input.value = body
+  input.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(document.querySelector('#request-limit')?.textContent).toContain('3 件'))
+  submit.click()
+  await vi.waitFor(() => expect(submit.disabled).toBe(true))
+  expect(send).toHaveBeenCalledTimes(1)
+  accept()
+  await vi.waitFor(() => expect(document.querySelector('#request-status')?.textContent).toContain('2/3'))
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(input.form!.querySelector('.request-file')?.textContent).toContain(file.name)
+  const calls = send.mock.calls
+  const content = (index: number) => calls[index][0].split('\n').slice(2).join('\n')
+  expect(input.value).toBe(body.slice(content(0).length))
+  submit.click()
+  await vi.waitFor(() => expect(input.value).toBe(''))
+  expect(calls).toHaveLength(4)
+  expect(calls[1]).toEqual(calls[2])
+  for (const [index, n] of [1, 2, 2, 3].entries()) {
+    expect(calls[index][0]).toMatch(new RegExp(`^\\[repo: owner/web\\]\\n（長文 ${n}/3`))
+    if (n < 3) expect(calls[index]).toHaveLength(1)
+  }
+  expect(calls[3][1]).toEqual([file])
+  expect(content(0) + content(2) + content(3)).toBe(body)
+  expect(threadTexts()).toEqual([body])
+  expect(document.querySelectorAll('.wb-message .request-file')).toHaveLength(1)
+})
+
+const chatWindow = () => document.querySelector<HTMLElement>('#wb-chat')!
+const chatToggle = () => document.querySelector<HTMLButtonElement>('.wb-chat-toggle')!
+
+async function toggleChat() {
+  const hidden = chatWindow().hidden
+  chatToggle().click()
+  await vi.waitFor(() => expect(chatWindow().hidden).toBe(!hidden))
+  expect(chatToggle().getAttribute('aria-expanded')).toBe(String(hidden))
+}
+
+test('counts new bot messages by ID across tabs and restores focus when Escape closes the chat', async () => {
+  const events = [chatMessage(5, 'history', 'bot', 'Old message')]
+  mountWorkbench(frameFor(events))
+  expect(chatWindow().hidden).toBe(true)
+  expect(chatToggle().textContent).toBe('')
+  events.push(chatMessage(4, 'user', 'user', 'Mine'), chatMessage(3, 'one', 'bot', 'First'), chatMessage(3, 'two', 'bot', 'Second'))
+  mountWorkbench(frameFor(events))
+  expect(chatToggle().textContent).toBe('2')
+  await toggleChat()
+  expect(document.activeElement).toBe(tab('All'))
+  expect(document.querySelector('.wb-unread')).toBeNull()
+  expect(chatWindow().querySelectorAll('[role=separator]')).toHaveLength(4)
+  const max = chatWindow().querySelector<HTMLButtonElement>('header button')!
+  max.click()
+  await vi.waitFor(() => expect(chatWindow().hasAttribute('data-max')).toBe(true))
+  expect(chatWindow().querySelector('.wb-resize')).toBeNull()
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+  await vi.waitFor(() => expect(chatWindow().hidden).toBe(true))
+  expect(document.activeElement).toBe(chatToggle())
+  events.push(chatMessage(2, 'one', 'bot', 'Updated'), chatMessage(1, 'three', 'bot', 'Third'))
+  mountWorkbench(frameFor(events))
+  expect(chatToggle().textContent).toBe('1')
+  await toggleChat()
+  await toggleChat()
+  expect(chatToggle().textContent).toBe('')
+})
+
+test('preserves the draft, attachment, quote and pending send across closing and reopening', async () => {
+  let finish!: () => void
+  const send = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+  const events = [chatMessage(3, 'original', 'user', 'Fix layout', 'task1'), chatMessage(2, 'answer', 'bot', 'Which\npage?', 'task1')]
+  mount(<Workbench frame={frameFor(events)} theme="light" changeTheme={vi.fn()} controls={null}
+    requests={{ session: 1, access: 'available', entries: [], send, attachments: { max_files: 2, max_bytes: 100 } }} />)
+  await toggleChat()
+  const input = chatWindow().querySelector('textarea')!
+  const reply = chatWindow().querySelector<HTMLButtonElement>('[data-from=bot] .wb-reply')!
+  reply.click()
+  await vi.waitFor(() => expect(document.activeElement).toBe(input))
+  const cancel = () => chatWindow().querySelector<HTMLButtonElement>('.wb-quote-bar button')
+  cancel()!.click()
+  await vi.waitFor(() => expect(cancel()).toBeNull())
+  reply.click()
+  await vi.waitFor(() => expect(cancel()).not.toBeNull())
+  input.value = 'The landing page'
+  input.dispatchEvent(new Event('input'))
+  await vi.waitFor(() => expect(input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(false))
+  const file = new File(['data'], 'page.txt')
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [file] } })
+  input.dispatchEvent(paste)
+  await toggleChat()
+  await toggleChat()
+  expect(input.value).toBe('The landing page')
+  expect(input.form!.querySelector('.wb-quote-bar')?.textContent).toBe('Which page?')
+  expect(input.form!.querySelector('.request-file')?.textContent).toContain('page.txt')
+  expect(input.previousElementSibling?.getAttribute('title')).toBe('Attach')
+  input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
+  await toggleChat()
+  await toggleChat()
+  expect(input.readOnly).toBe(true)
+  expect(send).toHaveBeenCalledExactlyOnceWith('[Re: task1] owner/web · Fix layout\n> Which page?\nThe landing page', [file], expect.any(Function))
+  finish()
+  await vi.waitFor(() => expect(input.value).toBe(''))
+  expect(cancel()).toBeNull()
+  expect(input.readOnly).toBe(false)
+})
+
+test('joins a quoted long reply once, even when the bot strips the routing prefix on echo', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const events = [chatMessage(3, 'original', 'user', 'Fix layout', 'task1'), chatMessage(2, 'answer', 'bot', 'Which page?', 'task1')]
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  function Connected() {
+    return <Workbench frame={frameFor(events)} theme="light" changeTheme={vi.fn()} controls={null}
+      requests={{ access: 'available', session: 1, ...useRequestHistory(send) }} />
+  }
+  try {
+    mount(<Connected />)
+    await toggleChat()
+    tab('owner/web').click()
+    await vi.waitFor(() => expect(activeTab()).toBe('owner/web'))
+    chatWindow().querySelector<HTMLButtonElement>('[data-from=bot] .wb-reply')!.click()
+    await vi.waitFor(() => expect(document.querySelector('.wb-quote-bar')).not.toBeNull())
+    const input = chatWindow().querySelector('textarea')!
+    input.value = '🚀'.repeat(5200)
+    input.dispatchEvent(new Event('input'))
+    await vi.waitFor(() => expect(document.querySelector('#request-limit')?.textContent).toContain('2 parts'))
+    input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
+    await vi.waitFor(() => expect(input.value).toBe(''))
+    const prefix = '[repo: owner/web]\n[Re: task1] owner/web · Fix layout\n'
+    expect(send).toHaveBeenCalledTimes(2)
+    for (const [index, [part]] of send.mock.calls.entries()) {
+      expect(part.startsWith(prefix)).toBe(true)
+      events.push(chatMessage(0, 'echo' + index, 'user', discordPrefix + part.slice(prefix.length), 'follow'))
+    }
+    mount(<Connected />)
+    expect(threadTexts()).toEqual(['Fix layout', 'Which page?', 'Which page?' + '🚀'.repeat(5200)])
+    expect(document.querySelector('.wb-message .wb-quote')?.textContent).toBe('Which page?')
+    expect(document.querySelectorAll('.wb-chat-bar option')).toHaveLength(2)
+    expect(document.querySelector('.wb-message:last-child > small')).toBeNull()
+  } finally { clock.mockRestore() }
+})
+
+test('resizes the task panel with arrow keys, persists valid sizes, resets, collapses and docks', async () => {
+  const frame = frameFor(workbenchDemoEvents(now), workbenchDemoView)
+  const key = 'tc-livetail.panel.tree'
+  localStorage.setItem(key, '{"width":9999999,"height":"bad"}')
+  mountWorkbench(frame)
+  const board = () => document.querySelector<HTMLElement>('.workbench[data-screen=progress]')!
+  const tree = () => board().querySelector<HTMLElement>('.wb-tree')!
+  const grip = () => tree().querySelector<HTMLElement>('[role=separator]')!
+  expect(board().style.getPropertyValue('--tree-width')).toBe('')
+  vi.spyOn(tree(), 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 86, 300, 720))
+  grip().focus()
+  grip().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(key) ?? '{}').width).toBe(316))
+  render(null, document.body)
+  mountWorkbench(frame)
+  expect(board().style.getPropertyValue('--tree-width')).toBe('316px')
+  grip().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  await vi.waitFor(() => expect(localStorage.getItem(key)).toBeNull())
+  expect(board().style.getPropertyValue('--tree-width')).toBe('')
+  tree().querySelector<HTMLButtonElement>('.wb-dock')!.click()
+  await vi.waitFor(() => expect(grip().dataset.edge).toBe('w'))
+  expect(board().hasAttribute('data-right')).toBe(true)
+  const collapse = tree().querySelector<HTMLButtonElement>('.wb-collapse')!
+  collapse.click()
+  await vi.waitFor(() => expect(collapse.getAttribute('aria-expanded')).toBe('false'))
+  expect(grip()).toBeNull()
+  collapse.click()
+  await vi.waitFor(() => expect(grip().dataset.edge).toBe('w'))
+  for (const panel of ['.wb-center', '.wb-quota', '.wb-host']) {
+    expect(board().querySelector(panel + ' > [role=separator][aria-orientation=horizontal]')?.getAttribute('tabindex')).toBe('0')
+  }
+})
+
+test('navigates four pages, preserving URL state, controls and the appropriate chat', async () => {
+  history.replaceState(null, '', '/tc-livetail/?demo&screen=org#saved')
+  mount(<Workbench frame={frameFor([])} theme="light" changeTheme={vi.fn()} controls={<span id="shared-controls" />}
+    requests={{ session: 0, access: 'demo', entries: [], send: vi.fn() }} />)
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.wb-workbench-nav button')]
+  expect(buttons().map((button) => button.textContent)).toEqual(['Progress', 'Plan', 'Review', 'Organization'])
+  expect(buttons()[3].getAttribute('aria-pressed')).toBe('true')
+  for (const index of [2, 1, 0, 3]) {
+    buttons()[index].click()
+    await vi.waitFor(() => expect(buttons()[index].getAttribute('aria-pressed')).toBe('true'))
+    expect(new URLSearchParams(location.search).get('screen')).toBe([null, 'plan', 'review', 'org'][index])
+    expect(new URLSearchParams(location.search).has('demo')).toBe(true)
+    expect(location.hash).toBe('#saved')
+    expect(document.querySelectorAll('#shared-controls')).toHaveLength(1)
+    expect(chatToggle().closest('.workbench')?.hasAttribute('hidden')).toBe(index === 1)
+    expect(document.querySelector('.roadmap')?.hasAttribute('hidden')).toBe(index !== 1)
+  }
+})
+
+test('the automatic balancer opens a read-only distribution of running models', async () => {
+  mountWorkbench(frameFor(workbenchDemoEvents(now), workbenchDemoView))
+  document.querySelector<HTMLButtonElement>('.wb-auto')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-allocation')).not.toBeNull())
+  const panel = document.querySelector('.wb-allocation')!
+  expect(panel.querySelectorAll('.wb-allocation-bar span')).toHaveLength(3)
+  expect(panel.querySelector('[data-agent=CL] .wb-allocation-model')?.textContent).toContain('claude-opus')
+  expect(panel.querySelector('[data-agent=AG] .wb-allocation-model')?.textContent).toContain('gemini-3-pro')
+  expect(panel.textContent).toContain('Limit reached')
+  expect(panel.querySelector('input, [role=slider]')).toBeNull()
 })

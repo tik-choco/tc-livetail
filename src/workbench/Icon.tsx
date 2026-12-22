@@ -1,4 +1,10 @@
 const paths = {
+  rocket: 'M8 2 C11 4 12 7 11.5 10 L8 12.5 L4.5 10 C4 7 5 4 8 2 Z M8 5.8a1.2 1.2 0 1 0 0.01 0 M5 11 L3.5 13.5 M11 11 L12.5 13.5',
+  checklist: 'M2.5 2.5 H13.5 V13.5 H2.5 Z M5 8 L7 10 L11 6',
+  menu: 'M2 4 H14 M2 8 H14 M2 12 H14',
+  connect: 'M6 10 L10 6 M7 5 L9 3 A3 3 0 0 1 13 7 L11 9 M9 11 L7 13 A3 3 0 0 1 3 9 L5 7',
+  leave: 'M7 3 H3 V13 H7 M6 8 H14 M11 5 L14 8 L11 11',
+  history: 'M2 3 V7 H6 M2 7 A6 6 0 1 1 3 11 M8 5 V8 L10 9',
   all: 'M3 3 H7 V7 H3 Z M9 3 H13 V7 H9 Z M3 9 H7 V13 H3 Z M9 9 H13 V13 H9 Z',
   run: 'M5 3.5 L12.5 8 L5 12.5 Z',
   wait: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11 M8 5 V8 L10 9.5',
@@ -9,6 +15,10 @@ const paths = {
   plan: 'M4 14 V2.5 M4 3 H12 L10.5 6 L12 9 H4',
   left: 'M10.5 3.5 L6 8 L10.5 12.5',
   grip: 'M6 4h.1 M10 4h.1 M6 8h.1 M10 8h.1 M6 12h.1 M10 12h.1',
+  dock: 'M2.5 3.5 H13.5 V12.5 H2.5 Z M6 3.5 V12.5',
+  eye: 'M1 8 Q8 -2 15 8 Q8 18 1 8 Z M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+  orgTree: 'M6 2 H10 V5 H6 Z M8 5 V8 M3.5 11 V8 H12.5 V11 M1.5 11 H5.5 V14 H1.5 Z M10.5 11 H14.5 V14 H10.5 Z',
+  reply: 'M6 3 L2 7 L6 11 M2 7 H8 Q14 7 14 13',
   edit: 'M3 10.5 L10.5 3 L13 5.5 L5.5 13 H3 Z M9 4.5 L11.5 7',
   trash: 'M3 4.5 H13 M6 4.5 V2.5 H10 V4.5 M4.5 4.5 L5.5 13 H10.5 L11.5 4.5 M8 7 V10.5',
   ruler: 'M2.5 10.5 L10.5 2.5 L13.5 5.5 L5.5 13.5 Z M5 8 L6.5 9.5 M7 6 L8.5 7.5 M9 4 L10.5 5.5',
@@ -69,5 +79,6 @@ export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
   return <svg aria-hidden="true" class="wb-icon" width={size} height={size} viewBox="0 0 16 16">
     <path d={paths[name]} fill={name === 'run' ? 'currentColor' : 'none'}
       stroke={name === 'run' ? 'none' : 'currentColor'} stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    {name === 'theme' && <path d="M8 2a6 6 0 0 1 0 12 Z" fill="currentColor" />}
   </svg>
 }

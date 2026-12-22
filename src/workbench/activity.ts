@@ -1,3 +1,4 @@
+import { readPart } from '../requestParts'
 import type { AttachmentPreview } from '../attachments'
 import type { Event } from '../protocol'
 import { asTime, numericValue } from '../view'
@@ -135,24 +136,41 @@ export class ActivityStore {
   conversation() { return this.thread ??= [...this.messages.values()].sort(byTime) }
 }
 
+function messageBody(message: Message) {
+  return message.from === 'user' && message.text.startsWith(discordPrefix) ? message.text.slice(discordPrefix.length) : message.text
+}
+
 export type Submission = { at: number; text: string; files?: AttachmentPreview[] }
 export type ConversationEntry = Submission & { key: string; message?: Message }
+export const quoteLine = /^> ([^\r\n]+)\r?\n/
+export function conversationText({ message, text }: ConversationEntry) {
+  const body = message?.from === 'bot' ? text : withoutReplyPrefix(text)
+  return message?.truncated && !/[….]$/.test(body) ? body + '…' : body
+}
+
 export function conversationEntries(messages: readonly Message[], submissions: readonly Submission[]): ConversationEntry[] {
   const unmatched = new Set(submissions)
-  const entries = messages.map((message) => {
-    const echoed = message.from === 'user' && message.text.startsWith(discordPrefix)
-    const text = echoed ? message.text.slice(discordPrefix.length) : message.text
+  const entries: ConversationEntry[] = []
+  const confirmed = new Map<Submission, ConversationEntry>()
+  for (const message of messages) {
+    const text = messageBody(message)
+    const echoed = text !== message.text
     let match: Submission | undefined
     if (message.from === 'user') {
+      const destination = repoHeader.exec(text)?.[1] ?? message.repo
+      const echo = withoutRepoPrefix(text).trim()
+      const stripped = readPart(echo) || quoteLine.test(echo)
+      const excerpt = echo.replace(/\s*[.…]+$/, '').trim()
       let closest = Infinity
       for (const submission of unmatched) {
         const lag = message.at - submission.at
         // A prefixed echo can be recorded after the Bot's intake queue drains.
         if (lag < -60_000 || (!echoed && lag > 5 * 60_000)) continue
         const distance = Math.abs(lag)
-        const excerpt = text.replace(/\s*[.…]+$/, '').trim()
-        const same = message.truncated && excerpt
-          ? submission.text.trim().startsWith(excerpt) : submission.text.trim() === text.trim()
+        const repo = repoHeader.exec(submission.text)?.[1]
+        if (repo && destination && repo !== destination) continue
+        const sent = (stripped ? withoutReplyPrefix(submission.text) : withoutRepoPrefix(submission.text)).trim()
+        const same = message.truncated && excerpt ? sent.startsWith(excerpt) : sent === echo
         if (same && distance < closest) {
           match = submission
           closest = distance
@@ -160,23 +178,73 @@ export function conversationEntries(messages: readonly Message[], submissions: r
       }
       if (match) unmatched.delete(match)
     }
-    return { key: `discord:${message.id}`, at: message.at, text, message, files: match?.files }
+    const prefix = match && !repoHeader.test(text) ? repoHeader.exec(match.text)?.[0] ?? '' : ''
+    // Preserve full local content and ordering even if echoes arrive late or truncated.
+    const body = match && withoutReplyPrefix(match.text)
+    const local = body && (readPart(body) || quoteLine.test(body)) ? match : undefined
+    const entry = { key: `discord:${message.id}`, at: local?.at ?? message.at, text: local?.text ?? prefix + text,
+      message: local && message.truncated ? { ...message, truncated: false } : message, files: match?.files }
+    if (local) confirmed.set(local, entry)
+    else entries.push(entry)
+  }
+  // Preserve submission order across pending and echoed parts with equal timestamps.
+  submissions.forEach((submission, index) => {
+    const echoed = confirmed.get(submission)
+    if (echoed) entries.push(echoed)
+    else if (unmatched.has(submission)) entries.push({ ...submission, key: `local:${index}` })
   })
-  return [...entries, ...submissions.flatMap((entry, index) => unmatched.has(entry) ? [{ ...entry, key: `local:${index}` }] : [])].sort(byTime)
+  return joinParts(entries.sort(byTime))
 }
 
-// The first line of a request sent from a task's conversation. It lets the reply join that conversation
+function joinParts(entries: ConversationEntry[]) {
+  const result: ConversationEntry[] = []
+  const open = new Map<string, { entry: ConversationEntry; next: number }>()
+  for (const entry of entries) {
+    const body = withoutReplyPrefix(entry.text)
+    const part = entry.message?.from !== 'bot' && readPart(body)
+    if (!part) {
+      result.push(entry)
+      continue
+    }
+    const prefix = entry.text.slice(0, entry.text.length - body.length)
+    const key = prefix + part.total
+    const previous = open.get(key)
+    if (previous?.next === part.part) {
+      previous.entry.text += part.body
+      previous.entry.message ??= entry.message
+      previous.entry.files ??= entry.files
+      previous.next++
+    } else {
+      entry.text = prefix + part.body
+      result.push(entry)
+      open.set(key, { entry, next: part.part + 1 })
+    }
+    if (part.part === part.total) open.delete(key)
+  }
+  return result
+}
+
+const repoHeader = /^\[repo: ([^\]\r\n]+)\]\r?\n/
+export function repoPrefix(repo: string) {
+  return `[repo: ${repo.replace(/[\]\r\n]/g, '')}]\n`
+}
+export const withoutRepoPrefix = (text: string) => text.replace(repoHeader, '')
+
+// The reply header follows the optional repository line. It lets the reply join that conversation
 // even when the request is handled as a new task.
 const replyHeader = /^\[Re: ([A-Za-z0-9._-]{1,200})\][^\n]*(?:\n|$)/
 export function replyPrefix(task: string, label: string) {
   return `[Re: ${task}] ${Array.from(label.replace(/\s+/g, ' ').trim()).slice(0, 80).join('')}\n`
 }
-export const withoutReplyPrefix = (text: string) => text.replace(replyHeader, '')
+export const withoutReplyPrefix = (text: string) => withoutRepoPrefix(text).replace(replyHeader, '')
 
-export type Conversation = { task: string; title?: string; entries: ConversationEntry[] }
-export function taskConversations(entries: readonly ConversationEntry[]) {
+export type Conversation = { task: string; title?: string; repo?: string; entries: ConversationEntry[] }
+export function taskConversations(entries: readonly ConversationEntry[], tasks?: ReadonlyMap<string, { repo?: string }>) {
   const parents = new Map<string, string>()
-  const target = (entry: ConversationEntry) => !entry.message || entry.message.from === 'user' ? replyHeader.exec(entry.text)?.[1] : undefined
+  const target = (entry: ConversationEntry) => !entry.message || entry.message.from === 'user' ? replyHeader.exec(withoutRepoPrefix(entry.text))?.[1] : undefined
+  const directRepo = ({ message, text }: ConversationEntry) => message?.repo
+    ?? (message?.from !== 'bot' ? repoHeader.exec(text)?.[1] : undefined)
+    ?? (message?.task ? tasks?.get(message.task)?.repo : undefined)
   function rootOf(task: string) {
     for (let parent = parents.get(task); parent; parent = parents.get(task)) task = parent
     return task
@@ -194,9 +262,17 @@ export function taskConversations(entries: readonly ConversationEntry[]) {
     let thread = threads.get(task)
     if (!thread) threads.set(task, thread = { task, entries: [] })
     thread.entries.push(entry)
-    if (!thread.title && entry.message?.from !== 'bot') thread.title = withoutReplyPrefix(entry.text).trim().split('\n', 1)[0] || undefined
+    if (!thread.title && entry.message?.from !== 'bot') thread.title = withoutReplyPrefix(entry.text).replace(quoteLine, '').trim().split('\n', 1)[0] || undefined
   }
-  return { threads, rootOf }
+  for (const thread of threads.values()) {
+    const root = thread.entries.find((entry) => entry.message?.task === thread.task && directRepo(entry))
+    thread.repo = (root && directRepo(root)) ?? tasks?.get(thread.task)?.repo ?? thread.entries.map(directRepo).find(Boolean)
+  }
+  function repoOf(entry: ConversationEntry) {
+    const id = target(entry) ?? entry.message?.task
+    return (id && threads.get(rootOf(id))?.repo) || directRepo(entry)
+  }
+  return { entries, threads, rootOf, repoOf }
 }
 
 export function isResearchReply(message: Message, completedAt?: number) {

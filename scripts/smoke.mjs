@@ -112,6 +112,7 @@ async function live() {
     await withBrowser(async (page) => {
       begin('Open the dashboard')
       await page.goto(dashboard)
+      await page.locator('#menu-button').click()
       await page.locator('#connect').click()
 
       begin('Find the host and compare the pairing details')
@@ -544,7 +545,13 @@ async function demo() {
 
     begin('Open a demo task with the keyboard and check focus restoration')
     const title = '画面共有の再生タイミングを調整'
-    const trigger = page.locator('.wb-task-row').filter({ hasText: title })
+    const task = page.locator('.wb-task-row').filter({ hasText: title })
+    await task.focus()
+    await page.keyboard.press('Space')
+    await page.locator('.wb-task-view h2').filter({ hasText: title }).waitFor()
+    await page.locator('.wb-chat-tabs [aria-selected="true"][title="example/screen-share"]').waitFor()
+    await page.getByRole('button', { name: 'Overview', exact: true }).click()
+    const trigger = page.locator('.wb-task-node[title^="' + title + '"]')
     await trigger.focus()
     await page.keyboard.press('Space')
     const detail = page.getByRole('dialog', { name: title })
@@ -577,7 +584,8 @@ async function demo() {
     await mkdir(dirname(screenshot), { recursive: true })
     await page.screenshot({ path: screenshot, fullPage: true })
     begin('Check the theme, language and mistl pairing controls')
-    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.locator('#menu-button').click()
+    await page.locator('#settings').click()
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('heading', { name: 'Pair with mistl' }).waitFor()
     await settings.getByLabel('Theme').selectOption('dark')

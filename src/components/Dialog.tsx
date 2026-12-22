@@ -45,7 +45,7 @@ export function Dialog({ id, open, title, close, children, className, heading, r
   } : undefined}>
     <div class="dialog-heading">
       <h2 id={`${id}-title`} tabIndex={restoreFocus ? -1 : undefined}>{heading ?? title}</h2>
-      <button type="button" class="dialog-close" aria-label={t('common.close')} onClick={close}>×</button>
+      <button type="button" class="dialog-close" title={t('common.close')} aria-label={t('common.close')} onClick={close}>×</button>
     </div>
     {children}
   </dialog>

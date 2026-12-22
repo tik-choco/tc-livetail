@@ -358,10 +358,8 @@ export function selectProposal(ops: readonly Proposal[], selected: ReadonlySet<s
 }
 
 export function epicTaskCounts(epic: Epic, definitions: readonly TaskDefinition[]) {
-  return {
-    definitions: definitions.length,
-    started: new Set([...epic.tasks, ...definitions.flatMap(({ run }) => run ? [run] : [])]).size,
-  }
+  const started = new Set([...epic.tasks, ...definitions.flatMap(({ run }) => run ? [run] : [])]).size
+  return { definitions: definitions.length, started, total: started + definitions.filter(({ run }) => !run).length }
 }
 
 export class PlanStore {

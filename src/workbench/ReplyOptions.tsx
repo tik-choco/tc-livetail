@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
+import { Icon } from './Icon'
 import type { ReplyOption } from './plan'
 
 type Selection = { status: 'sending' | 'sent' | 'failed'; option: ReplyOption; index: number }
@@ -30,9 +31,9 @@ export function useReplySelection(session?: number) {
   return { selections, choose }
 }
 
-export function ReplyOptions({ id, options, selection, send, disabled, reportFailure }: {
+export function ReplyOptions({ id, options, selection, send, disabled, reportFailure, withIcon }: {
   id: string; options: readonly ReplyOption[]; selection: ReturnType<typeof useReplySelection>
-  send: Send; disabled: boolean; reportFailure?: boolean
+  send: Send; disabled: boolean; reportFailure?: boolean; withIcon?: boolean
 }) {
   const t = useT()
   const current = selection.selections.get(id)
@@ -45,11 +46,14 @@ export function ReplyOptions({ id, options, selection, send, disabled, reportFai
 
   return <div class="wb-reply-options">
     <div class="wb-message-actions" role="group" aria-label={t('requests.replyOptions')} aria-busy={current?.status === 'sending'}>
-      {options.map((option, index) => <button key={index} type="button" title={option.text}
-        aria-pressed={index === selected} disabled={locked}
-        onClick={() => { if (!locked) void selection.choose(id, option, index, send) }}>
-        {index === selected ? t('requests.optionSelected', { label: option.label }) : option.label}
-      </button>)}
+      {options.map((option, index) => {
+        const label = index === selected ? t('requests.optionSelected', { label: option.label }) : option.label
+        return <button key={index} type="button" title={option.text} aria-label={label}
+          aria-pressed={index === selected} disabled={locked}
+          onClick={() => { if (!locked) void selection.choose(id, option, index, send) }}>
+          {withIcon && <Icon name={index === selected ? 'end' : 'discord'} />}{label}
+        </button>
+      })}
     </div>
     {reportFailure && current?.status === 'failed' && <small role="status">{t('requests.failed')}</small>}
   </div>

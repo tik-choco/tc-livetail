@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { PairDialog } from './components/PairDialog'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -8,6 +9,7 @@ import { useFormats, useT } from './lib/i18n'
 import type { Key } from './lib/i18n/types'
 import { timeWindows, type TimeWindow } from './view'
 import type { SharedView } from './share-invite'
+import { Icon } from './workbench/Icon'
 import { Workbench } from './workbench/Workbench'
 import { requestAccess, useRequestHistory } from './workbench/Requests'
 
@@ -19,10 +21,58 @@ const windowLabels: Record<TimeWindow, Key> = {
   '24h': 'app.last24Hours',
 }
 
+function Menu({ children }: { children: ComponentChildren }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function close() {
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
+  useEffect(() => {
+    if (!open) return
+    function outside(event: Event) {
+      if (event.target instanceof Node && !menu.current?.contains(event.target)) setOpen(false)
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('click', outside)
+    document.addEventListener('focusin', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', outside)
+      document.removeEventListener('focusin', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+  return <div class="wb-menu" ref={menu}>
+    <button type="button" id="menu-button" ref={trigger} aria-expanded={open} aria-controls="menu-panel"
+      title={t('app.menu')} aria-label={t('app.menu')} onClick={() => setOpen(!open)}>
+      <Icon name="menu" />{t('app.menu')}
+    </button>
+    <div id="menu-panel" hidden={!open} onClick={(event) => {
+      if (event.target instanceof Element && event.target.closest('a,button')) close()
+    }} onChange={close}>{children}</div>
+  </div>
+}
+
 export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
   const t = useT()
   const { number } = useFormats()
-  const { theme, setTheme } = useTheme()
+  const { theme, mode, setMode, cycle } = useTheme()
+  useEffect(() => {
+    function preventFileNavigation(event: DragEvent) {
+      if (event.dataTransfer?.types.includes('Files') || event.dataTransfer?.files.length) event.preventDefault()
+    }
+    document.addEventListener('dragover', preventFileNavigation)
+    document.addEventListener('drop', preventFileNavigation)
+    return () => {
+      document.removeEventListener('dragover', preventFileNavigation)
+      document.removeEventListener('drop', preventFileNavigation)
+    }
+  }, [])
   const [demo, setDemo] = useState(() => new URLSearchParams(location.search).has('demo'))
   const [dragging, setDragging] = useState(false)
   const [pairOpen, setPairOpen] = useState(false)
@@ -81,44 +131,47 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
     void live.refreshPairs()
     setPairOpen(true)
   }
-  const connectionControls = <>
-    <button id="connect" class="primary" type="button" onClick={openConnection}>{t('app.connect')}</button>
-    <button id="settings" type="button" onClick={() => setSettingsOpen(true)}>{t('settings.title')}</button>
+  const modeLabel = t(demo ? 'app.liveMode' : 'app.demoMode')
+  const controls = <>
+    <span id="status" class={`status ${pending ? 'pending' : ''} ${connected ? 'online' : ''} ${key === 'status.connected' ? 'wb-sr' : ''}`}
+      role="status" aria-live="polite" title={status}>{status}</span>
+    <Menu>
+      <a id="mode-link" href={destination} title={modeLabel} aria-label={modeLabel} onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        openingShare.current = false
+        live.stop()
+        events.reset()
+        changeMode(!demo)
+      }}><Icon name="overview" />{modeLabel}</a>
+      {live.shared && <button type="button" title={t('app.leaveSharedView')} aria-label={t('app.leaveSharedView')} onClick={() => {
+        openingShare.current = false
+        live.stop()
+        events.reset()
+      }}><Icon name="leave" />{t('app.leaveSharedView')}</button>}
+      <button id="connect" type="button" title={t('app.connect')} aria-label={t('app.connect')} onClick={openConnection}>
+        <Icon name="connect" />{t('app.connect')}
+      </button>
+      <button id="settings" type="button" title={t('settings.title')} aria-label={t('settings.title')} onClick={() => setSettingsOpen(true)}>
+        <Icon name="balancer" />{t('settings.title')}
+      </button>
+      <label for="window"><Icon name="wait" />{t('app.timeWindow')}</label>
+      <select id="window" title={t('app.timeWindow')} aria-label={t('app.timeWindow')}
+        value={String(events.windowMs)} onChange={(event) => events.setWindowMs(Number(event.currentTarget.value))}>
+        {(Object.keys(timeWindows) as TimeWindow[]).map((name) =>
+          <option key={name} value={String(timeWindows[name])}>{t(windowLabels[name])}</option>)}
+      </select>
+      {demo && <label id="load" class="button file-button" for="log-file" title={t('demo.loadJsonl')}>
+        <Icon name="report" />{t('demo.loadJsonl')}
+        <input id="log-file" type="file" accept=".jsonl,.ndjson,application/x-ndjson,text/plain"
+          title={t('demo.loadJsonl')} aria-label={t('demo.loadJsonl')} onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            if (file) void events.loadFile(file)
+            event.currentTarget.value = ''
+          }} />
+      </label>}
+    </Menu>
   </>
-  const actions = <>
-    <a id="mode-link" href={destination} onClick={(event) => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-      event.preventDefault()
-      openingShare.current = false
-      live.stop()
-      events.reset()
-      changeMode(!demo)
-    }}>{t(demo ? 'app.liveMode' : 'app.demoMode')}</a>
-    <span id="status" class={`status ${pending ? 'pending' : ''} ${connected ? 'online' : ''}`}
-      role="status" aria-live="polite">{status}</span>
-    {live.shared && <button type="button" onClick={() => {
-      openingShare.current = false
-      live.stop()
-      events.reset()
-    }}>{t('app.leaveSharedView')}</button>}
-    {connectionControls}
-  </>
-  const toolbar = <div class="toolbar">
-    <label for="window">{t('app.timeWindow')}</label>
-    <select id="window" value={String(events.windowMs)} onChange={(event) => events.setWindowMs(Number(event.currentTarget.value))}>
-      {(Object.keys(timeWindows) as TimeWindow[]).map((name) =>
-        <option key={name} value={String(timeWindows[name])}>{t(windowLabels[name])}</option>)}
-    </select>
-    {demo && <label id="load" class="button file-button" for="log-file">
-      <span>{t('demo.loadJsonl')}</span>
-      <input id="log-file" type="file" accept=".jsonl,.ndjson,application/x-ndjson,text/plain"
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0]
-          if (file) void events.loadFile(file)
-          event.currentTarget.value = ''
-        }} />
-    </label>}
-  </div>
   const notices = <>
     <p id="notice" role="status" hidden={!noticeText}>{noticeText}</p>
     <p id="replay-progress" role="status">{events.replayCount === undefined ? ''
@@ -129,23 +182,23 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
     <main id="drop-zone" class={dragging ? 'wb-shell dragging' : 'wb-shell'}
       onDragOver={(event) => {
         if (demo && event.dataTransfer?.types.includes('Files')) {
+          setDragging(!event.defaultPrevented)
           event.preventDefault()
-          setDragging(true)
         }
       }}
       onDragLeave={(event) => {
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false)
       }}
       onDrop={(event) => {
-        if (!demo) return
-        event.preventDefault()
         setDragging(false)
+        if (!demo || event.defaultPrevented) return
+        event.preventDefault()
         const file = event.dataTransfer?.files[0]
         if (file) void events.loadFile(file)
       }}>
-      <Workbench frame={events.frame} theme={theme} changeTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-        controls={<>{actions}{toolbar}</>} planControls={connectionControls} connect={offerConnection ? openConnection : undefined} notice={showNotice ? notices : undefined}
-        requests={{ ...requestHistory, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
+      <Workbench frame={events.frame} theme={theme} themeMode={mode} changeTheme={cycle}
+        controls={controls} connect={offerConnection ? openConnection : undefined} notice={showNotice ? notices : undefined}
+        requests={{ ...requestHistory, connected, replaying: events.replayCount !== undefined, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
         plan={events.plan} planSession={events.planSession} planPreview={demo && sample}
         planTransport={{ access: requestAccess(demo, live.shared, live.canRequest), send: live.request }} />
     </main>
@@ -163,6 +216,6 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
       live.connect(pair)
       setPairOpen(false)
     }} onRemove={(pair) => { void live.remove(pair, events.reset) }} />
-    <SettingsPanel open={settingsOpen} close={() => setSettingsOpen(false)} theme={theme} setTheme={setTheme} />
+    <SettingsPanel open={settingsOpen} close={() => setSettingsOpen(false)} theme={mode} setTheme={setMode} />
   </>
 }

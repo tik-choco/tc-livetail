@@ -25,7 +25,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const [start, setStart] = useState(() => quarterOf(new Date()))
   const [sort, setSort] = useState('default')
   const [query, setQuery] = useState('')
-  const [chatOpen, setChatOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(() => matchMedia('(min-width: 1001px)').matches)
   const [discussionOpen, setDiscussionOpen] = useState(false)
   const [entry, setEntry] = useState<DiscussionEntry>()
   const [adding, setAdding] = useState(false)
@@ -61,7 +61,6 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const disabled = !!actions.reason || actions.sending
   const objectiveFull = (plan.index?.objectives.length ?? 0) >= planLimits.objectives
   const epicFull = (plan.index?.epics.length ?? 0) >= planLimits.epics
-  const showReason = actions.reason
   const currentEpic = plan.epics.find(({ id }) => id === editEpic)
   const remove = (command: PlanCommand, label: string) => setDeletion({ command, label })
   const definitionsSupported = !!plan.index?.tasks
@@ -69,6 +68,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const canDiscuss = definitionsSupported && (!actions.reason || demo)
   const canViewDiscussions = canDiscuss || (definitionsSupported && plan.chats.some((chat) => chat.thread))
   const chatVisible = discussionOpen || chatOpen
+  const discussionLabel = t(actions.reason && !demo ? 'plan.viewDiscussions' : 'plan.beginDiscussion')
   function openDiscussion(context?: string, objective?: string) {
     if (!canViewDiscussions) return
     if (!discussionOpen) discussionTrigger.current = document.activeElement as HTMLElement
@@ -79,6 +79,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
       if (chat) setEntry({ id: chat.thread })
     }
     setChatOpen(false)
+    setAdding(false)
     setDiscussionOpen(true)
   }
   const discussTask = (task: TaskDefinition) => openDiscussion(
@@ -99,13 +100,8 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
       <div class="plan-header-status">
         {actions.error && <p class="plan-error" role="status">{t(actions.error)}</p>}
         {status && <p class="plan-muted" role="status">{status}</p>}
-        {showReason && <p class="plan-muted">{t(showReason)}</p>}
-        {!plan.index && showReason === 'plan.readOnly' && <p class="plan-muted">{t('plan.unsupported')}</p>}
+        {!plan.index && actions.reason === 'plan.readOnly' && <p class="plan-muted">{t('plan.unsupported')}</p>}
       </div>
-      {canViewDiscussions && <button type="button" class="plan-primary plan-discussion-entry"
-        aria-expanded={discussionOpen} aria-controls="plan-discussion" onClick={() => openDiscussion()}>
-        <Icon name="discord" />{t(actions.reason && !demo ? 'plan.viewDiscussions' : 'plan.beginDiscussion')}
-      </button>}
       {controls}
     </header>
     {notice && <div class="plan-notices">{notice}</div>}
@@ -121,26 +117,22 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
           if (!span) return []
           const counts = epicTaskCounts(epic, byEpic.get(epic.id) ?? [])
           const values = { count: number.format(counts.definitions), started: number.format(counts.started) }
-          const countLabel = definitionsSupported ? t('plan.epicTaskCounts', values)
-            : t('workbench.taskCount', { count: number.format(epic.tasks.length) })
+          const total = t('workbench.taskCount', { count: number.format(counts.total) })
+          const countLabel = definitionsSupported ? `${total} · ${t('plan.epicTaskCounts', values)}` : total
           return [<div class="plan-timeline-row" key={epic.id}>
             <span class="plan-epic-label" title={epic.title}>
               <span class="wb-ellipsis">{epic.title}</span>
-              {definitionsSupported && <small class="plan-epic-mobile-status">{t(`plan.${epic.status}`)}</small>}
+              <small class="plan-epic-mobile-status">{t(`plan.${epic.status}`)}</small>
             </span>
             <button type="button" class="plan-epic-bar" data-color={color(epic.objective)}
-              data-definitions={definitionsSupported || undefined}
               style={{ '--start': span.column, '--end': span.end }} aria-expanded={editEpic === epic.id}
               title={`${epic.title} · ${epic.from} – ${epic.to} · ${t(`plan.${epic.status}`)} · ${countLabel}`}
               aria-label={`${epic.title} · ${t(`plan.${epic.status}`)} · ${countLabel}`} onClick={() => setEditEpic(editEpic === epic.id ? undefined : epic.id)}>
               <span class="plan-epic-status wb-ellipsis">
-                {!!order(epic.objective) && <span class="plan-epic-order">O{order(epic.objective)} · </span>}
+                {!!order(epic.objective) && `O${order(epic.objective)} · `}
                 {t(`plan.${epic.status}`)}
               </span>
-              <small class="wb-mono">{definitionsSupported ? <>
-                <span class="plan-count-wide">{countLabel}</span>
-                <span class="plan-count-compact" aria-hidden="true"><Icon name="plan" size={10} />{values.count}<Icon name="run" size={10} />{values.started}</span>
-              </> : countLabel}</small>
+              <small class="wb-mono">{total}</small>
             </button>
           </div>]
         })}
@@ -162,54 +154,58 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
       <EpicEditor objectives={plan.objectives} start={start} full={epicFull} actions={actions} />
     </section>
     <section class="plan-objectives" aria-label={t('plan.objectives')}>
-      {plan.objectives.length > 0 && <div class="plan-filters">
-        <input type="search" value={query} aria-label={t('plan.filter')} placeholder={t('plan.filter')}
-          onInput={(event) => setQuery(event.currentTarget.value)} />
-        <label>{t('plan.sort')} <select value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
-          <option value="default">{t('plan.defaultOrder')}</option>
-          <option value="asc">{t('plan.ascending')}</option>
-          <option value="desc">{t('plan.descending')}</option>
-        </select></label>
-      </div>}
+      <div class="plan-filters">
+        {canViewDiscussions && <button type="button" class="plan-discussion-entry" title={discussionLabel} aria-label={discussionLabel}
+          aria-expanded={discussionOpen} aria-controls="plan-discussion" onClick={() => openDiscussion()}>
+          <Icon name="discord" />{t('plan.discussion')}
+        </button>}
+        {plan.objectives.length > 0 && <>
+          <input type="search" value={query} aria-label={t('plan.filter')} placeholder={t('plan.filter')}
+            onInput={(event) => setQuery(event.currentTarget.value)} />
+          <label>{t('plan.sort')} <select value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
+            <option value="default">{t('plan.defaultOrder')}</option>
+            <option value="asc">{t('plan.ascending')}</option>
+            <option value="desc">{t('plan.descending')}</option>
+          </select></label>
+        </>}
+      </div>
       {!plan.objectives.length && <p class="plan-muted">{t(canDiscuss ? 'plan.discussionEmpty' : 'plan.empty')}</p>}
       {!!plan.objectives.length && !filtered.length && <p class="plan-muted">{t('plan.noMatches')}</p>}
       <div class="plan-cards">
         {filtered.map((objective) => <ObjectiveCard key={objective.id} objective={objective} color={color(objective.id)} order={order(objective.id)}
           taskCount={plan.epics.reduce((sum, epic) => sum + (epic.objective === objective.id
-            ? epicTaskCounts(epic, byEpic.get(epic.id) ?? []).started : 0), 0)}
+            ? epicTaskCounts(epic, byEpic.get(epic.id) ?? []).total : 0), 0)}
           discuss={canDiscuss ? () => openDiscussion(t('plan.contextObjective', { title: objective.title, id: objective.id }), objective.id) : undefined}
           actions={actions} remove={remove} />)}
       </div>
     </section>
-    {definitionsSupported && <PlanTasks {...taskProps} tasks={byEpic.get('') ?? []} />}
+    {definitionsSupported && <details class="plan-unassigned">
+      <summary>{t('plan.unassignedTasks')} · {number.format(byEpic.get('')?.length ?? 0)}</summary>
+      <PlanTasks {...taskProps} tasks={byEpic.get('') ?? []} />
+    </details>}
     {definitionsSupported && <PlanDiscussion active={active} open={discussionOpen && canViewDiscussions} close={closeDiscussion}
-      plan={plan} actions={actions} entry={entry} select={setEntry} feedback={feedback} demo={demo}
-      showLegacy={plan.chats.some((chat) => !chat.thread) ? () => { setDiscussionOpen(false); setChatOpen(true) } : undefined} />}
+      plan={plan} actions={actions} entry={entry} select={setEntry} feedback={feedback} demo={demo} />}
     <PlanChat active={active} open={chatOpen} close={closeChat} objectives={plan.objectives} chats={plan.chats.filter((chat) => !chat.thread)}
       actions={actions} feedback={feedback}
-      creating={adding && !definitionsSupported ? <div class="plan-add-objective">
+      creating={adding ? <div class="plan-add-objective">
         <strong>{t('plan.addObjective')}</strong>
         <ObjectiveEditor actions={actions} close={() => setAdding(false)} />
       </div> : undefined} />
-    {definitionsSupported && <Dialog id="plan-create-objective" className="plan-confirm" open={adding && active}
-      title={t('plan.addObjective')} close={() => setAdding(false)}>
-      {adding && <ObjectiveEditor actions={actions} close={() => setAdding(false)} />}
-      {feedback && <p role="status">{feedback}</p>}
-    </Dialog>}
     <div class="plan-floating-actions">
       <PlanButton icon="plus" label={t(objectiveFull ? 'plan.limit' : 'plan.addObjective', { count: planLimits.objectives })}
+        aria-describedby={actions.reason ? 'plan-action-reason' : undefined}
         disabled={disabled || objectiveFull} aria-expanded={adding} onClick={() => {
           setAdding(!adding)
-          if (!definitionsSupported) setChatOpen(true)
+          setDiscussionOpen(false)
+          setChatOpen(true)
         }} />
-      {(!definitionsSupported || canViewDiscussions || plan.chats.some((chat) => !chat.thread)) &&
-        <button ref={chatToggle} type="button" class="plan-primary" aria-expanded={chatVisible}
-          aria-controls={canViewDiscussions && !chatOpen ? 'plan-discussion' : 'plan-chat'}
-          aria-label={t(chatVisible ? 'plan.closeChat' : canViewDiscussions ? 'plan.discussion' : 'plan.chat')}
-          title={t(chatVisible ? 'plan.closeChat' : canViewDiscussions ? 'plan.discussion' : 'plan.chat')}
-          onClick={() => chatOpen ? closeChat() : discussionOpen ? closeDiscussion() : canViewDiscussions ? openDiscussion() : setChatOpen(true)}>
-          <Icon name={chatVisible ? 'close' : 'discord'} size={22} />
-        </button>}
+      <button ref={chatToggle} type="button" class="plan-primary" aria-expanded={chatVisible}
+        aria-controls={discussionOpen ? 'plan-discussion' : 'plan-chat'}
+        aria-label={t(chatVisible ? 'plan.closeChat' : 'plan.chat')}
+        title={t(chatVisible ? 'plan.closeChat' : 'plan.chat')}
+        onClick={() => chatOpen ? closeChat() : discussionOpen ? closeDiscussion() : setChatOpen(true)}>
+        <Icon name={chatVisible ? 'close' : 'discord'} size={22} />
+      </button>
     </div>
     <Dialog id="plan-remove" className="plan-confirm" open={!!deletion && active} title={t('plan.confirmRemove')} close={() => setDeletion(undefined)}>
       {deletion && <>

@@ -101,7 +101,12 @@ export function planDemoEvents(now: number): Event[] {
       at: new Date(now - 45_000).toISOString(), text: 'リリース前の確認手順を短くできるか相談したい',
       state: 'pending', reply: '', refs: [],
     }),
+    add({
+      ...discussion, id: 'measure', objective: 'mobile', text: '画面共有の KR を見直して',
+      reply: '再生時間は端末と回線で変わります。試用者の条件をそろえ、共有リンクを開いてから最初のフレームが出るまでの時間を比較しましょう。',
+      ops: [{ op: 'editKr', id: 'start', objective: 'mobile', source: '同一回線での初回表示時間の中央値' }],
+    }),
     add({ kind: 'index', objectives: goals.map(([id]) => id), epics: roadmap.map(([id]) => id),
-      chats: ['talk-1', 'talk-2', 'proposal-1', 'proposal-2', 'pending-1'], tasks: tasks.map(({ id }) => id) }),
+      chats: ['talk-1', 'talk-2', 'proposal-1', 'proposal-2', 'pending-1', 'measure'], tasks: tasks.map(({ id }) => id) }),
   ]
 }
