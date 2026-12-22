@@ -8,6 +8,7 @@ import { settingsFrom } from '../src/view'
 import { ActivityStore } from '../src/workbench/activity'
 import { workbenchData } from '../src/workbench/data'
 import { workbenchDemoEvents, workbenchDemoView } from '../src/workbench/demo'
+import { bulkText } from '../src/workbench/org/BulkRequest'
 import { Org } from '../src/workbench/org/Org'
 import { sampleOrg } from '../src/workbench/org/demo'
 import { groupIssues, historyFor } from '../src/workbench/org/history'
@@ -158,4 +159,65 @@ test('update all stages every outdated tool', async () => {
   expect(outdated.length).toBeGreaterThan(1)
   await click('.org-tools > .org-row:first-of-type button:last-child')
   expect(document.querySelectorAll('.org-tool button[aria-pressed=true]')).toHaveLength(outdated.length)
+})
+
+test('several problems go out as one request, stay marked, and reopen when they recur', async () => {
+  const props = screen()
+  render(<Org {...props} />, document.body)
+  await click('.org-toolbar > div button:last-child')
+  const total = document.querySelectorAll('.org-pick').length
+  expect(total).toBeGreaterThan(1)
+  await click('.org-pick input')
+  const skipped = find('.org-pick span').textContent!
+  await click('.org-bulk .wb-approve')
+  expect(document.querySelectorAll('#org-request li')).toHaveLength(total - 1)
+  expect(props.send).not.toHaveBeenCalled()
+  await act(async () => {
+    const select = document.querySelector<HTMLSelectElement>('#org-request select')!
+    select.value = select.options[1].value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await click('#org-request .wb-approve')
+  expect(props.send).toHaveBeenCalledTimes(1)
+  const [[sent]] = props.send.mock.calls as unknown as [[string]]
+  expect(sent).toMatch(/^\[repo: [^\]]+\]\n/)
+  expect(sent.match(/^- /gm)).toHaveLength(total - 1)
+  expect(sent).not.toContain('- ' + skipped)
+  expect(props.openChat).toHaveBeenCalledWith({ repo: sent.slice(7, sent.indexOf(']')) })
+  expect(find('#org-request')).toBeNull()
+  expect(find('.org-bulk .wb-approve').textContent).toContain('1')
+  const marked = () => find('.org-problems').textContent!.match(/Requested/g)?.length ?? 0
+  expect(marked()).toBe(total - 1)
+  render(null, document.body)
+  render(<Org {...props} />, document.body)
+  await click('.org-toolbar > div button:last-child')
+  expect(marked()).toBe(total - 1)
+  render(null, document.body)
+  const saved = JSON.parse(localStorage.getItem('tc-livetail.org.requested')!) as [string, number][]
+  localStorage.setItem('tc-livetail.org.requested', JSON.stringify(saved.map(([key]) => [key, 0])))
+  render(<Org {...props} />, document.body)
+  await click('.org-toolbar > div button:last-child')
+  expect(marked()).toBe(0)
+})
+
+test('a failed bulk request keeps the dialog and marks nothing', async () => {
+  const props = { ...screen(), send: vi.fn(async () => { throw new Error('offline') }) }
+  render(<Org {...props} />, document.body)
+  await click('.org-toolbar > div button:last-child')
+  await click('.org-bulk .wb-approve')
+  await click('#org-request .wb-approve')
+  expect(find('#org-request [role=status]').textContent).not.toBe('')
+  expect(localStorage.getItem('tc-livetail.org.requested')).toBeNull()
+  expect(props.openChat).not.toHaveBeenCalled()
+})
+
+test('a long bulk request keeps every problem within one message', () => {
+  const { tasks, activity } = screen()
+  const [problem] = groupIssues([...tasks.values()], activity)
+  const event = problem.events[0]
+  const many = Array.from({ length: 10 }, (_, i) => ({ ...problem, key: i + 'k'.repeat(200),
+    events: Array.from({ length: 5 }, (_, n) => ({ ...event, task: { ...event.task, runId: n + 'r'.repeat(80), repo: n + 'o/'.repeat(60) } })) }))
+  const text = bulkText(many, 'i'.repeat(420), 'n'.repeat(1000), () => 'title')
+  expect(text.length).toBeLessThanOrEqual(4000)
+  expect(text.match(/^- /gm)).toHaveLength(10)
 })

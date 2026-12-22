@@ -6,6 +6,7 @@
 }
 .org button { padding-inline: 12px; justify-content: center; }
 .org button:disabled:not(.wb-approve, .org-toggle) { color: var(--c46); }
+.org button.wb-approve:enabled:not(:hover) { background: var(--wb-accent); }
 .org .wb-approve:disabled { color: var(--tv-mu); background: var(--tv-bg); border-color: var(--tv-bd); }
 .org h2, .org h3 { font-size: 13px; margin: 0; }
 .org h3 { font-size: 15px; }
@@ -104,6 +105,18 @@
 .org-consult form { margin-top: auto; display: flex; gap: 6px; }
 .org-consult input { flex: 1; }
 .org-consult [role=status]:empty { display: none; }
+.org-pick { display: flex; gap: 10px; align-items: center; min-width: 0; min-height: 30px; }
+.org-pick input { width: 16px; height: 16px; flex: none; accent-color: var(--wb-accent); }
+.org-pick span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.org-pick small { flex: none; }
+.org dialog .dialog-actions { justify-content: end; gap: 8px; }
+#org-request form { display: grid; gap: 12px; }
+#org-request ul { max-height: 34vh; overflow: auto; margin: 0; padding: 0; }
+#org-request p { margin: 0; }
+#org-request li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--tv-bd); overflow-wrap: anywhere; }
+#org-request li small { flex: none; }
+#org-request label { display: grid; gap: 6px; }
+#org-request :is(select, textarea) { width: 100%; }
 #org-confirm li { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--tv-bd); }
 #org-confirm span { font-family: var(--wb-mono); }
 @media (max-width: 1280px) {

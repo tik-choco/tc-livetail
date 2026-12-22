@@ -14,6 +14,10 @@ import { orgCommand, parseOrg, settingsDiff, settingsFields, type Change, type O
 import './org.css'
 
 const hiddenKey = 'tc-livetail.org.dismissed'
+const requestedKey = 'tc-livetail.org.requested'
+type Requested = [key: string, at: number][]
+const isRequested = (v: unknown): v is Requested => Array.isArray(v) && v.length <= 500 && v.every(r =>
+  Array.isArray(r) && r.length === 2 && label(r[0], 256) && Number.isFinite(r[1]))
 
 export function Org(screen: ScreenProps) {
   const { frame, preview } = screen
@@ -33,16 +37,28 @@ export function Org(screen: ScreenProps) {
     const saved = !preview && stored(hiddenKey)
     return distinct(saved, 500, k => label(k, 256)) ? saved : []
   })
+  const [requested, setRequested] = useState<Requested>(() => {
+    const saved = !preview && stored(requestedKey)
+    return isRequested(saved) ? saved : []
+  })
+  function markRequested(keys: string[]) {
+    const next = [...requested.filter(([key]) => !keys.includes(key)),
+      ...keys.map((key): Requested[number] => [key, screen.now])].slice(-500)
+    setRequested(next)
+    if (!preview) persist(requestedKey, next)
+  }
   function update(keys: string[]) {
     setHidden(keys)
     if (!preview) persist(hiddenKey, keys)
   }
   return <Workspace key={record?.rev ?? 0} screen={screen} record={record} improve={improve} switchTab={setImprove}
+    requested={requested} markRequested={markRequested}
     hidden={hidden} dismiss={key => update([...hidden, key].slice(-500))} undo={() => update(hidden.slice(0, -1))} />
 }
 
-function Workspace({ screen, record, improve, switchTab, hidden, dismiss, undo }: {
+function Workspace({ screen, record, improve, switchTab, requested, markRequested, hidden, dismiss, undo }: {
   screen: ScreenProps; record?: OrgRecord; improve: boolean; switchTab: (on: boolean) => void
+  requested: Requested; markRequested: (keys: string[]) => void
   hidden: string[]; dismiss: (key: string) => void; undo: () => void
 }) {
   const t = useT()
@@ -61,11 +77,13 @@ function Workspace({ screen, record, improve, switchTab, hidden, dismiss, undo }
   const save: Operation = { op: 'save', changes }
   const analyses = new Map(record?.issues?.map((issue, index) => [issue.key, { analysis: issue, index }]))
   const groups = useMemo(() => groupIssues(history.tasks, activity, history.start, history.end), [history, activity])
+  const requests = new Map(requested)
   const problems = groups
     .filter(p => !hidden.includes(p.key))
-    .map(p => ({ ...p, analysis: analyses.get(p.key)?.analysis }))
+    // A failure after the request makes the problem open again.
+    .map(p => ({ ...p, analysis: analyses.get(p.key)?.analysis, requested: p.events[0].at <= (requests.get(p.key) ?? -Infinity) }))
     .sort((a, b) => (analyses.get(a.key)?.index ?? Infinity) - (analyses.get(b.key)?.index ?? Infinity))
-  const open = problems.filter(p => p.analysis?.state !== 'watch').length
+  const open = problems.filter(p => !p.requested && p.analysis?.state !== 'watch').length
   const supports = (op: Operation['op']) => !!record?.commands.includes(op)
   const disabled = request.busy || waiting || !!request.reason
   const canSave = !!orgCommand(record, save)
@@ -108,6 +126,7 @@ function Workspace({ screen, record, improve, switchTab, hidden, dismiss, undo }
       {!improve && record?.settings && !supports('save') && <small>{t('org.readOnly')}</small>}
     </div>
     {improve ? <Improve screen={screen} problems={problems} history={history} observed={facts} fields={fields} dismiss={dismiss}
+      markRequested={markRequested}
       disabled={(disabled && !screen.preview) || !!edits.size}
       apply={canApply ? proposals => setConfirm({ action: { op: 'apply', ids: proposals.map(p => p.id) }, diff: proposals }) : undefined} />
       : <Configuration settings={record?.settings} observed={facts} quota={quota}

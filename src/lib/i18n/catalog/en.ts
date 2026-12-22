@@ -636,5 +636,13 @@ export default {
     consult: "Discuss",
     question: "Ask about this problem",
     ask: "Help me investigate “{title}” and suggest improvements.",
+    requested: "Requested",
+    bulk: "Improve together",
+    bulkSend: "Request improvements ({count})",
+    bulkNote: "Notes (optional)",
+    bulkRepo: "Send to",
+    bulkAuto: "Let intake decide",
+    bulkInfo: "Sends one chat request to investigate and fix the selected problems.",
+    bulkAsk: "Investigate the following problems from the last 7 days together and fix them, starting with shared causes. Fix whichever is at fault: the settings and procedures of the bot that runs the work, or the code and tests in each repository. If the work is split by repository, each one fixes only its own part. Finish with a report for each problem: what was fixed, what was not, and why.",
   },
 }

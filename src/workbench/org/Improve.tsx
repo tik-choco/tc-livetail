@@ -6,14 +6,15 @@ import { Icon } from '../Icon'
 import { failureName, useWorkbenchFormats } from '../presentation'
 import { useSubmission } from '../review/submission'
 import type { ScreenProps } from '../screens'
+import { BulkRequest } from './BulkRequest'
 import { display, Panel } from './Configuration'
 import { issueDays, roles, type History, type Observed, type Problem } from './history'
 import type { Analysis, Field, Proposal } from './record'
 
-type Item = Problem & { analysis?: Analysis }
+export type Item = Problem & { analysis?: Analysis; requested?: boolean }
 type Props = {
   screen: ScreenProps; history: History; problems: Item[]; observed: Observed; fields: Map<string, Field>
-  dismiss: (key: string) => void; apply?: (proposals: Proposal[]) => void; disabled: boolean
+  dismiss: (key: string) => void; markRequested: (keys: string[]) => void; apply?: (proposals: Proposal[]) => void; disabled: boolean
 }
 
 function Bars({ bars, label }: { bars: { to: number; value?: number; title: string }[]; label: string }) {
@@ -55,7 +56,7 @@ function Metrics({ history: { current, days, previous, start, end } }: { history
   </div>
 }
 
-function issueTitle({ key, name, analysis }: Item, t: ReturnType<typeof useT>) {
+export function issueTitle({ key, name, analysis }: Item, t: ReturnType<typeof useT>) {
   if (analysis) return analysis.title
   const step = (['test', 'build', 'lint'] as const).find(kind => key === 'step:' + kind)
   if (step) return t(`workbench.action_${step}`) + ' · ' + t('outcome.failed')
@@ -90,7 +91,7 @@ function Consult({ issue, screen }: { issue: Item; screen: ScreenProps }) {
   </Panel>
 }
 
-export function Improve({ screen, history, problems, observed, fields, dismiss, apply, disabled }: Props) {
+export function Improve({ screen, history, problems, observed, fields, dismiss, markRequested, apply, disabled }: Props) {
   const t = useT()
   const format = useWorkbenchFormats()
   const [selected, select] = useState<string>()
@@ -126,14 +127,15 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
               }}>{info}</button> : <div>{info}</div>}</div>
           })}
         </div>
-        {!!ranked.length && <div class="org-ranked">
+        {apply && !!all.length ? <div class="org-ranked">
           <div class="org-row"><small>{t('org.proposals')}</small>
-            {apply && !!all.length && <button disabled={disabled} onClick={() => apply(all)}>{t('org.applyAll')}</button>}
+            <button disabled={disabled} onClick={() => apply(all)}>{t('org.applyAll')}</button>
           </div>
           {ranked.map((p, index) => <button key={p.key} aria-pressed={p === issue} onClick={() => select(p.key)}>
             <span>{index + 1} · {title(p)}</span><small>{p.analysis?.effect}</small>
           </button>)}
-        </div>}
+        </div> : !!problems.length &&
+          <BulkRequest screen={screen} problems={problems} markRequested={markRequested} />}
       </div>
     </section>
     <Panel icon="issues" title={t('org.recent')} name="org-problems">
@@ -142,8 +144,8 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
         onClick={() => { select(p.key); setLimit(6) }}>
         <strong>{title(p)}</strong>
         <small>{p.events[0].task.repo} · {count(p.events.length)}</small>
-        <small class={p.analysis?.state === 'watch' ? 'org-good' : 'org-bad'}>
-          {t(p.analysis?.state === 'watch' ? 'org.watch' : 'org.unresolved')}
+        <small class={p.requested || p.analysis?.state === 'watch' ? 'org-good' : 'org-bad'}>
+          {t(p.requested ? 'org.requested' : p.analysis?.state === 'watch' ? 'org.watch' : 'org.unresolved')}
         </small>
       </button>)}
     </Panel>
