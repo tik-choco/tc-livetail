@@ -16,4 +16,5 @@ export type ScreenProps = {
   openChat: (target?: { task?: string; repo?: string }) => void
   showTask: (runId: string) => void
   preview: boolean
+  repo?: string
 }

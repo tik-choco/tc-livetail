@@ -373,6 +373,7 @@ export default {
     repoChat: "リポジトリのチャット",
   },
   requests: {
+    previewApp: "プレビュー",
     openChat: "チャットを開く",
     closeChat: "チャットを閉じる",
     unreadCount: "未読 {count} 件",
@@ -481,6 +482,20 @@ export default {
     identityFailed: "ブラウザーの DID を作成または読み込みできませんでした。ストレージへのアクセスと Web Crypto の Ed25519 対応を確認してください。",
     pairAgain: "元のブラウザー鍵を使用できません。ホストと再度ペアリングしてください。",
   },
+  failure: {
+    publish_guru: "検査（guru）で停止",
+    policy_unexpected_change: "許可されていない変更",
+    secret_scan: "機密情報の検査で停止",
+    worker_incomplete: "作業が未完了",
+    worker_execution: "作業の実行に失敗",
+    deploy_command: "デプロイのコマンドに失敗",
+    deploy_target_missing: "デプロイ先が見つからない",
+    review_hold: "反映を保留",
+    review_unrelated_commits: "依頼外のコミットで反映を保留",
+    review_held_commits: "保留中のコミットあり",
+    checks_regression: "検査が失敗",
+    push_conflict: "push の競合",
+  },
   outcome: {
     succeeded: "成功",
     failed: "失敗",
@@ -505,6 +520,8 @@ export default {
     failed: "mistl から委任状を受け取れませんでした。",
   },
   review: {
+    hintOpen: "「開く」を押すと、ここに表示します",
+    startMissing: "develop の起動は Bot が対応すると使えます",
     apps: "アプリ",
     empty: "リポジトリの記録がありません",
     missing: "Bot がまだ記録していません",
@@ -541,6 +558,10 @@ export default {
     fixRequest: "次の点を修正してください。",
   },
   org: {
+    apiKey: "API キー",
+    apiKeyHost: "PC で設定",
+    llmCheck: "LLM 確認",
+    llmCheckAlways: "常に実行（Bot が固定）",
     config: "構成",
     improve: "改善",
     missing: "Bot がまだ記録していません",

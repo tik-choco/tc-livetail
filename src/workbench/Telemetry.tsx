@@ -96,7 +96,7 @@ const Quota = memo(function Quota({ data, stale, activity, showBalancer }: {
       const badge = modelBadge(provider.name)
       const paused = providerPaused(provider)
       const share = provider.share === undefined ? format.quotaStatus(window?.remaining)
-        : `${t('workbench.share')} ${format.percent.format(provider.share / 100)}`
+        : `${t('workbench.share')} ${format.share(provider.share)}`
       const title = provider.windows.map(({ name, usedPercent, resetsAt }) => {
         const reset = asTime(resetsAt)
         const remaining = remainingPercent(usedPercent)
@@ -149,7 +149,7 @@ export function Allocation({ data, activity }: { data?: Readings['quota']; activ
         <header class="wb-provider-heading">
           <ProviderName name={name} version="" activity={activity} />
           {total > 0 && <small>{t('workbench.run')} {format.count(observed?.running ?? 0)}</small>}
-          <strong>{total || provider?.share !== undefined ? format.percent.format(share(key)) : dash}</strong>
+          <strong>{total || provider?.share !== undefined ? format.share(share(key) * 100) : dash}</strong>
         </header>
         {observed && [...observed.models].map(([model, count]) =>
           <div class="wb-allocation-model wb-mono" key={model}>
@@ -183,7 +183,7 @@ function QuotaDetails({ data, activity }: { data?: Readings['quota']; activity: 
         <span class="wb-model" data-model={badge}>{badge}</span><ProviderName name={name} version={version} activity={activity} />
         {providerPaused(provider) && <small class="wb-provider-paused">{t('workbench.paused')}</small>}
         <small class="wb-provider-share">{[count === undefined ? undefined : `${t('workbench.run')} ${format.count(count)}`,
-          share === undefined ? undefined : `${t('workbench.share')} ${format.percent.format(share / 100)}`].filter(Boolean).join(' · ')}</small>
+          share === undefined ? undefined : `${t('workbench.share')} ${format.share(share)}`].filter(Boolean).join(' · ')}</small>
       </header>
       <QuotaWindows windows={windows} />
     </section>

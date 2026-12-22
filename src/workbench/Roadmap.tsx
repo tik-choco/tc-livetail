@@ -45,7 +45,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
     else chatToggle.current?.focus({ preventScroll: true })
   }, [])
   const order = (id: string) => (plan.index?.objectives.indexOf(id) ?? -1) + 1
-  const color = (id: string) => colors[(order(id) - 1) % colors.length]
+  const color = (id: string) => colors[(order(id) - 1) % colors.length] ?? 0
   const filtered = plan.objectives.filter(({ title, krs }) =>
     [title, ...krs.map(({ text }) => text)].some((text) => text.toLowerCase().includes(query.trim().toLowerCase())))
   if (sort !== 'default') filtered.sort((a, b) => {

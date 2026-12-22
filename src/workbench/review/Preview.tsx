@@ -17,23 +17,26 @@ export function Preview({ repo, record, request, demo }: {
   repo: string; record?: ReviewRecord; request: ReturnType<typeof useSubmission>; demo: boolean
 }) {
   const t = useT()
-  const [branch, setBranch] = useState<Branch>('develop')
   const [device, setDevice] = useState<Device>('pc')
   const [opened, setOpened] = useState<{ url: string; key: number }>()
   const [edited, setEdited] = useState<string>()
   const [waiting, setWaiting] = useState<number>()
-  const key = `tc-livetail.review.url.${repo}.${branch}`
-  const suggestion = branch === 'main' ? pagesUrl(repo) : record?.preview?.url
   const [saved, setSaved] = useState(() => ({
     main: demo ? undefined : previewUrl(stored('tc-livetail.review.url.' + repo + '.main')),
     develop: demo ? undefined : previewUrl(stored('tc-livetail.review.url.' + repo + '.develop')),
   }))
+  // Without a develop address the published page is the one that can be opened.
+  const [picked, setBranch] = useState<Branch>()
+  const branch = picked ?? (demo || record?.preview || saved.develop || !pagesUrl(repo) ? 'develop' : 'main')
+  const key = `tc-livetail.review.url.${repo}.${branch}`
+  const suggestion = branch === 'main' ? pagesUrl(repo) : record?.preview?.url
   const input = edited ?? saved[branch] ?? suggestion ?? ''
   const url = previewUrl(input.trim())
   const command = record && previewCommand(record)
   const { busy, reason, submit } = request
   const running = record?.preview?.running
   const reload = t('review.reload')
+  const startReason = command ? reason : reason ?? t('review.startMissing')
   const pending = waiting !== undefined && waiting === record?.rev
   const link = t('review.external')
   const sample = demo && !opened && branch === 'develop' && repo === sampleReview.repo
@@ -44,16 +47,17 @@ export function Preview({ repo, record, request, demo }: {
       if (!demo) persist(key, url)
       setSaved({ ...saved, [branch]: url })
       setEdited(url)
+      setBranch(branch)
       setOpened({ url, key: (opened?.key ?? 0) + 1 })
     }}>
-      {branch === 'develop' && command && <button type="button" disabled={!!reason || busy || pending}
-        onClick={async () => { if (await submit(command)) setWaiting(record?.rev) }}>
+      {branch === 'develop' && <button type="button" title={startReason} disabled={!!startReason || busy || pending}
+        onClick={async () => { if (command && await submit(command)) setWaiting(record?.rev) }}>
         <Icon name={running ? 'halted' : 'run'} />{pending ? t('review.waiting') : t(running ? 'review.stop' : 'review.start')}
       </button>}
       <button type="button" title={reload} aria-label={reload} disabled={!opened}
         onClick={() => opened && setOpened({ ...opened, key: opened.key + 1 })}><Icon name="history" /></button>
       <input type="url" class="wb-mono" placeholder={sample ? 'https://screen-share.example.invalid/' : 'https://'} autoComplete="off" value={input} maxLength={2048}
-        spellcheck={false} aria-label={t('review.address')} aria-invalid={!!input && !url} onInput={e => setEdited(e.currentTarget.value)} />
+        spellcheck={false} aria-label={t('review.address')} aria-invalid={!!input && !url} onInput={e => { setEdited(e.currentTarget.value); setBranch(branch) }} />
       <button type="submit" disabled={!url}>{t('review.open')}</button>
       {url && <a href={url} target="_blank" rel="noopener noreferrer" aria-label={link} title={link}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M8 3H2v11h11V8M6 10l8-8M9 2h5v5" stroke="currentColor" stroke-width="1.6" fill="none" /></svg>
@@ -77,7 +81,7 @@ export function Preview({ repo, record, request, demo }: {
         sandbox={sandboxFor(opened.url, location.origin)} referrerPolicy="no-referrer" src={opened.url} />
         : sample ? <div class="rv-sample">
           <strong># general · {repo}</strong>{sampleMessages.map(text => <span key={text}>{text}</span>)}
-        </div> : <small class="rv-hint">{t('review.hint')}</small>}
+        </div> : <small class="rv-hint">{t(url ? 'review.hintOpen' : 'review.hint')}{branch === 'develop' && !command && <><br />{t('review.startMissing')}</>}</small>}
     </div>
   </>
 }

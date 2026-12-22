@@ -4,7 +4,7 @@ import { useT } from '../lib/i18n'
 import type { Settings } from '../view'
 import { costOf, dash, eventKind, eventType, text, type Task, type workbenchData } from './data'
 import { minute } from './data'
-import { repoName, taskIcon, useWorkbenchFormats } from './presentation'
+import { failureName, repoName, taskIcon, useWorkbenchFormats } from './presentation'
 
 export const Records = memo(function Records({ data, issues, start, end, settings, inspect }: {
   data: ReturnType<typeof workbenchData>
@@ -70,7 +70,7 @@ export const Records = memo(function Records({ data, issues, start, end, setting
             aria-haspopup="dialog" onClick={(event) => inspect(task, event.currentTarget)}>
             <i class="wb-dot" /><span>
               <strong>{[repoName(task.repo), task.title].filter(Boolean).join(' · ')}</strong>
-              <small>{[t(`workbench.${issue}`), task.failure.label, task.latestWork && format.time.format(task.latestWork.at)].filter(Boolean).join(' · ')}</small>
+              <small>{[t(`workbench.${issue}`), failureName(task.failure.label, t), task.latestWork && format.time.format(task.latestWork.at)].filter(Boolean).join(' · ')}</small>
             </span>
           </button>
         })}

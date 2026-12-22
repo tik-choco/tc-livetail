@@ -899,7 +899,7 @@ test('release approval counts finished tasks once since main or deploy and sends
   show('shared')
   expect(document.querySelector('.wb-release')).toBeNull()
   tab(repo).click()
-  const release = () => document.querySelector<HTMLButtonElement>('.wb-release > button')!
+  const release = () => document.querySelector<HTMLButtonElement>('.wb-release > button:last-of-type')!
   await vi.waitFor(() => expect(release().disabled).toBe(true))
   show('available')
   expect(release().disabled).toBe(false)
@@ -1225,4 +1225,31 @@ test('the automatic balancer opens a read-only distribution of running models', 
   expect(panel.querySelector('[data-agent=AG] .wb-allocation-model')?.textContent).toContain('gemini-3-pro')
   expect(panel.textContent).toContain('Limit reached')
   expect(panel.querySelector('input, [role=slider]')).toBeNull()
+})
+
+test('real Bot records get request titles, readable quota windows and failure names, and a preview shortcut', async () => {
+  const repo = 'owner/web'
+  const frame = frameFor([
+    activityEvent(9, { type: 'message', message: { id: 'm1', from: 'user', task: 'run.1', repo, text: `[repo: ${repo}]\nFix the login form\nDetails` } }),
+    activityEvent(8, { type: 'started', task: 'run.1', repo, name: '修正' }),
+    activityEvent(7, { type: 'started', task: 'run.2', repo, name: 'Named task' }),
+    activityEvent(6, { type: 'step', task: 'run.1', repo, step: { id: 's', kind: 'search', state: 'failed' } }),
+    activityEvent(1, { type: 'quota', providers: [{ name: 'codex', share: 69.4, windows: [{ name: 'codex 10080m', usedPercent: 51 }] },
+      { name: 'agy', share: 13.2, windows: [{ name: 'gemini-5h', usedPercent: 5 }] }] }),
+  ])
+  mount(<Workbench frame={frame} theme="light" changeTheme={vi.fn()} controls={null}
+    requests={{ access: 'available', session: 1, entries: [], send: vi.fn() }} />)
+  const tree = document.querySelector('.wb-tree')!
+  expect(tree.textContent).toContain('Fix the login form')
+  expect(tree.textContent).toContain('Named task')
+  expect(tree.textContent).not.toContain('修正')
+  const quota = [...document.querySelectorAll<HTMLElement>('.wb-providers > li')]
+  expect(quota.map((row) => row.querySelector('.wb-provider-share')?.textContent)).toEqual(['Share 69%', 'Share 13%'])
+  expect(quota[0].title).toContain('Weekly window · 49%')
+  expect(quota[1].title).toContain('5-hour window · gemini')
+  tab(repo).click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-release')).not.toBeNull())
+  document.querySelector<HTMLButtonElement>('.wb-release > button')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.rv-list [aria-pressed=true]')?.textContent).toContain('web'))
+  expect(new URLSearchParams(location.search).get('screen')).toBe('review')
 })

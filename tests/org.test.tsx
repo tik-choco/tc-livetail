@@ -84,9 +84,9 @@ test('observed view does not invent settings, consulting and dismissal work with
   await click('.org-consult button')
   expect(props.send).toHaveBeenCalledWith(expect.stringContaining('step:test'))
   await click('.org-detail .org-row button')
-  expect(find('.org-detail h3').textContent).not.toBe('test')
+  expect(find('.org-detail h3').textContent).not.toBe('Test · Failed')
   await click('.org-toolbar > button')
-  expect(document.body.textContent).toContain('test')
+  expect(find('.org-problems').textContent).toContain('Test · Failed')
 })
 
 test('save shows old and new values, waits for a new snapshot, and demo never sends', async () => {

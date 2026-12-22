@@ -8,7 +8,7 @@ import type { InspectChild } from './Overview'
 import { ModelName } from './ModelName'
 import { costOf, dash, eventKind, eventType, failureInfo, isUsage, milestones, modelLabel, nonNegative, text, type Task } from './data'
 import { Icon } from './Icon'
-import { outcomeName, phaseLabel, stageIcon, useWorkbenchFormats, workerElapsed, workerName } from './presentation'
+import { failureName, outcomeName, phaseLabel, stageIcon, useWorkbenchFormats, workerElapsed, workerName } from './presentation'
 import { StepList } from './StepList'
 
 const standardSteps = ['research', 'review', 'working', 'verifying', ...milestones] as const
@@ -135,7 +135,7 @@ export const EventList = memo(function EventList({ rows, settings, detail = fals
         count('attempt'), data.verified === true ? t('workbench.verified') : undefined,
         data.background === true ? t('workbench.background') : undefined,
         usage ? count('input') : undefined, usage ? count('output') : undefined,
-        failure.label || undefined].filter(Boolean).join(' · ')
+        failureName(failure.label, t) || undefined].filter(Boolean).join(' · ')
       const icon = usage ? 'intake' : outcome === 'succeeded' ? 'end'
         : failure.blocked || outcome === 'failed' ? 'blocked' : stageIcon(stage ?? type)
       return <li key={index}>

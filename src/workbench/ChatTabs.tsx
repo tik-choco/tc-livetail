@@ -100,8 +100,8 @@ export function ChatTabs({ history, records, tasks, repo, select, unread, open }
   </div>
 }
 
-export function ReleaseStrip({ repo, record, available, send }: {
-  repo: string; record?: RepositoryRecord; available: boolean; send: SendRequest
+export function ReleaseStrip({ repo, record, available, send, preview }: {
+  repo: string; record?: RepositoryRecord; available: boolean; send: SendRequest; preview?: () => void
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
@@ -134,6 +134,8 @@ export function ReleaseStrip({ repo, record, available, send }: {
       <div class="wb-mono wb-ellipsis" title={repo}>{repo}</div>
       <small role="status" title={summary}>{!open && status ? t(`requests.${status}`) : summary}</small>
     </div>
+    {preview && <button type="button" title={t('requests.previewApp')} aria-label={t('requests.previewApp')} onClick={preview}>
+      <Icon name="run" size={15} />{t('requests.previewApp')}</button>}
     <button type="button" class={disabled ? undefined : 'wb-approve'} disabled={disabled} title={release} aria-label={release} aria-haspopup="dialog"
       onClick={() => { setStatus(undefined); setOpen(true) }}><Icon name="rocket" size={15} />{release}</button>
     {open && <Dialog id="release-dialog" open title={title} close={() => setOpen(false)}

@@ -373,6 +373,7 @@ export default {
     repoChat: "Repository chat",
   },
   requests: {
+    previewApp: "Preview",
     openChat: "Open chat",
     closeChat: "Close chat",
     unreadCount: "{count} unread",
@@ -481,6 +482,20 @@ export default {
     identityFailed: "Could not create or load a browser DID. Check storage access and Web Crypto Ed25519 support.",
     pairAgain: "The original browser key is unavailable. Pair with the host again.",
   },
+  failure: {
+    publish_guru: "Stopped by checks (guru)",
+    policy_unexpected_change: "Unexpected change",
+    secret_scan: "Stopped by secret scan",
+    worker_incomplete: "Work incomplete",
+    worker_execution: "Work failed to run",
+    deploy_command: "Deploy command failed",
+    deploy_target_missing: "Deploy target not found",
+    review_hold: "Release held",
+    review_unrelated_commits: "Held: unrelated commits",
+    review_held_commits: "Held commits pending",
+    checks_regression: "Checks regressed",
+    push_conflict: "Push conflict",
+  },
   outcome: {
     succeeded: "Succeeded",
     failed: "Failed",
@@ -505,6 +520,8 @@ export default {
     failed: "Could not get a delegation from mistl.",
   },
   review: {
+    hintOpen: "Select Open to show the app here",
+    startMissing: "Starting develop requires bot support",
     apps: "Apps",
     empty: "No repositories recorded",
     missing: "Not recorded by the bot yet",
@@ -541,6 +558,10 @@ export default {
     fixRequest: "Please address the following feedback.",
   },
   org: {
+    apiKey: "API key",
+    apiKeyHost: "Set on the host",
+    llmCheck: "LLM check",
+    llmCheckAlways: "Always on (fixed by the bot)",
     config: "Configuration",
     improve: "Improvements",
     missing: "Not recorded by the bot yet",

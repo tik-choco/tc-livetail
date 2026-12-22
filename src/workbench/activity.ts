@@ -76,6 +76,14 @@ export function parseActivity({ data }: Event): WorkLog | Worker | Message | Ste
   }
 }
 
+const kindTitles = new Set(['実装', '修正', '調査', '回答', 'デプロイ', '公開ブランチに反映', 'main に反映'])
+function requestTitle(text: string) {
+  const body = withoutReplyPrefix(text).replace(quoteLine, '')
+  const line = (readPart(body)?.body ?? body).trim().split(/\r?\n/, 1)[0].trim()
+  const characters = Array.from(line)
+  return characters.length > 120 ? characters.slice(0, 120).join('') + '…' : line
+}
+
 const byTime = (a: { at: number }, b: { at: number }) => a.at - b.at
 const logLimit = 300
 const logTaskLimit = 500
@@ -88,6 +96,7 @@ export class ActivityStore {
   private readonly steps = new Map<string, { byId: Map<string, Step>; newest?: readonly Step[] }>()
   private readonly messages = new Map<string, Message>()
   private thread?: readonly Message[]
+  private titles?: Map<string, string>
 
   append(events: readonly Event[]) {
     const logs = new Map<string, WorkLog[]>()
@@ -99,6 +108,7 @@ export class ActivityStore {
         if (row.at < (this.messages.get(row.id)?.at ?? -Infinity)) continue
         this.messages.set(row.id, row)
         this.thread = undefined
+        this.titles = undefined
       } else if (row.type === 'worker') {
         let workers = this.workers.get(row.task)
         if (!workers) this.workers.set(row.task, workers = new Map())
@@ -134,6 +144,20 @@ export class ActivityStore {
     return steps ? steps.newest ??= [...steps.byId.values()].sort(byTime).reverse() : noSteps
   }
   conversation() { return this.thread ??= [...this.messages.values()].sort(byTime) }
+  // The Bot names every run after its kind. The opening request tells runs apart.
+  titled<T extends { runId: string; title: string }>(task: T): T {
+    if (!kindTitles.has(task.title) && task.title !== task.runId) return task
+    if (!this.titles) {
+      this.titles = new Map()
+      for (const message of this.conversation()) {
+        if (message.from !== 'user' || !message.task || this.titles.has(message.task)) continue
+        const title = requestTitle(messageBody(message))
+        if (title) this.titles.set(message.task, title)
+      }
+    }
+    const title = this.titles.get(task.runId)
+    return title ? { ...task, title } : task
+  }
 }
 
 function messageBody(message: Message) {

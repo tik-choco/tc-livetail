@@ -167,6 +167,12 @@ test('opening is explicit for saved addresses and the iframe isolates the dashbo
     const props = screen()
     render(<Review {...props} />, document.body)
     const url = location.origin + '/another-app/'
+    expect((find('input[type=url]') as HTMLInputElement).value).toBe(pagesUrl(repo))
+    expect(find('iframe')).toBeNull()
+    await click('.rv-switch button:first-child')
+    const start = find('.rv-toolbar button:first-child') as HTMLButtonElement
+    expect(start.disabled).toBe(true)
+    expect(start.title).toContain('requires bot support')
     type('input[type=url]', url)
     await click('.rv-toolbar button[type=submit]')
     const frame = find('iframe') as HTMLIFrameElement

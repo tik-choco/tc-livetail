@@ -373,6 +373,7 @@ export default {
     repoChat: "仓库聊天",
   },
   requests: {
+    previewApp: "预览",
     openChat: "打开聊天",
     closeChat: "关闭聊天",
     unreadCount: "{count} 条未读",
@@ -481,6 +482,20 @@ export default {
     identityFailed: "无法创建或加载浏览器 DID。请检查存储权限和 Web Crypto Ed25519 支持。",
     pairAgain: "原浏览器密钥不可用，请重新与主机配对。",
   },
+  failure: {
+    publish_guru: "被检查（guru）拦截",
+    policy_unexpected_change: "出现未允许的更改",
+    secret_scan: "被机密信息扫描拦截",
+    worker_incomplete: "工作未完成",
+    worker_execution: "工作执行失败",
+    deploy_command: "部署命令失败",
+    deploy_target_missing: "找不到部署目标",
+    review_hold: "发布已暂缓",
+    review_unrelated_commits: "因无关提交暂缓发布",
+    review_held_commits: "有暂缓的提交",
+    checks_regression: "检查出现退步",
+    push_conflict: "推送冲突",
+  },
   outcome: {
     succeeded: "成功",
     failed: "失败",
@@ -505,6 +520,8 @@ export default {
     failed: "无法从 mistl 获取委托。",
   },
   review: {
+    hintOpen: "点击“打开”即可在此显示",
+    startMissing: "机器人支持后才能启动 develop",
     apps: "应用",
     empty: "没有仓库记录",
     missing: "机器人尚未记录",
@@ -541,6 +558,10 @@ export default {
     fixRequest: "请修改以下问题。",
   },
   org: {
+    apiKey: "API 密钥",
+    apiKeyHost: "在主机上设置",
+    llmCheck: "LLM 检查",
+    llmCheckAlways: "始终执行（由机器人固定）",
     config: "配置",
     improve: "改进",
     missing: "机器人尚未记录",

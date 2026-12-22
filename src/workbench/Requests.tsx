@@ -58,13 +58,14 @@ const quick = [
 ] as const satisfies readonly [string, IconName, string][]
 
 export const Requests = memo(function Requests({ access, session, attachments, connected, replaying, send, entries,
-  messages = [], tasks, settings, inspect, chat, openChat, history, records, open = true, toggle }: RequestProps & {
+  messages = [], tasks, settings, inspect, chat, openChat, history, records, open = true, toggle, previewRepo }: RequestProps & {
   messages?: readonly Message[]
   tasks?: ReadonlyMap<string, Task>
   settings?: EntitySettings
   inspect?: (task: Task, element: HTMLElement) => void
   history?: ChatHistory
   records?: ReadonlyMap<string, RepositoryRecord>
+  previewRepo?: (repo: string) => void
   open?: boolean
   toggle?: (open: boolean) => void
   chat?: ChatTarget
@@ -156,7 +157,8 @@ export const Requests = memo(function Requests({ access, session, attachments, c
         </select>
       </label>}
     </div>
-    {repo && <ReleaseStrip key={repo} repo={repo} record={records?.get(repo)} available={access === 'available'} send={send} />}
+    {repo && <ReleaseStrip key={repo} repo={repo} record={records?.get(repo)} available={access === 'available'} send={send}
+      preview={previewRepo && tasks && [...tasks.values()].some((task) => task.repo === repo) ? () => previewRepo(repo) : undefined} />}
     {selected && <div class="wb-chat-title">
       <button type="button" title={back} aria-label={back} onClick={() => select({ repo })}><Icon name="left" /></button>
       <strong class="wb-ellipsis" title={chatLabel(selected)}>{chatTitle(selected)}</strong>

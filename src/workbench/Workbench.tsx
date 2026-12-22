@@ -83,6 +83,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   const graph = usePanelSize('graph', 0, 320)
   const dock = useTaskDock()
   const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: requests.send })
+  const [reviewRepo, setReviewRepo] = useState<string>()
   const changedPage = useRef(false)
   const activeButton = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
@@ -96,6 +97,7 @@ function WorkbenchSession(props: WorkbenchProps) {
     changedPage.current = true
     setTarget(undefined)
     setChatOpen(false)
+    setReviewRepo(undefined)
     if (run) {
       setSelected(undefined)
       setSelectedRun(run)
@@ -119,7 +121,6 @@ function WorkbenchSession(props: WorkbenchProps) {
   const { model, settings, open, visible, series, start, end } = frame
   const closed = model.closed.between(start, end)
   const all = series.between(-Infinity, Infinity)
-  const data = useMemo(() => workbenchData({ model, settings, open, visible }, closed), [model, settings, open, visible, closed])
   const activity = useMemo(() => {
     if (frame.activity) return frame.activity
     const store = new ActivityStore()
@@ -127,15 +128,20 @@ function WorkbenchSession(props: WorkbenchProps) {
     return store
   }, [all, frame.activity])
   const messages = activity.conversation()
+  const data = useMemo(() => {
+    const data = workbenchData({ model, settings, open, visible }, closed)
+    // The store is mutable, so a changed conversation is what signals new titles.
+    return messages.length ? { ...data, tasks: data.tasks.map((task) => activity.titled(task)) } : data
+  }, [model, settings, open, visible, closed, activity, messages])
   const tasksByRun = useMemo(() => {
     const tasks = new Map(data.tasks.map((task) => [task.runId, task]))
     for (const { task: id } of messages) {
       if (!id || tasks.has(id)) continue
       const task = taskById(model, settings, id)
-      if (task) tasks.set(id, task)
+      if (task) tasks.set(id, activity.titled(task))
     }
     return tasks
-  }, [data.tasks, messages, model, settings])
+  }, [data.tasks, messages, model, settings, activity])
   const runFor = (id: string) => tasksByRun.get(id) ?? taskById(model, settings, id)
   const request = requests.send
   const send = useCallback<SendRequest>(async (text, files = [], progress) => {
@@ -224,6 +230,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   const taskFor = (task: Task | undefined) => task && (tasksByRun.get(task.runId)
     ?? (model.entityEvents(task.entity) === task.rows ? task : undefined))
   const current = selected ? taskFor(selected) : selectedRun ? tasksByRun.get(selectedRun) ?? taskById(model, settings, selectedRun) : undefined
+  const shownTask = current ?? active[0] ?? data.tasks[0]
   const detailTask = target && 'task' in target ? taskFor(target.task) : undefined
   const child = target && 'task' in target ? target.child : undefined
   const treeTask = detailTask ?? (view === 'task' && current && current.repo === chat.repo && !chat.owner ? current : undefined)
@@ -296,8 +303,8 @@ function WorkbenchSession(props: WorkbenchProps) {
       </div> : view === 'overview' && <Overview data={data} active={active} now={clock} settings={settings.entity}
         metrics={metrics} selected={detailTask?.key} selectedChild={child} selectedSystem={systemId} inspect={inspect} inspectSystem={inspectSystem} inspectChild={inspectChild} workers={workers}
         steps={graphSteps} balancer={balancer} />}
-      {!connect && view === 'task' && <TaskView task={current} settings={settings} now={clock}
-        workers={current && workers.get(current.runId)} steps={current && activity.stepsFor(current.runId)} inspectChild={inspectChild} />}
+      {!connect && view === 'task' && <TaskView task={shownTask} settings={settings} now={clock}
+        workers={shownTask && workers.get(shownTask.runId)} steps={shownTask && activity.stepsFor(shownTask.runId)} inspectChild={inspectChild} />}
       {!connect && view === 'record' && <Records data={data} issues={issues} start={start} end={end} settings={settings} inspect={inspect} />}
       {(detailTask || system) && <Details key={detailWorker?.id ?? (report ? 'report' : detailTask?.key ?? system?.id)} task={detailTask} system={system}
         worker={detailWorker} report={report} settings={settings}
@@ -319,12 +326,13 @@ function WorkbenchSession(props: WorkbenchProps) {
       style={{ '--tree-width': tree.width, '--graph-height': graph.height }}>
       {header}
       {Screen ? <Suspense fallback={null}>
-        <Screen frame={frame} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
+        <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
           send={send} attachments={requests.attachments} openChat={openChat} showTask={showTask} preview={!!planPreview} />
       </Suspense> : progress}
       <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}
         inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={setChatOpen}
-        chat={chat} openChat={selectChat} history={conversations} records={records} />
+        chat={chat} openChat={selectChat} history={conversations} records={records}
+        previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
     </div>
     <Roadmap active={planning} theme={theme} controls={planning ? navigation : null}
       notice={planning ? notice : undefined} plan={plan} actions={actions} preview={planPreview}

@@ -52,6 +52,14 @@ export function outcomeName(outcome: string, t: ReturnType<typeof useT>) {
   }
 }
 
+const failures = ['publish_guru', 'policy_unexpected_change', 'secret_scan', 'worker_incomplete', 'worker_execution',
+  'deploy_command', 'deploy_target_missing', 'review_hold', 'review_unrelated_commits', 'review_held_commits',
+  'checks_regression', 'push_conflict'] as const
+export function failureName(label: string, t: ReturnType<typeof useT>) {
+  const key = failures.find((name) => name === label.replace(' · ', '_'))
+  return key ? t(`failure.${key}`) : label
+}
+
 export function phaseLabel(type: string | undefined, t: ReturnType<typeof useT>) {
   switch (type) {
     case 'checking': case 'fixing': case 'verifying': case 'preparing': case 'recovering':
@@ -78,7 +86,13 @@ export function useWorkbenchFormats() {
       ...formats,
       money: (amount?: number) => amount === undefined ? dash : money.format(amount),
       count: (value?: number) => value === undefined ? dash : formats.number.format(value),
-      quotaWindow: (name: string) => name === '5h' ? t('workbench.shortQuota') : name === '7d' ? t('workbench.weekQuota') : name,
+      share: (value: number) => formats.percent.format(Math.round(value) / 100),
+      quotaWindow: (name: string) => {
+        const [, before, period, after] = /^(?:(.+)[ -])?(5h|300m|7d|weekly|10080m)(?: (.+))?$/i.exec(name) ?? []
+        if (!period) return name
+        const model = [before, after].filter((part) => part && !/^(claude|codex|agy)$/i.test(part)).join(' ')
+        return [t(/^(5h|300m)$/i.test(period) ? 'workbench.shortQuota' : 'workbench.weekQuota'), model].filter(Boolean).join(' · ')
+      },
       quotaRemaining: (remaining?: number) => remaining === undefined ? t('workbench.quotaUnknown')
         : t('workbench.quotaRemaining', { value: formats.percent.format(remaining / 100) }),
       quotaStatus: (remaining?: number) => remaining === 0 ? t('workbench.quotaExhausted')

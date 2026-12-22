@@ -18,7 +18,8 @@ export function groupIssues(tasks: readonly Task[], activity: ActivityStore, sta
     if (!group) groups.set(key, group = { name, key, events: [] })
     group.events.push(event)
   }
-  for (const task of tasks) {
+  for (const source of tasks) {
+    const task = activity.titled(source)
     const { entity, failure, runId } = task
     const lost = entity.expired || entity.closed?.outcome === 'lost'
     const at = entity.closed?.at ?? task.latestWork?.at
@@ -33,7 +34,8 @@ export function groupIssues(tasks: readonly Task[], activity: ActivityStore, sta
     }
     for (const step of activity.stepsFor(runId)) {
       // A step belongs to the run. It carries no worker ID.
-      if (step.state === 'failed') add('step', step.kind,
+      // Searches and ad hoc commands often exit nonzero while exploring.
+      if (step.state === 'failed' && ['test', 'build', 'lint'].includes(step.kind)) add('step', step.kind,
         { task, at: step.at, detail: step.detail ?? step.kind, role: 'lead' })
     }
   }

@@ -56,7 +56,7 @@ export function Review(screen: ScreenProps) {
   const delivery = useMemo(() => repositoryRecords(rows, frame.model, frame.settings), [rows, frame.model, frame.settings])
   const apps = useMemo(() => projects(tasks), [tasks])
   const initialRepo = preview && apps.has(sampleReview.repo) ? sampleReview.repo : apps.keys().next().value
-  const [selected, select] = useState(initialRepo)
+  const [selected, select] = useState(screen.repo ?? initialRepo)
   const [left, setLeft] = useState(268)
   const [right, setRight] = useState(340)
   const [foldLeft, setFoldLeft] = useState(false)

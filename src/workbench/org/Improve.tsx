@@ -3,7 +3,7 @@ import { useT } from '../../lib/i18n'
 import { repoPrefix } from '../activity'
 import { dash } from '../data'
 import { Icon } from '../Icon'
-import { useWorkbenchFormats } from '../presentation'
+import { failureName, useWorkbenchFormats } from '../presentation'
 import { useSubmission } from '../review/submission'
 import type { ScreenProps } from '../screens'
 import { display, Panel } from './Configuration'
@@ -55,11 +55,19 @@ function Metrics({ history: { current, days, previous, start, end } }: { history
   </div>
 }
 
+function issueTitle({ key, name, analysis }: Item, t: ReturnType<typeof useT>) {
+  if (analysis) return analysis.title
+  const step = (['test', 'build', 'lint'] as const).find(kind => key === 'step:' + kind)
+  if (step) return t(`workbench.action_${step}`) + ' · ' + t('outcome.failed')
+  if (key.startsWith('worker:')) return [...new Set(['worker', name]), t('outcome.failed')].join(' · ')
+  return name === 'failed' || name === 'lost' ? t(`outcome.${name}`) : name === 'blocked' ? t('workbench.blocked') : failureName(name, t)
+}
+
 function Consult({ issue, screen }: { issue: Item; screen: ScreenProps }) {
   const t = useT()
   const [draft, setDraft] = useState('')
   const { submit, busy, reason, status } = useSubmission(screen)
-  const title = issue.analysis?.title ?? issue.name
+  const title = issueTitle(issue, t)
   const repos = new Set(issue.events.map(e => e.task.repo))
   const repo = repos.size === 1 ? issue.events[0].task.repo : undefined
   async function ask() {
@@ -89,7 +97,7 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
   const [picks, setPicks] = useState(new Map<string, boolean>())
   const issue = problems.find(p => p.key === selected) ?? problems[0]
   const analysis = issue?.analysis
-  const title = (item: Item) => item.analysis?.title ?? item.name
+  const title = (item: Item) => issueTitle(item, t)
   const chosen = (item: Item) => item.analysis?.state === 'open' ? item.analysis.proposals.filter(p =>
     fields.get(p.path)?.value !== p.value && (picks.get(p.id) ?? true)) : []
   const all = problems.flatMap(chosen)

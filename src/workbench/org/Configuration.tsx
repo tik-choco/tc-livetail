@@ -170,6 +170,8 @@ export function Configuration({ settings: s, editor, observed, quota }: {
             <option key={m} value={m} />)}</datalist>
           {(['reasoning', 'language', 'mode', 'remote'] as const).map(key =>
             <div class="org-field" key={key}><span>{t(`org.${key}`)}</span>{key === 'remote' ? toggle('guru.remote') : pick('guru.' + key)}</div>)}
+          <div class="org-field"><span>{t('org.apiKey')}</span><small>{t('org.apiKeyHost')}</small></div>
+          <div class="org-field"><span>{t('org.llmCheck')}</span><small>{t('org.llmCheckAlways')}</small></div>
         </div>
         {get('guru.remote') === true && <small class="org-bad">{t('org.remoteWarning')}</small>}
         <div class="org-row">
