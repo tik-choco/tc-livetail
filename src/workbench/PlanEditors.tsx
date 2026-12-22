@@ -146,10 +146,11 @@ function KrEditor({ objective, kr, currentOnly, actions, close }: {
   </PlanForm>
 }
 
-export function ObjectiveCard({ objective, color, order, actions, remove, taskCount, discuss }: {
+export function ObjectiveCard({ objective, color, order, actions, remove, taskCount, discuss, updated }: {
   objective: Objective; color: number; order: number; actions: PlanActions; taskCount: number
   remove: (command: PlanCommand, label: string) => void
   discuss?: () => void
+  updated?: ReadonlySet<string>
 }) {
   const t = useT()
   const { percent, number } = useFormats()
@@ -159,20 +160,20 @@ export function ObjectiveCard({ objective, color, order, actions, remove, taskCo
   const ratio = objectiveProgress(objective)
   const disabled = !!actions.reason || actions.sending
   const waiting = actions.waiting.some((item) => item.key === `objectives:${objective.id}`)
-  return <article class="wb-card plan-objective" data-color={color} data-expanded={expanded || undefined}>
+  return <article class="wb-card plan-objective" data-color={color} data-expanded={expanded || undefined} data-updated={!!updated || undefined}>
     <header>
       {ratio !== undefined && <div class="plan-ring wb-mono" role="img" aria-label={t('plan.progress', { percent: percent.format(ratio) })}
         style={{ '--progress': `${ratio * 100}%` }}>
         <span aria-hidden="true">{number.format(Math.round(ratio * 100))}</span>
       </div>}
-      <div><small class="plan-objective-order wb-mono">O{order}</small><h3 title={objective.title}>{objective.title}</h3>
+      <div><small class="plan-objective-order wb-mono">O{order}{updated && <span class="plan-updated">{t('plan.aiUpdated')}</span>}</small><h3 title={objective.title}>{objective.title}</h3>
         {ratio === undefined && <small class="plan-unmeasured">{t('plan.unmeasured')}</small>}
       </div>
     </header>
     {editing && <ObjectiveEditor objective={objective} actions={actions} close={() => setEditing(false)} />}
     <ul>{objective.krs.map((kr) => {
       const value = krProgress(kr)
-      return <li key={kr.id}>
+      return <li key={kr.id} data-updated={updated?.has(kr.id) || undefined}>
         <div class="plan-kr">
           <span class={expanded ? undefined : 'wb-ellipsis'} title={kr.text}>{kr.text}</span>
           {value === undefined ? <span class="plan-unmeasured">{t('plan.unmeasured')}</span> : <>

@@ -25,6 +25,8 @@ export default {
     close: "Close",
   },
   plan: {
+    aiUpdated: "Updated by AI",
+    noAttachments: "Attaching to plan chats requires bot support",
     previewStart: 'Preview task start',
     beginDiscussion: "Start a discussion",
     discussThis: "Discuss this",

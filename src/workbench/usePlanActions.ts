@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Key } from '../lib/i18n/types'
+import type { AttachmentLimits, SendRequest } from '../attachments'
 import type { RequestAccess } from './Requests'
 import { discussionTimeout, encodePlanCommand, planLimits, proposalParents, type Plan, type PlanCommand } from './plan'
 
-export type PlanTransport = { access: RequestAccess; send: (text: string) => Promise<void> }
+export type PlanTransport = { access: RequestAccess; send: SendRequest; attachments?: AttachmentLimits }
 
 export function planReadOnly(plan: Plan, access: RequestAccess): Key | undefined {
   if (access === 'demo') return 'workbench.requestDemo'
@@ -62,8 +63,10 @@ function receipt(plan: Plan, command: PlanCommand) {
 
 type Receipt = ReturnType<typeof receipt>
 
-export function usePlanActions(plan: Plan, { access, send }: PlanTransport) {
+export function usePlanActions(plan: Plan, { access, send, attachments }: PlanTransport) {
   const reason = planReadOnly(plan, access)
+  const attachReason: Key | undefined = reason ?? (!attachments ? 'requests.noAttachments'
+    : !plan.index?.files ? 'plan.noAttachments' : undefined)
   const lock = useRef(false)
   const attempts = useRef<number[]>([])
   const [sending, setSending] = useState(false)
@@ -82,8 +85,8 @@ export function usePlanActions(plan: Plan, { access, send }: PlanTransport) {
     }
   }, [plan, pending.length])
 
-  async function submit(command: PlanCommand) {
-    if (reason || lock.current) return false
+  async function submit(command: PlanCommand, files: readonly File[] = []) {
+    if (reason || lock.current || (files.length && (command.op !== 'ask' || attachReason))) return false
     const payload = encodePlanCommand(command)
     if (!payload) {
       setError('plan.invalid')
@@ -135,7 +138,8 @@ export function usePlanActions(plan: Plan, { access, send }: PlanTransport) {
     setSending(true)
     setError(undefined)
     try {
-      await send(payload)
+      if (files.length) await send(payload, files)
+      else await send(payload)
       receipts.current = [...waitingNow, next]
       setPending(receipts.current)
       return true
@@ -148,5 +152,5 @@ export function usePlanActions(plan: Plan, { access, send }: PlanTransport) {
     }
   }
 
-  return { reason, sending, error, waiting, submit }
+  return { reason, attachReason, attachments, sending, error, waiting, submit }
 }

@@ -8,7 +8,7 @@ import { PlanChat } from './PlanChat'
 import { PlanDiscussion, type DiscussionEntry } from './PlanDiscussion'
 import { EpicEditor, ObjectiveCard, ObjectiveEditor, PlanButton, planId } from './PlanEditors'
 import { PlanTasks } from './PlanTasks'
-import { epicTaskCounts, objectiveProgress, planLimits, quarterKey, quarterOf, quarterSpan, type Plan, type PlanCommand, type TaskDefinition } from './plan'
+import { epicTaskCounts, objectiveProgress, planLimits, quarterKey, quarterOf, quarterSpan, updatedByAi, type Plan, type PlanCommand, type TaskDefinition } from './plan'
 import type { PlanActions } from './PlanEditors'
 import type { Task } from './data'
 import './roadmap.css'
@@ -86,6 +86,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
     t('plan.contextTask', { title: task.title, id: task.id, repo: task.repo }),
     plan.epics.find(({ id }) => id === task.epic)?.objective)
   const taskProps = { epics: plan.epics, actions, active, demo, feedback, discuss: discussTask, remove, runFor, showRun }
+  const updated = updatedByAi(plan.chats)
   const byEpic = new Map<string, TaskDefinition[]>()
   for (const task of plan.tasks) {
     const parent = plan.index?.epics.includes(task.epic) ? task.epic : ''
@@ -176,7 +177,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
           taskCount={plan.epics.reduce((sum, epic) => sum + (epic.objective === objective.id
             ? epicTaskCounts(epic, byEpic.get(epic.id) ?? []).total : 0), 0)}
           discuss={canDiscuss ? () => openDiscussion(t('plan.contextObjective', { title: objective.title, id: objective.id }), objective.id) : undefined}
-          actions={actions} remove={remove} />)}
+          updated={updated.get(objective.id)} actions={actions} remove={remove} />)}
       </div>
     </section>
     {definitionsSupported && <details class="plan-unassigned">

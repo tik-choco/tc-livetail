@@ -22,7 +22,7 @@ export type ReplyOption = { label: string; text: string }
 export type Chat = Revision & { kind: 'chat'; id: string; at: number; objective: string; text: string; reply: string
   state: typeof chatStates[number]; auto: boolean; ops: Proposal[]; thread: string; draft: boolean; refs: string[]
   options?: readonly ReplyOption[] }
-type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[] }
+type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[]; files?: true }
 type Item = Objective | Epic | Chat | TaskDefinition
 type RecordPart = Index | Exclude<Item, Chat> | (Chat & { legacy?: true })
 type Id = { id: string }
@@ -98,6 +98,21 @@ export function quarterSpan(from: string, to: string, start: number) {
   const last = quarterNumber(to)
   if (first === undefined || last === undefined || first > last || last < start || first > start + 3) return
   return { column: Math.max(first - start, 0) + 2, end: Math.min(last - start, 3) + 3 }
+}
+
+// Marks what the AI changed within the last day, so the label does not outlive its use.
+export function updatedByAi(chats: readonly Chat[], now = Date.now()) {
+  const updated = new Map<string, Set<string>>()
+  for (const { state, at, ops } of chats) {
+    if (state !== 'applied' || now - at >= 24 * 60 * 60_000) continue
+    for (const op of ops) {
+      if (op.op !== 'addObjective' && op.op !== 'addKr' && op.op !== 'editKr') continue
+      const objective = op.op === 'addObjective' ? op.id : op.objective
+      if (!updated.has(objective)) updated.set(objective, new Set())
+      if (op.op !== 'addObjective') updated.get(objective)!.add(op.id)
+    }
+  }
+  return updated
 }
 
 export function krProgress({ base, cur, target }: KrFields) {
@@ -231,7 +246,7 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
     const chats = ids(p.chats, planLimits.chats)
     const tasks = ids(p.tasks, planLimits.tasks)
     if (objectives && epics && chats && (tasks || !Object.hasOwn(p, 'tasks'))) {
-      return { kind, rev, objectives, epics, chats, ...(tasks ? { tasks } : {}) }
+      return { kind, rev, objectives, epics, chats, ...(tasks ? { tasks } : {}), ...(p.files === true ? { files: true } : {}) }
     }
     return
   }

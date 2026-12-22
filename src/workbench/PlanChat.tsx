@@ -1,5 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { preview } from '../attachments'
+import { AttachmentChips } from '../components/RequestForm'
 import { useFormats, useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
 import { CopyMessage } from './CopyMessage'
@@ -60,13 +62,29 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
   close: () => void; feedback?: string; creating?: ComponentChildren
 }) {
   const t = useT()
-  const { time } = useFormats()
+  const { time, number } = useFormats()
   const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active, true)
   const [objective, setObjective] = useState(() => chats.at(-1)?.objective ?? '')
   const [draft, setDraft] = useState('')
   const [quote, setQuote] = useState<string>()
   const message = quotedText(draft.trim(), quote)
   const tooLong = !planText(message, planLimits.text, true)
+  const [files, setFiles] = useState<File[]>([])
+  const [fileError, setFileError] = useState('')
+  const picker = useRef<HTMLInputElement>(null)
+  const { attachments, attachReason } = actions
+  const canAttach = !actions.sending && !attachReason
+  function addFiles(added: Iterable<File>) {
+    if (!attachments || !canAttach) return
+    const next = [...files, ...added]
+    if (next.length > attachments.max_files) setFileError(t('requests.fileCount', { limit: attachments.max_files }))
+    else if (next.some((file) => file.size > attachments.max_bytes)) setFileError(t('requests.fileSize', { limit: `${number.format(Math.floor(attachments.max_bytes / 1024 ** 2 * 10) / 10)} MiB` }))
+    else {
+      setFiles(next)
+      setFileError('')
+      id.current = undefined
+    }
+  }
   const [auto, setAuto] = useState(false)
   const id = useRef<string>()
   const log = useRef<HTMLDivElement>(null)
@@ -85,6 +103,12 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
   }, [open, active, windowRef])
 
   return <section id="plan-chat" ref={windowRef} tabIndex={-1} class="wb-card plan-chat" role="dialog" aria-label={t('plan.chat')}
+    onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault() }}
+    onDrop={(event) => {
+      if (!event.dataTransfer?.files.length) return
+      event.preventDefault()
+      addFiles([...event.dataTransfer.files])
+    }}
     hidden={!open} style={style} data-max={maximized || undefined}>
     {open && !maximized && <ResizeGrips {...grips} minHeight={330} />}
     <header class="plan-chat-header" {...handle}>
@@ -133,8 +157,8 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
     {creating || <PlanForm className="plan-chat-compose" disabled={disabled} label={t('plan.chat')} save={() => {
       if (!draft.trim() || tooLong) return
       id.current ??= planId()
-      void actions.submit({ op: 'ask', id: id.current, ...(selected ? { objective: selected } : {}), text: message, auto }).then((ok) => {
-        if (ok) { setDraft(''); setQuote(undefined); id.current = undefined }
+      void actions.submit({ op: 'ask', id: id.current, ...(selected ? { objective: selected } : {}), text: message, auto }, files).then((ok) => {
+        if (ok) { setDraft(''); setFiles([]); setQuote(undefined); id.current = undefined }
       })
     }}>
       <div class="plan-shortcuts">{shortcuts.map(([key, icon]) => <PlanButton key={key} icon={icon} label={t(`plan.${key}`)} caption={t(`plan.${key}Label`)}
@@ -144,8 +168,25 @@ export function PlanChat({ chats, objectives, actions, open, active, close, feed
         id.current = undefined
         composer.current?.focus()
       }} />}
+      {!!files.length && <AttachmentChips files={files.map(preview)} disabled={actions.sending} remove={(index) => {
+        setFiles(files.filter((_, i) => i !== index))
+        setFileError('')
+        id.current = undefined
+      }} />}
+      {fileError && <p class="plan-error" role="alert">{fileError}</p>}
+      <input ref={picker} type="file" multiple hidden disabled={!canAttach} onChange={(event) => {
+        addFiles([...event.currentTarget.files ?? []])
+        event.currentTarget.value = ''
+      }} />
       <div class="plan-title-form">
-        <input ref={composer} aria-label={t('plan.question')} placeholder={t('plan.questionPlaceholder')} value={draft}
+        <PlanButton class="plan-attach" icon="attach" label={attachReason ? t(attachReason) : t('requests.attach')} disabled={!canAttach}
+          onClick={() => picker.current?.click()} />
+        <input ref={composer} onPaste={(event) => {
+          const pasted = [...event.clipboardData?.files ?? []]
+          if (!pasted.length || !canAttach) return
+          event.preventDefault()
+          addFiles(pasted)
+        }} aria-label={t('plan.question')} placeholder={t('plan.questionPlaceholder')} value={draft}
           disabled={disabled} maxLength={planLimits.text * 2} onInput={(event) => {
             setDraft(event.currentTarget.value)
             id.current = undefined

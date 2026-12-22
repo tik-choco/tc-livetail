@@ -25,6 +25,8 @@ export default {
     close: "閉じる",
   },
   plan: {
+    aiUpdated: "AI が更新",
+    noAttachments: "計画の相談への添付は Bot が対応すると使えます",
     previewStart: '着手をプレビュー',
     beginDiscussion: "壁打ちを始める",
     discussThis: "これについて議論",

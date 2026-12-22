@@ -1,3 +1,4 @@
+import type { AttachmentLimits } from '../src/attachments'
 import { render } from 'preact'
 import { useLayoutEffect } from 'preact/hooks'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -8,7 +9,7 @@ import { Workbench } from '../src/workbench/Workbench'
 import { useRequestHistory, type RequestAccess } from '../src/workbench/Requests'
 import {
   emptyPlan, encodePlanCommand, epicTaskCounts, krProgress, objectiveProgress, PlanStore,
-  quarterKey, quarterNumber, quarterOf, quarterSpan, type Plan, type PlanCommand,
+  quarterKey, quarterNumber, quarterOf, quarterSpan, type Plan, type PlanCommand, updatedByAi, type Chat,
 } from '../src/workbench/plan'
 
 const at = '2027-01-15T12:00:00Z'
@@ -146,13 +147,13 @@ test('serializes every operation with the reserved marker first and validates le
     source: '\u0000'.repeat(200), unit: '\u0000'.repeat(20) })).toBeDefined()
 })
 
-function View({ plan, access, send, planPreview }: {
-  plan: Plan; access: RequestAccess; send: (text: string) => Promise<void>; planPreview?: boolean
+function View({ plan, access, send, planPreview, attachments }: {
+  plan: Plan; access: RequestAccess; send: (text: string) => Promise<void>; planPreview?: boolean; attachments?: AttachmentLimits
 }) {
   const { frame } = useEvents(false)
   const history = useRequestHistory(send)
   return <Workbench frame={frame} theme="dark" controls={null} changeTheme={() => {}} plan={plan} planPreview={planPreview}
-    requests={{ ...history, session: 0, access }} planTransport={{ access, send }} />
+    requests={{ ...history, session: 0, access }} planTransport={{ access, send, attachments }} />
 }
 const findButton = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
 const editInput = (element: HTMLInputElement, value: string) => {
@@ -712,7 +713,7 @@ test('quotes a plan reply inside an ask command and keeps the consultation text 
   if (panel.hidden) findButton('Plan consultation').click()
   await vi.waitFor(() => expect(panel.hidden).toBe(false))
   expect(panel.querySelectorAll('.wb-resize')).toHaveLength(8)
-  expect(panel.querySelector('input[type=file], .request-attach')).toBeNull()
+  expect(panel.querySelector<HTMLButtonElement>('.plan-attach')!.disabled).toBe(true)
   const replies = panel.querySelectorAll<HTMLButtonElement>('.wb-reply')
   expect(replies).toHaveLength(2)
   replies[1].click()
@@ -725,4 +726,40 @@ test('quotes a plan reply inside an ask command and keeps the consultation text 
   await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ op: 'ask', objective: 'a', text: '> Check the median\nOver how many days?' })
   await vi.waitFor(() => expect(panel.querySelector('.wb-quote-bar')).toBeNull())
+})
+
+test('plan chat attaches files only when the Bot advertises support', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const limits = { max_bytes: 10, max_files: 1 }
+  const indexed = (files?: true) => planOf(event({ kind: 'index', rev: files ? 3 : 2, objectives: [], epics: [], chats: [], tasks: [], files }))
+  mount(<View plan={indexed()} access="available" send={send} attachments={limits} />)
+  const attach = () => document.querySelector<HTMLButtonElement>('.plan-attach')!
+  expect(attach().disabled).toBe(true)
+  expect(attach().title).toContain('requires bot support')
+  mount(<View plan={indexed(true)} access="available" send={send} attachments={limits} />)
+  await vi.waitFor(() => expect(attach().disabled).toBe(false))
+  const picker = document.querySelector<HTMLInputElement>('.plan-chat input[type=file]')!
+  const pick = (files: File[]) => {
+    Object.defineProperty(picker, 'files', { value: files, configurable: true })
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  pick([new File(['far too long a file'], 'big.txt')])
+  await vi.waitFor(() => expect(document.querySelector('.plan-chat [role=alert]')).not.toBeNull())
+  const file = new File(['ok'], 'note.txt')
+  pick([file])
+  await vi.waitFor(() => expect(document.querySelector('.plan-chat .request-file')?.textContent).toContain('note.txt'))
+  const form = document.querySelector<HTMLFormElement>('.plan-chat-compose')!
+  editInput(form.querySelector<HTMLInputElement>('input:not([type=file])')!, 'Review this file')
+  await vi.waitFor(() => expect(form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(false))
+  submit(form)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.stringContaining('"op":"ask"'), [file]))
+  await vi.waitFor(() => expect(document.querySelector('.plan-chat .request-file')).toBeNull())
+})
+
+test('marks objectives and key results changed by an applied AI proposal for a day', () => {
+  const chat = (fields: object) => ({ ...chatFields, state: 'applied', at: 1000, ops: [], ...fields }) as unknown as Chat
+  const edits = [{ op: 'editKr', objective: 'o', id: 'k', target: 2 }, { op: 'addObjective', id: 'new', title: 'New' }] as Chat['ops']
+  const updated = updatedByAi([chat({ ops: edits }), chat({ state: 'ready', ops: [{ op: 'addObjective', id: 'draft', title: 'Draft' }] })], 2000)
+  expect([...updated]).toEqual([['o', new Set(['k'])], ['new', new Set()]])
+  expect(updatedByAi([chat({ ops: edits })], 1000 + 24 * 60 * 60_000).size).toBe(0)
 })

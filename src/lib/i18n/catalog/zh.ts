@@ -25,6 +25,8 @@ export default {
     close: "关闭",
   },
   plan: {
+    aiUpdated: "AI 已更新",
+    noAttachments: "机器人支持后才能在计划讨论中添加附件",
     previewStart: '预览任务启动',
     beginDiscussion: "开始讨论",
     discussThis: "讨论此项",

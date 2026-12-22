@@ -100,6 +100,10 @@
 .roadmap .plan-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; align-items: start; }
 .roadmap .plan-objective { padding: 12px 14px; border-radius: 10px; display: grid; gap: 8px; --meter-color: var(--plan-color); }
 .roadmap .plan-objective[data-expanded] { border-color: var(--plan-color); }
+.roadmap .plan-objective[data-updated] { border-color: var(--wb-accent); }
+.roadmap .plan-updated { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-family: Inter, 'Noto Sans JP', sans-serif;
+  color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); }
+.roadmap .plan-objective li[data-updated] .plan-kr > :first-child { color: var(--wb-accent); }
 .roadmap .plan-objective header { display: flex; align-items: flex-start; gap: 10px; }
 .roadmap .plan-objective-order { display: block; color: var(--plan-ink); font-size: 10px; }
 .roadmap .plan-objective h3 { font-size: 13px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; }
@@ -129,6 +133,7 @@
 .roadmap .plan-add-objective { padding: 12px; max-width: 460px; }
 .roadmap .plan-title-form { min-width: 0; }
 .roadmap .plan-title-form input { flex: 1; }
+.roadmap .plan-chat-compose .plan-attach { width: 40px; padding: 0; }
 .roadmap .plan-floating-actions { position: fixed; z-index: 21; bottom: 24px; right: 24px; display: flex; gap: 10px; align-items: center; }
 .roadmap .plan-floating-actions button {
   width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--plan-panel);
