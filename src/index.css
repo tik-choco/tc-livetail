@@ -116,10 +116,10 @@ h3 { font-size: 1rem; }
   padding: 4px 7px;
 }
 .request-file bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.request-form .request-file img { width: 28px; height: 28px; flex: none; border-radius: 5px; object-fit: cover; }
+.request-file:not(.request-image) img { width: 28px; height: 28px; flex: none; border-radius: 5px; object-fit: cover; }
 .request-file small { white-space: nowrap; color: var(--tv-mu, var(--muted)); }
 .request-file > svg { flex: none; }
-.request-form .request-file button {
+.request-files .request-file > button {
   display: grid;
   place-items: center;
   padding: 0;
@@ -129,7 +129,7 @@ h3 { font-size: 1rem; }
   flex: none;
   background: transparent;
 }
-.request-form .request-file button:hover { background: var(--seg-on, var(--control-hover)); }
+.request-files .request-file > button:hover { background: var(--seg-on, var(--control-hover)); }
 .request-form label { font-weight: 650; }
 .request-form textarea {
   width: 100%;
