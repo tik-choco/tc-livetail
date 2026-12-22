@@ -73,6 +73,24 @@ test('issues group by failure label and kind, previous period needs enough histo
   expect(historyFor(frame).days).toHaveLength(0)
 })
 
+test('checks that recovered within a run are not reported as problems', () => {
+  const { tasks } = screen()
+  const source = tasks.get('demo-1')!
+  function keys(steps: [string, string][], outcome?: string) {
+    const activity = new ActivityStore()
+    activity.append(steps.map(([kind, state], i) => ({ at: now + i, data: {
+      at: new Date(now + i).toISOString(), type: 'step', task: 'demo-1', repo: source.repo, step: { id: 's' + i, kind, state },
+    } })))
+    const entity = { ...source.entity, closed: outcome ? { at: now + 9, outcome } : undefined }
+    return groupIssues([{ ...source, entity }], activity).map(g => g.key).filter(key => key.startsWith('step:'))
+  }
+  expect(keys([['test', 'failed'], ['test', 'done']])).toEqual([])
+  expect(keys([['test', 'failed'], ['test', 'done']], 'failed')).toEqual([])
+  expect(keys([['lint', 'failed'], ['test', 'done']], 'succeeded')).toEqual([])
+  expect(keys([['lint', 'failed'], ['test', 'done']], 'failed')).toEqual(['step:lint'])
+  expect(keys([['test', 'done'], ['test', 'failed']], 'failed')).toEqual(['step:test'])
+})
+
 test('observed view does not invent settings, consulting and dismissal work without org records', async () => {
   const props = screen()
   render(<Org {...props} />, document.body)

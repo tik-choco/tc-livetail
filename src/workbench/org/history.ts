@@ -32,10 +32,15 @@ export function groupIssues(tasks: readonly Task[], activity: ActivityStore, sta
       if (worker.state === 'failed') add('worker', worker.backend ?? 'worker',
         { task, at: worker.at, detail: worker.title ?? worker.id, role: 'worker' })
     }
-    for (const step of activity.stepsFor(runId)) {
+    // A failed check is normal while editing. It is a problem only if the run neither succeeded
+    // nor passed a later check of the same kind.
+    if (entity.closed?.outcome === 'succeeded') continue
+    const passed = new Set<string>()
+    for (const step of activity.stepsFor(runId)) { // Newest first
       // A step belongs to the run. It carries no worker ID.
       // Searches and ad hoc commands often exit nonzero while exploring.
-      if (step.state === 'failed' && ['test', 'build', 'lint'].includes(step.kind)) add('step', step.kind,
+      if (step.state === 'done') passed.add(step.kind)
+      if (step.state === 'failed' && !passed.has(step.kind) && ['test', 'build', 'lint'].includes(step.kind)) add('step', step.kind,
         { task, at: step.at, detail: step.detail ?? step.kind, role: 'lead' })
     }
   }
