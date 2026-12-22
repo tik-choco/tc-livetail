@@ -251,6 +251,10 @@ Optional JSONL records use RFC 3339 `at`. Work events can include a top-level `b
 - `type: "step"` has the job ID in `task`, optional `repo`, and `step: {id,kind,detail,state,elapsedMs}`. Use the same non-empty string ID to update a step from `running` to `done` or `failed`. The newest `at` wins per task and step ID. Kinds are `test|build|lint|install|github|git|search|edit|web|delegate|run`. Unknown or missing kinds display as `run`. Optional `detail` is a short description or relative path. Optional `elapsedMs` is a finite non-negative duration in milliseconds.
 - `type: "message"` has `message: {id,from,text,task,repo,kind,truncated,options}`. Authors are `user|bot`. The newest record wins for each message ID. A successful investigation can carry the task kind `investigate` in its final reply. Only Bot replies can carry reply options.
 
+Set `model` to the full model ID, such as `claude-opus-5-6`, to show its version. For an alias such as `opus`, the dashboard uses the version from a `model` of the same family in that task's other records, such as its usage. Without one it shows the alias and notes that the version was not recorded.
+
+A request sent from a task's conversation starts with the line `[Re: TASK_ID] repository · title`. The dashboard hides this line and keeps that request, and the replies to the task it creates, in the original task's conversation. Senders should keep the line in `message.text`.
+
 Activity is separate from work transitions and metrics. Missing optional fields and older streams are supported.
 
 ### Reply options

@@ -165,6 +165,40 @@ export function conversationEntries(messages: readonly Message[], submissions: r
   return [...entries, ...submissions.flatMap((entry, index) => unmatched.has(entry) ? [{ ...entry, key: `local:${index}` }] : [])].sort(byTime)
 }
 
+// The first line of a request sent from a task's conversation. It lets the reply join that conversation
+// even when the request is handled as a new task.
+const replyHeader = /^\[Re: ([A-Za-z0-9._-]{1,200})\][^\n]*(?:\n|$)/
+export function replyPrefix(task: string, label: string) {
+  return `[Re: ${task}] ${Array.from(label.replace(/\s+/g, ' ').trim()).slice(0, 80).join('')}\n`
+}
+export const withoutReplyPrefix = (text: string) => text.replace(replyHeader, '')
+
+export type Conversation = { task: string; title?: string; entries: ConversationEntry[] }
+export function taskConversations(entries: readonly ConversationEntry[]) {
+  const parents = new Map<string, string>()
+  const target = (entry: ConversationEntry) => !entry.message || entry.message.from === 'user' ? replyHeader.exec(entry.text)?.[1] : undefined
+  function rootOf(task: string) {
+    for (let parent = parents.get(task); parent; parent = parents.get(task)) task = parent
+    return task
+  }
+  for (const entry of entries) {
+    const task = entry.message?.task
+    const parent = target(entry)
+    if (task && parent && !parents.has(task) && rootOf(parent) !== task) parents.set(task, parent)
+  }
+  const threads = new Map<string, Conversation>()
+  for (const entry of entries) {
+    const id = target(entry) ?? entry.message?.task
+    if (!id) continue
+    const task = rootOf(id)
+    let thread = threads.get(task)
+    if (!thread) threads.set(task, thread = { task, entries: [] })
+    thread.entries.push(entry)
+    if (!thread.title && entry.message?.from !== 'bot') thread.title = withoutReplyPrefix(entry.text).trim().split('\n', 1)[0] || undefined
+  }
+  return { threads, rootOf }
+}
+
 export function isResearchReply(message: Message, completedAt?: number) {
   return message.from === 'bot' && (message.kind === 'research_report'
     || (completedAt !== undefined && message.at >= completedAt && ['investigate', 'research'].includes(message.kind ?? '')))

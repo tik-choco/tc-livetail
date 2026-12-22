@@ -4,12 +4,12 @@ import { useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
 import type { Settings } from '../view'
 import { discordPrefix, type Message, type Step, type Worker, type WorkLog } from './activity'
-import { dash, nonNegative, text, type latestTelemetry, type Task, type workbenchData, type workbenchMetrics } from './data'
+import { dash, modelLabel, nonNegative, text, type latestTelemetry, type Task, type workbenchData, type workbenchMetrics } from './data'
 import { Icon, type IconName } from './Icon'
 import type { SystemNode } from './Overview'
 import { runId, type Epic } from './plan'
 import type { PlanActions } from './PlanEditors'
-import { outcomeName, phaseLabel, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerTone } from './presentation'
+import { modelTitle, outcomeName, phaseLabel, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerTone } from './presentation'
 import { StepList } from './StepList'
 import { QuotaDetails, type ProviderActivity } from './Telemetry'
 import { EventList } from './TaskView'
@@ -17,7 +17,7 @@ import { useFloatingWindow } from './useFloatingWindow'
 
 const roleIcons = { user: 'discord', ai: 'intake', tool: 'working', out: 'out', sys: 'queue' } as const
 
-export function Details({ task, worker, report, system, settings, now, close, showTask, logs, steps, workerCount, messages,
+export function Details({ task, worker, report, system, settings, now, close, showTask, showChat, logs, steps, workerCount, messages,
   data, metrics, quota, providerActivity, epics, actions }: {
   task?: Task
   worker?: Worker
@@ -27,6 +27,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   now: number
   close: () => void
   showTask: () => void
+  showChat?: () => void
   logs?: readonly WorkLog[]
   steps?: readonly Step[]
   workerCount?: number
@@ -75,12 +76,12 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   const state = report?.reply ? t('workbench.researchReview') : t('workbench.researchDraft')
   const values: [string, string][] = worker ? [
     [t('workbench.content'), worker.title ?? dash], [t('workbench.elapsed'), workerElapsed(worker, now, format)],
-    [t('workbench.state'), t(`workbench.worker_${worker.state}`)], [t('workbench.model'), worker.model ?? worker.backend ?? dash],
+    [t('workbench.state'), t(`workbench.worker_${worker.state}`)], [t('workbench.model'), worker.model ? modelTitle(worker.model, t) : worker.backend ?? dash],
   ] : report ? [[t('workbench.state'), state]] : task ? [
     [t('workbench.stage'), rawStage && rawStage !== task.stage ? `${stageName} · ${rawStage}` : stageName],
     [t('workbench.elapsed'), task.budget ? `${elapsed} / ${format.elapsed(task.budget * 1000)}` : elapsed],
     [t('workbench.turns'), format.count(task.turns)], [t('workbench.cost'), format.money(task.cost)],
-    [t('workbench.branch'), task.branch ?? dash], [t('workbench.workerCount'), format.count(workerCount)],
+    [t('workbench.model'), task.model ? modelTitle(task.model, t) : dash], [t('workbench.branch'), task.branch ?? dash], [t('workbench.workerCount'), format.count(workerCount)],
   ] : id === 'balancer' ? [] : id === 'queue' ? [
     [t('workbench.run'), format.count(metrics.running)], [t('workbench.wait'), format.count(metrics.waiting)],
     [t('workbench.next'), next?.repo ?? next?.title ?? dash],
@@ -94,7 +95,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   ] : [
     [t('workbench.recent'), latest], [t('workbench.delivered'), format.count(deliveryCount)],
   ]
-  const subtitle = task ? [worker?.repo ?? task.repo, worker?.backend ?? (!report && task.model), worker?.model, worker?.tier].filter(Boolean).join(' · ')
+  const subtitle = task ? [worker?.repo ?? task.repo, worker?.backend ?? (!report && task.model && modelLabel(task.model)), worker?.model && modelLabel(worker.model), worker?.tier].filter(Boolean).join(' · ')
     : id === 'balancer' ? t('workbench.quota') : id === 'discord' ? t('workbench.discordCaption')
     : t('workbench.eventCount', { count: format.count(system?.count) })
 
@@ -107,6 +108,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
         <p class="wb-ellipsis">{subtitle}</p>
       </div>
       {task && <button type="button" title={t('workbench.task')} aria-label={t('workbench.task')} onClick={showTask}><Icon name="task" /></button>}
+      {task && showChat && <button type="button" title={t('workbench.taskChat')} aria-label={t('workbench.taskChat')} onClick={showChat}><Icon name="discord" /></button>}
       {canLink && <button type="button" title={t('plan.roadmap')} aria-label={t('plan.roadmap')} aria-expanded={linksOpen}
         onClick={() => setLinksOpen(!linksOpen)}><Icon name="plan" /></button>}
       <button type="button" title={t(maximized ? 'workbench.restore' : 'workbench.maximize')} aria-pressed={maximized}

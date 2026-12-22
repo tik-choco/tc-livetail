@@ -3,7 +3,7 @@ import { useFormats, useLocale, useT } from '../lib/i18n'
 import { LOCALE_TAGS } from '../lib/i18n/types'
 import { localizedTitle, type EntitySettings } from '../view'
 import type { Step, Worker } from './activity'
-import { dash, minute, type Task } from './data'
+import { dash, hasModelVersion, minute, modelLabel, type Task } from './data'
 import type { IconName } from './Icon'
 
 export const stepIcon: Record<Step['kind'], IconName> = {
@@ -57,6 +57,12 @@ export function phaseLabel(type: string | undefined, t: ReturnType<typeof useT>)
     case 'checking': case 'fixing': case 'verifying': case 'preparing': case 'recovering':
       return t(`workbench.phase_${type}`)
   }
+}
+
+export function modelTitle(model: string, t: ReturnType<typeof useT>) {
+  const label = modelLabel(model)
+  return !hasModelVersion(model) ? t('workbench.modelUnversioned', { model: label })
+    : label === model ? model : `${label} · ${model}`
 }
 
 export function useWorkbenchFormats() {

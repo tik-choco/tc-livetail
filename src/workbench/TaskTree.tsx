@@ -6,7 +6,7 @@ import type { Worker } from './activity'
 import type { InspectChild } from './Overview'
 import { filterTasks, groupTasks, modelBadge, type Task, type TaskFilter } from './data'
 import { Icon } from './Icon'
-import { phaseLabel, repoName, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
+import { modelTitle, phaseLabel, repoName, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
 
 const filters = ['all', 'run', 'wait', 'end'] as const
 
@@ -95,7 +95,7 @@ export const TaskTree = memo(function TaskTree({ tasks, settings, now, selected,
                     <span class="wb-ellipsis">{task.title}</span>
                     <small>{format.elapsed(taskElapsed(task, now))}</small>
                     <span class="wb-stage-icon" title={description} aria-hidden="true"><Icon name={icon} size={13} /></span>
-                    {model && <span class="wb-model" data-model={model} title={task.model}>{model}</span>}
+                    {model && <span class="wb-model" data-model={model} title={modelTitle(task.model!, t)}>{model}</span>}
                   </button>
                 </div>
                   {open && !!children.length && <ul>{visible.map((worker) => {

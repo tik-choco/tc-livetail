@@ -325,7 +325,7 @@
 .workbench :is(.wb-node,.wb-child-node)[aria-current="true"] .wb-node-circle { outline: 2px solid var(--tv-fg); outline-offset: 4px; }
 .workbench .wb-node strong { font-size: 13px; margin-top: 6px; max-width: 100%; min-width: 0; }
 .workbench .wb-task-node strong { display: flex; align-items: center; gap: 4px; }
-.workbench .wb-task-node .wb-model { flex: none; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbench .wb-task-node .wb-model { flex: none; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workbench .wb-node small { line-height: 1.45; width: 100%; }
 .workbench .wb-node strong .wb-model { margin-left: 4px; }
 .workbench .wb-graph-empty { position: absolute; inset: auto 70px 24px; color: var(--tv-mu); text-align: center; }
@@ -461,6 +461,12 @@
 
 .workbench .wb-requests { grid-area: requests; align-self: stretch; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .workbench .wb-thread { flex: 1 1 0; min-height: 0; overflow: auto; padding: 16px 18px; }
+.workbench .wb-chat-bar { display: flex; align-items: center; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--c17); }
+.workbench .wb-chat-bar select { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.workbench .wb-chat-bar button { flex: none; width: 30px; height: 30px; padding: 0; }
+.workbench .wb-older { display: block; margin: 0 auto 12px; font-size: 11px; }
+.workbench .wb-message-links { display: flex; align-items: center; gap: 8px; }
+.workbench .wb-message-chat { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; color: var(--tv-mu); }
 .workbench .wb-reply { color: var(--tv-mu); font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .workbench .wb-message { display: grid; justify-items: end; gap: 3px; margin-top: 12px; }
 .workbench .wb-message time { color: var(--tv-mu); font-size: 10px; }

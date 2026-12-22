@@ -149,6 +149,7 @@ function Progress({ frame, theme, controls, connect, notice, requests, navigatio
   const [view, setView] = useState<View>(selectedRun ? 'task' : 'overview')
   const [selected, setSelected] = useState<Task>()
   const [target, setTarget] = useState<Target>()
+  const [chat, setChat] = useState<string>()
   const trigger = useRef<HTMLElement>()
   const heading = useRef<HTMLHeadingElement>(null)
   const inspect = useCallback((task: Task, element: HTMLElement) => {
@@ -242,10 +243,11 @@ function Progress({ frame, theme, controls, connect, notice, requests, navigatio
         steps={detailTask && activity.stepsFor(detailTask.runId)}
         logs={detailTask && activity.logsFor(detailTask.runId)} workerCount={detailTask && activity.workersFor(detailTask.runId).length}
         messages={messages} data={data} quota={telemetry.quota} providerActivity={providerActivity} metrics={metrics}
-        epics={plan.epics} actions={actions} now={clock} close={close} showTask={() => { setView('task'); close() }} />}
+        epics={plan.epics} actions={actions} now={clock} close={close} showTask={() => { setView('task'); close() }}
+        showChat={detailTask && (() => { setChat(detailTask.runId); close() })} />}
     </section>
     <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity} inspect={inspect}
-      decisions={decisions} replySelection={replySelection} />
+      decisions={decisions} replySelection={replySelection} chat={chat} openChat={setChat} />
     <Telemetry {...telemetry} now={end} activity={providerActivity} />
   </div>
 }

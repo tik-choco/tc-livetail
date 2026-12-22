@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'preact/hooks'
 import { useEvents } from '../src/hooks/useEvents'
-import { ActivityStore, conversationEntries, discordPrefix } from '../src/workbench/activity'
+import { ActivityStore, conversationEntries, discordPrefix, replyPrefix } from '../src/workbench/activity'
 import { render } from 'preact'
 import { afterEach, expect, test, vi } from 'vitest'
 import { EntityModel } from '../src/entities'
@@ -8,7 +8,7 @@ import { EventSeries } from '../src/event-series'
 import { LocaleProvider } from '../src/lib/i18n'
 import type { Event } from '../src/protocol'
 import { settingsFrom } from '../src/view'
-import { filterTasks, groupTasks, latestTelemetry, minute, modelBadge, taskIssues, workbenchData, workbenchMetrics, type WorkbenchFrame } from '../src/workbench/data'
+import { filterTasks, groupTasks, latestTelemetry, minute, modelBadge, modelLabel, taskIssues, workbenchData, workbenchMetrics, type WorkbenchFrame } from '../src/workbench/data'
 import { workbenchDemoEvents, workbenchDemoView } from '../src/workbench/demo'
 import { Requests, requestAccess, useRequestHistory } from '../src/workbench/Requests'
 import { Workbench } from '../src/workbench/Workbench'
@@ -707,4 +707,64 @@ test('the live task log pauses following when scrolled back and resumes at the b
   mountWorkbench({ ...frame })
   expect(history.textContent).toContain('Third line')
   expect(history.scrollTop).toBe(240)
+})
+
+test('shows model versions and takes the version of an alias from the task’s usage', () => {
+  expect(['claude-opus-5-6', 'claude-opus-5-20260101', 'claude-haiku-5-5-20260101', 'claude-3-5-sonnet-20241022', 'codex/gpt-6.2-sol', 'opus'].map(modelLabel))
+    .toEqual(['Opus 5.6', 'Opus 5', 'Haiku 5.5', 'Sonnet 3.5', 'gpt-6.2-sol', 'opus'])
+  mountWorkbench(frameFor([
+    event(9, { ...work('a', 'owner/a', 'Known', 'opus'), type: 'working' }),
+    event(8, { task: 'a', kind: 'intake', model: 'claude-sonnet-5-6' }),
+    event(7, { task: 'a', kind: 'work', model: 'claude-opus-5-6' }),
+    event(6, { ...work('b', 'owner/b', 'Alias', 'opus'), type: 'working' }),
+  ]))
+  const model = (name: string) => document.querySelector<HTMLElement>(`.wb-task-node[title^="${name}"] .wb-model`)!
+  expect(model('Known').textContent).toBe('Opus 5.6')
+  expect(model('Known').title).toBe('Opus 5.6 · claude-opus-5-6')
+  expect(model('Alias').textContent).toBe('opus')
+  expect(model('Alias').title).toBe('opus (version not recorded)')
+})
+
+const chatMessage = (ago: number, id: string, from: string, text: string, task?: string) =>
+  activityEvent(ago, { type: 'message', message: { id, from, text, task, repo: 'owner/web' } })
+
+test('limits the chat to recent messages and reveals earlier ones on request', async () => {
+  mountWorkbench(frameFor(Array.from({ length: 30 }, (_, i) => chatMessage(30 - i, `m${i}`, 'user', `Message ${i}`))))
+  const texts = () => [...document.querySelectorAll('.wb-message > p')].map(({ textContent }) => textContent)
+  expect(texts()).toHaveLength(12)
+  expect(texts().at(-1)).toBe('Message 29')
+  document.querySelector<HTMLButtonElement>('.wb-older')!.click()
+  await vi.waitFor(() => expect(texts()).toHaveLength(24))
+  document.querySelector<HTMLButtonElement>('.wb-older')!.click()
+  await vi.waitFor(() => expect(texts()).toHaveLength(30))
+  expect(document.querySelector('.wb-older')).toBeNull()
+})
+
+test('opens one task’s conversation, links its follow-ups and marks what it sends', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const frame = frameFor([
+    event(20, { task: 'run.1', repo: 'owner/web', name: 'Work', type: 'working' }),
+    chatMessage(19, '1', 'user', 'Fix login', 'run.1'), chatMessage(18, '2', 'bot', 'Started', 'run.1'),
+    chatMessage(17, '3', 'user', 'Other request', 'run.2'),
+    chatMessage(16, '4', 'user', `${discordPrefix}${replyPrefix('run.1', 'owner/web · Fix login')}Also logout`, 'run.3'),
+    chatMessage(15, '5', 'bot', 'Logout done', 'run.3'), chatMessage(14, '6', 'user', 'General'),
+  ])
+  mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null}
+    requests={{ session: 0, access: 'available', send, entries: [] }} />)
+  const texts = () => [...document.querySelectorAll('.wb-message > :is(p, .md)')].map(({ textContent }) => textContent?.trim())
+  expect(texts()).toHaveLength(6)
+  const select = document.querySelector<HTMLSelectElement>('.wb-chat-bar select')!
+  expect([...select.options].map(({ text }) => text)).toEqual(['Recent messages', 'web · Fix login (4)', 'web · Other request (1)'])
+  document.querySelector<HTMLButtonElement>('.wb-task-row')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.wb-detail button[aria-label="Task conversation"]')).not.toBeNull())
+  document.querySelector<HTMLButtonElement>('.wb-detail button[aria-label="Task conversation"]')!.click()
+  await vi.waitFor(() => expect(texts()).toEqual(['Fix login', 'Started', 'Also logout', 'Logout done']))
+  expect(select.value).toBe('run.1')
+  document.querySelector<HTMLButtonElement>('.wb-shortcuts button')!.click()
+  const input = document.querySelector<HTMLTextAreaElement>('#request-text')!
+  await vi.waitFor(() => expect(input.value).toBe('Continue'))
+  input.form!.dispatchEvent(new globalThis.Event('submit', { bubbles: true, cancelable: true }))
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith('[Re: run.1] owner/web · Fix login\nContinue'))
+  document.querySelector<HTMLButtonElement>('.wb-chat-bar button')!.click()
+  await vi.waitFor(() => expect(texts()).toHaveLength(6))
 })

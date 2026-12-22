@@ -25,7 +25,7 @@ export function workbenchDemoEvents(now: number): Event[] {
     events.push({ at, data: { at: new Date(at).toISOString(), ...data } })
   }
   const projects = ['screen-share', 'connection', 'notes', 'mobile', 'dashboard']
-  const models = ['claude-opus', 'gpt-5-codex', 'claude-sonnet', 'gemini-3-pro']
+  const models = ['claude-opus-5-6', 'gpt-5-codex', 'claude-sonnet-5-6', 'gemini-3-pro']
   const names = ['画面共有の再生タイミングを調整', '再接続時の待ち時間を調整', 'ノートの検索インデックスを調査',
     'モバイル向けの映像設定を確認', 'ダッシュボードの表示を整理']
   function task(id: number, project: number, name: string) {
@@ -33,7 +33,7 @@ export function workbenchDemoEvents(now: number): Event[] {
   }
   const screen = { ...task(0, 0, names[0]), branch: 'develop', budgetSeconds: 3 * 3600 }
   add(48, { ...screen, type: 'queued' })
-  add(47, { ...screen, kind: 'intake', model: 'claude-sonnet', turns: 3, costUsd: .13, result: 'success' })
+  add(47, { ...screen, kind: 'intake', model: 'claude-sonnet-5-6', turns: 3, costUsd: .13, result: 'success' })
   add(41, { ...screen, type: 'started' })
   add(34, { ...screen, type: 'working', stage: 'ICE' })
   add(23, { ...screen, kind: 'work', turns: 38, costUsd: 1.1, result: 'success' })
@@ -73,9 +73,9 @@ export function workbenchDemoEvents(now: number): Event[] {
       worker: { id: `delegate-${n}`, n, title, backend, model, tier: 'standard', state, limitMinutes: 30, elapsedMs } })
   }
   worker(19, screen, 1, '接続の待ち合わせを修正', 'codex', 'gpt-5-codex', 'running')
-  worker(7, screen, 2, 'プレビュー試験を追加', 'claude', 'sonnet', 'running')
+  worker(7, screen, 2, 'プレビュー試験を追加', 'claude', 'claude-sonnet-5-6', 'running')
   worker(27, reconnect, 3, '接続状態を計測', 'agy', 'gemini-3-pro', 'running')
-  worker(21, reconnect, 4, '接続履歴を整理', 'claude', 'haiku', 'done', 8 * 60_000)
+  worker(21, reconnect, 4, '接続履歴を整理', 'claude', 'claude-haiku-5-5', 'done', 8 * 60_000)
   function step(at: number, source: { task: string; repo: string }, id: string, kind: Step['kind'], state: Step['state'], detail?: string, elapsedMs?: number) {
     add(at, { type: 'step', task: source.task, repo: source.repo, step: { id, kind, state, detail, elapsedMs } })
   }
@@ -136,7 +136,7 @@ export function workbenchDemoEvents(now: number): Event[] {
     top: { command: 'claude', cpu: 128.4 } })
   const reset = (hours: number) => new Date(now + hours * 3600_000).toISOString()
   add(0, { type: 'quota', providers: [
-    { name: 'Claude', model: 'opus · sonnet', share: 48, running: 2,
+    { name: 'Claude', model: 'opus 5.6 · sonnet 5.6', share: 48, running: 2,
       windows: [{ name: '5h', usedPercent: 36, resetsAt: reset(2) }, { name: '7d', usedPercent: 26, resetsAt: reset(42) }] },
     { name: 'Codex', model: 'gpt-5-codex', share: 52, running: 2,
       windows: [{ name: '5h', usedPercent: 61, resetsAt: reset(3) }, { name: '7d', usedPercent: 86, resetsAt: reset(57) }] },

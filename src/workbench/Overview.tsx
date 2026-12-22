@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
 import type { EntitySettings } from '../view'
 import type { Step, Worker } from './activity'
+import { ModelName } from './ModelName'
 import { dash, milestones, type Milestone, type Task, type workbenchData } from './data'
 import { Icon, type IconName } from './Icon'
 import { phaseLabel, repoName, stepIcon, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
@@ -209,7 +210,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
       aria-label={t('workbench.details', { name: label })} aria-description={description} aria-haspopup="dialog"
       onClick={(event) => inspectSystem(id, event.currentTarget)}>
       <span class="wb-node-circle"><Icon name={icon} size={20} /></span>
-      <strong>{label}{model && <span class="wb-model">{model}</span>}</strong>
+      <strong>{label}{model && <ModelName model={model} />}</strong>
       <small>{caption}</small>
     </button>
   }
@@ -280,7 +281,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
             data-tone={icon === 'working' ? 'active-work' : icon} data-live="true" aria-current={selected === task.key && !selectedChild || undefined}
             style={{ left: point.x, top: point.y }} onClick={(event) => inspect(task, event.currentTarget)}>
             <span class="wb-node-circle"><Icon name={icon} size={24} /></span>
-            <strong><span class="wb-ellipsis">{repoName(task.repo) || task.title}</span>{task.model && <span class="wb-model">{task.model}</span>}</strong>
+            <strong><span class="wb-ellipsis">{repoName(task.repo) || task.title}</span>{task.model && <ModelName model={task.model} />}</strong>
             <small>{stage} · {format.elapsed(taskElapsed(task, now))}</small>
           </button>
           {children.map(({ worker, point, id }) => {
@@ -293,7 +294,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
               aria-label={t('workbench.details', { name })} aria-description={state} aria-haspopup="dialog"
               onClick={(event) => inspectChild(task, { worker: worker.id }, event.currentTarget)}>
               <span class="wb-node-circle"><Icon name="worker" /></span>
-              <span class="wb-child-copy"><strong>{name}</strong>{worker.model && <span class="wb-model">{worker.model}</span>}
+              <span class="wb-child-copy"><strong>{name}</strong>{worker.model && <ModelName model={worker.model} />}
                 <small><span class="wb-ellipsis">{worker.title}</span><span>{worker.title && ' · '}{worker.state === 'running'
                   ? workerElapsed(worker, now, format) : state}</span></small></span>
             </button>

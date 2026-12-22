@@ -40,10 +40,28 @@ const waits = new Set(['queued', 'enqueued', 'waiting', 'waiting_dependency', 'i
 const workTypes = new Set(['started', 'preparing', 'recovering', 'working', 'verifying', 'checking', 'fixing', 'publishing', 'releasing', 'deploying'])
 
 export function modelBadge(model: string) {
-  if (/claude|opus|sonnet|haiku/i.test(model)) return 'CL'
+  if (/claude|opus|sonnet|haiku|fable/i.test(model)) return 'CL'
   if (/gpt|codex/i.test(model)) return 'CX'
   if (/gemini|antigravity|^agy$/i.test(model)) return 'AG'
   return Array.from(model.trim()).slice(0, 2).join('').toUpperCase()
+}
+
+// "claude-opus-5-6" becomes "Opus 5.6". An alias such as "opus" stays unchanged because it has no version.
+export function modelLabel(model: string) {
+  const name = model.trim().replace(/^.*\/(?=.)/, '')
+  const [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?![\d.])/i.exec(name) ?? []
+  if (family) return `${family[0].toUpperCase()}${family.slice(1)} ${[major, minor].filter(Boolean).join('.')}`
+  const [, oldMajor, oldMinor, oldFamily] = /^claude-(\d+)(?:[-.](\d{1,2}))?-([a-z]+)/i.exec(name) ?? []
+  if (oldFamily) return `${oldFamily[0].toUpperCase()}${oldFamily.slice(1)} ${[oldMajor, oldMinor].filter(Boolean).join('.')}`
+  return name
+}
+export const hasModelVersion = (model: string) => /\d/.test(modelLabel(model))
+
+// Work events may name an alias while the usage record of the same task names the model that ran.
+function withVersion(model: string | undefined, versioned: ReadonlySet<string>) {
+  if (!model || hasModelVersion(model)) return model
+  const alias = modelLabel(model).toLowerCase()
+  return [...versioned].findLast((name) => modelLabel(name).toLowerCase().startsWith(`${alias} `)) ?? model
 }
 
 export function milestoneOf(row: TimedEvent, settings: Settings): Milestone | undefined {
@@ -70,6 +88,7 @@ function taskFrom(entity: Entity, model: EntityModel, settings: Settings, stages
   let repo = text(entity.fields.get('repo'))
   let modelName: string | undefined
   let workModel: string | undefined
+  const versioned = new Set<string>()
   let latestWork: TimedEvent | undefined
   let firstWork: number | undefined
   let terminal: TimedEvent | undefined
@@ -82,7 +101,12 @@ function taskFrom(entity: Entity, model: EntityModel, settings: Settings, stages
   for (const row of rows) {
     const data = row.event.data
     repo = text(data.repo) ?? repo
-    modelName = text(data.model) ?? modelName
+    const rowModel = text(data.model)
+    modelName = rowModel ?? modelName
+    if (rowModel && hasModelVersion(rowModel)) {
+      versioned.delete(rowModel)
+      versioned.add(rowModel)
+    }
     if (!entity.label) title = text(data.name) ?? title
     const type = eventType(row, settings)
     if (isUsage(row, settings)) {
@@ -95,7 +119,7 @@ function taskFrom(entity: Entity, model: EntityModel, settings: Settings, stages
       budget = nonNegative(data.budgetSeconds) ?? budget
       research ||= data.kind === 'investigate'
       latestWork = row
-      workModel = text(data.model) ?? workModel
+      workModel = rowModel ?? workModel
       if (!settings.entity.done.has(type)) firstWork ??= row.at
       if (settings.entity.done.has(type) && !terminal && row.at === entity.closed?.at) terminal = row
     }
@@ -109,7 +133,7 @@ function taskFrom(entity: Entity, model: EntityModel, settings: Settings, stages
   const started = entity.started ?? firstWork
   const duration = declaredDuration ?? (entity.closed && started !== undefined ? entity.closed.at - started : undefined)
   return {
-    entity, key: entity.key, runId: text(latestWork?.event.data.task) ?? entity.id, research: research || stage === 'research' || stage === 'investigating', budget, title: title ?? entity.id, repo, model: workModel ?? modelName,
+    entity, key: entity.key, runId: text(latestWork?.event.data.task) ?? entity.id, research: research || stage === 'research' || stage === 'investigating', budget, title: title ?? entity.id, repo, model: withVersion(workModel ?? modelName, versioned),
     stage, type, status, branch, cost, turns, started, duration, rows, latestWork,
     milestone: latestWork && milestoneOf(latestWork, settings),
     failed: entity.closed?.outcome === 'failed',

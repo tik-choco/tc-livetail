@@ -38,12 +38,13 @@ export function AttachmentChips({ files, remove, disabled }: {
   </div>
 }
 
-export function RequestForm({ available, request, attachments, placeholder, reason, shortcuts }: {
+export function RequestForm({ available, request, attachments, placeholder, reason, shortcuts, prefix = '' }: {
   available: boolean
   request: SendRequest
   attachments?: AttachmentLimits
   placeholder: string
   reason?: string
+  prefix?: string
   shortcuts: readonly { text: string; icon: ComponentChildren }[]
 }) {
   const t = useT()
@@ -59,7 +60,8 @@ export function RequestForm({ available, request, attachments, placeholder, reas
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const previews = useMemo(() => files.map(preview), [files])
-  const trimmed = text.trim() || (files.length ? '📎 ' + previews.map(({ name }) => name).join(', ') : '')
+  const body = text.trim() || (files.length ? '📎 ' + previews.map(({ name }) => name).join(', ') : '')
+  const trimmed = body && prefix + body
   const count = [...trimmed].length
   const overLimit = count > requestLimit
   const busy = status === 'sending'

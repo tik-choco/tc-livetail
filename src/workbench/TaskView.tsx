@@ -5,7 +5,8 @@ import { useT } from '../lib/i18n'
 import type { Settings } from '../view'
 import type { Step, Worker } from './activity'
 import type { InspectChild } from './Overview'
-import { costOf, dash, eventKind, eventType, failureInfo, isUsage, nonNegative, text, type Task } from './data'
+import { ModelName } from './ModelName'
+import { costOf, dash, eventKind, eventType, failureInfo, isUsage, modelLabel, nonNegative, text, type Task } from './data'
 import { Icon } from './Icon'
 import { outcomeName, phaseLabel, stageIcon, useWorkbenchFormats, workerElapsed, workerName } from './presentation'
 import { StepList } from './StepList'
@@ -57,7 +58,7 @@ export const TaskView = memo(function TaskView({ task, settings, now, workers = 
     <header class="wb-task-heading">
       {task.repo && <span class="wb-mono">{task.repo}</span>}
       <h2>{task.title}</h2>
-      {task.model && <span class="wb-model">{task.model}</span>}
+      {task.model && <ModelName model={task.model} />}
       {task.branch && <span class="wb-mono"><Icon name="main" /> {task.branch}</span>}
     </header>
     <div class="wb-stage-scroll" tabIndex={0} role="region" aria-label={t('workbench.stage')}>
@@ -68,7 +69,7 @@ export const TaskView = memo(function TaskView({ task, settings, now, workers = 
           const isInterrupted = interrupted && taskStep === name
           const state = isInterrupted ? 'interrupted' : current ? 'current' : visit ? 'passed' : index < position ? 'skipped' : 'upcoming'
           const icon = isInterrupted ? 'halted' : stageIcon(name)
-          const caption = [name === 'working' ? task.model : undefined, current ? phaseLabel(task.type, t) : undefined,
+          const caption = [name === 'working' ? task.model && modelLabel(task.model) : undefined, current ? phaseLabel(task.type, t) : undefined,
             current ? text(task.latestWork?.event.data.stage) : undefined].filter(Boolean).join(' · ')
           return <li key={name} data-step={state} data-tone={icon} aria-current={current ? 'step' : undefined}>
             <span class="wb-step-icon"><Icon name={icon} size={20} /></span>
@@ -80,7 +81,7 @@ export const TaskView = memo(function TaskView({ task, settings, now, workers = 
             {icon === 'working' && !!workers.length && <div class="wb-step-workers">{workers.map((worker) =>
               <button type="button" key={worker.id} aria-haspopup="dialog" onClick={(event) => inspectChild?.(task, { worker: worker.id }, event.currentTarget)}>
                 <span>{[workerName(worker, t), worker.title].filter(Boolean).join(' ')}</span>
-                <small>{[worker.model ?? worker.backend, worker.state === 'running' ? workerElapsed(worker, now, format)
+                <small>{[worker.model ? modelLabel(worker.model) : worker.backend, worker.state === 'running' ? workerElapsed(worker, now, format)
                   : t(`workbench.worker_${worker.state}`)].filter(Boolean).join(' · ')}</small>
               </button>)}</div>}
           </li>
