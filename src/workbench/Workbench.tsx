@@ -19,7 +19,7 @@ import { Records } from './Records'
 import { Requests, type RequestProps } from './Requests'
 import { TaskTree, useTaskDock } from './TaskTree'
 import { TaskView } from './TaskView'
-import { Telemetry } from './Telemetry'
+import { activeModels, Telemetry } from './Telemetry'
 import { Roadmap } from './Roadmap'
 import { emptyPlan, type Plan } from './plan'
 import { usePlanActions, type PlanTransport } from './usePlanActions'
@@ -167,13 +167,19 @@ function WorkbenchSession(props: WorkbenchProps) {
     provider: weakest.provider, window: format.quotaWindow(weakest.window.name),
     remaining: format.quotaRemaining(weakest.window.remaining), status: format.quotaStatus(weakest.window.remaining),
   } : telemetry.quota?.providers.length ? { remaining: format.quotaRemaining() } : undefined
-  const providerActivity = new Map<string, { running: number; models: Map<string, number> }>()
-  function countModel(backend?: string, model?: string) {
+  const providerActivity = new Map<string, { running: number; models: Map<string, number>; recent: Set<string> }>()
+  function activityOf(backend?: string, model?: string) {
     const name = backend ?? model
     if (!name) return
     const key = modelBadge(name)
     let provider = providerActivity.get(key)
-    if (!provider) providerActivity.set(key, provider = { running: 0, models: new Map() })
+    if (!provider) providerActivity.set(key, provider = { running: 0, models: new Map(), recent: new Set() })
+    if (model) provider.recent.add(model)
+    return provider
+  }
+  function countModel(backend?: string, model?: string) {
+    const provider = activityOf(backend, model)
+    if (!provider) return
     provider.running++
     if (model) provider.models.set(model, (provider.models.get(model) ?? 0) + 1)
   }
@@ -182,6 +188,10 @@ function WorkbenchSession(props: WorkbenchProps) {
     for (const worker of workers.get(task.runId) ?? []) {
       if (worker.state === 'running') countModel(worker.backend, worker.model)
     }
+  }
+  for (const task of data.tasks) {
+    activityOf(undefined, task.model)
+    for (const worker of workers.get(task.runId) ?? []) activityOf(worker.backend, worker.model)
   }
   const clock = Math.floor(end / 15_000) * 15_000
   const issues = useMemo(() => taskIssues(data.tasks, data.finished, clock, settings.entity.staleAfterMinutes), [data, clock, settings.entity.staleAfterMinutes])
@@ -302,7 +312,7 @@ function WorkbenchSession(props: WorkbenchProps) {
         <p>{t('workbench.connectionHint')}</p><button type="button" class="wb-approve" title={t('app.connect')} aria-label={t('app.connect')} onClick={connect}><Icon name="connect" /> {t('app.connect')}</button>
       </div> : view === 'overview' && <Overview data={data} active={active} now={clock} settings={settings.entity}
         metrics={metrics} selected={detailTask?.key} selectedChild={child} selectedSystem={systemId} inspect={inspect} inspectSystem={inspectSystem} inspectChild={inspectChild} workers={workers}
-        steps={graphSteps} balancer={balancer} />}
+        steps={graphSteps} balancer={balancer && { ...balancer, models: activeModels(providerActivity) }} />}
       {!connect && view === 'task' && <TaskView task={shownTask} settings={settings} now={clock}
         workers={shownTask && workers.get(shownTask.runId)} steps={shownTask && activity.stepsFor(shownTask.runId)} inspectChild={inspectChild} />}
       {!connect && view === 'record' && <Records data={data} issues={issues} start={start} end={end} settings={settings} inspect={inspect} />}

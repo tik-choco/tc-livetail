@@ -374,7 +374,7 @@
 .workbench .wb-graph .wb-model, .workbench .wb-providers .wb-model {
   padding: 0 4px; border: 1px solid var(--tv-bd); background: transparent; font-weight: 400;
 }
-.workbench .wb-graph .wb-model { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 60%; }
+.workbench .wb-graph .wb-model { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 92px; flex: none; }
 .workbench .wb-graph .wb-task-node strong { width: 100%; justify-content: center; }
 .workbench .wb-node small { line-height: 15px; }
 .workbench .wb-node:is([data-tone="discord"], [data-tone="develop"]) .wb-node-circle { width: 52px; height: 52px; }
@@ -747,7 +747,7 @@
 .workbench .wb-worker-more-node:enabled:hover .wb-node-circle { background: var(--seg-on); }
 .workbench .wb-child-copy { min-width: 0; display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 0 4px; }
 .workbench .wb-child-copy strong { max-width: 100%; }
-.workbench .wb-child-copy .wb-model { max-width: 100%; justify-self: start; }
+.workbench .wb-child-copy .wb-model { max-width: 100%; justify-self: start; padding: 0; border: 0; font-size: 9px; }
 .workbench .wb-child-copy small { display: flex; grid-column: 1 / -1; line-height: 15px; }
 .workbench .wb-scene[data-compact] .wb-lane { left: 20px; width: 322px; border-radius: 16px; }
 .workbench .wb-scene[data-compact] .wb-child-node { width: 156px; }
@@ -938,6 +938,7 @@
   content: ""; position: absolute; top: 2px; right: 100%; width: 7px; border-top: 1px solid var(--tv-line);
 }
 .workbench .wb-scene[data-compact] .wb-node:not(.wb-task-node) { width: 98px; margin-left: -49px; }
+.workbench .wb-scene[data-compact] .wb-node:not(.wb-task-node) strong { flex-wrap: wrap; justify-content: center; gap: 0 4px; }
 .workbench .wb-scene[data-compact] .wb-node:is([data-tone="develop"], [data-tone="main"], [data-tone="deploy"]) {
   width: 72px; margin-left: -36px;
 }
@@ -1029,6 +1030,8 @@
 }
 .workbench .wb-allocation-model > :last-child { text-align: end; }
 .workbench .wb-allocation-model .wb-meter { background: var(--tv-bd); }
+.workbench .wb-balancer-models { font: 10px var(--wb-mono); }
+.workbench .wb-allocation-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--tv-mu); }
 .workbench .wb-allocation summary { cursor: pointer; font-size: 11px; color: var(--tv-mu); }
 .workbench .wb-allocation summary:focus-visible { outline: 2px solid var(--st-work); }
 .workbench .wb-allocation .wb-provider-paused { text-align: start; margin: 6px 0; }

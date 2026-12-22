@@ -1,3 +1,4 @@
+import type { useT } from '../lib/i18n'
 import { activityType } from './activity'
 import type { EventSeries } from '../event-series'
 import type { ActivityStore } from './activity'
@@ -46,8 +47,12 @@ export function modelBadge(model: string) {
   return Array.from(model.trim()).slice(0, 2).join('').toUpperCase()
 }
 
+// What Claude Code's aliases resolve to on the Anthropic API. Update these when a new model is released:
+// https://code.claude.com/docs/en/model-config
+const aliasVersions: Record<string, string> = { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }
+
 // "claude-opus-5-6" becomes "Opus 5.6". An alias such as "opus" stays unchanged because it has no version.
-export function modelLabel(model: string) {
+function recordedLabel(model: string) {
   const name = model.trim().replace(/^.*\/(?=.)/, '')
   const [, family, major, minor] = /^claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?![\d.])/i.exec(name) ?? []
   if (family) return `${family[0].toUpperCase()}${family.slice(1)} ${[major, minor].filter(Boolean).join('.')}`
@@ -55,13 +60,29 @@ export function modelLabel(model: string) {
   if (oldFamily) return `${oldFamily[0].toUpperCase()}${oldFamily.slice(1)} ${[oldMajor, oldMinor].filter(Boolean).join('.')}`
   return name
 }
-export const hasModelVersion = (model: string) => /\d/.test(modelLabel(model))
+const hasModelVersion = (model: string) => /\d/.test(recordedLabel(model))
+export function estimatedVersion(model: string): string | undefined {
+  const alias = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:\[1m\])?$/i.exec(recordedLabel(model))?.[1]
+  return alias && aliasVersions[alias.toLowerCase()]
+}
+// The question mark tells an estimate from a recorded version.
+export function modelLabel(model: string) {
+  const estimate = estimatedVersion(model)
+  return estimate ? `${estimate}?` : recordedLabel(model)
+}
+export function modelTitle(model: string, t: ReturnType<typeof useT>) {
+  const label = recordedLabel(model)
+  const estimate = estimatedVersion(model)
+  return estimate ? t('workbench.modelEstimated', { model: label, version: estimate })
+    : !hasModelVersion(model) ? t('workbench.modelUnversioned', { model: label })
+    : label === model ? model : `${label} · ${model}`
+}
 
 // Work events may name an alias while the usage record of the same task names the model that ran.
 function withVersion(model: string | undefined, versioned: ReadonlySet<string>) {
   if (!model || hasModelVersion(model)) return model
-  const alias = modelLabel(model).toLowerCase()
-  return [...versioned].findLast((name) => modelLabel(name).toLowerCase().startsWith(`${alias} `)) ?? model
+  const alias = recordedLabel(model).toLowerCase()
+  return [...versioned].findLast((name) => recordedLabel(name).toLowerCase().startsWith(`${alias} `)) ?? model
 }
 
 export function milestoneOf(row: TimedEvent, settings: Settings): Milestone | undefined {

@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks'
 import { useT } from '../lib/i18n'
 import type { Settings } from '../view'
 import { costOf, dash, eventKind, eventType, text, type Task, type workbenchData } from './data'
-import { minute } from './data'
+import { minute, modelLabel, modelTitle } from './data'
 import { failureName, repoName, taskIcon, useWorkbenchFormats } from './presentation'
 
 export const Records = memo(function Records({ data, issues, start, end, settings, inspect }: {
@@ -89,11 +89,12 @@ export const Records = memo(function Records({ data, issues, start, end, setting
           <th key={key} scope="col">{t(`workbench.${key}`)}</th>)}</tr></thead>
         <tbody>{data.recent.map((row, index) => {
           const type = eventType(row, settings)
+          const model = text(row.event.data.model)
           const result = text(row.event.data.result) ?? (type ? settings.entity.done.get(type) : undefined)
           const tone = result === 'failed' ? 'blocked' : result === 'succeeded' || result === 'success' ? 'end' : undefined
           return <tr key={index}>
             <td>{format.time.format(row.at)}</td><td>{type ?? eventKind(row) ?? dash}</td>
-            <td>{text(row.event.data.repo) ?? dash}</td><td>{text(row.event.data.model) ?? dash}</td>
+            <td>{text(row.event.data.repo) ?? dash}</td><td>{model ? <span title={modelTitle(model, t)}>{modelLabel(model)}</span> : dash}</td>
             <td data-tone={tone}>{result ?? dash}</td><td>{format.money(costOf(row))}</td>
           </tr>
         })}

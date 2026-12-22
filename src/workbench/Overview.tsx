@@ -5,7 +5,7 @@ import { useT } from '../lib/i18n'
 import type { EntitySettings } from '../view'
 import type { Step, Worker } from './activity'
 import { ModelName } from './ModelName'
-import { dash, milestones, type Milestone, type Task, type workbenchData } from './data'
+import { dash, milestones, modelLabel, type Milestone, type Task, type workbenchData } from './data'
 import { Icon, type IconName } from './Icon'
 import { phaseLabel, repoName, stepIcon, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
 import { graphStep, stepElapsed } from './steps'
@@ -79,7 +79,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   inspectChild: InspectChild
   workers: ReadonlyMap<string, readonly Worker[]>
   steps: ReadonlyMap<string, readonly Step[]>
-  balancer?: { provider?: string; window?: string; remaining: string; status?: string }
+  balancer?: { provider?: string; window?: string; remaining: string; status?: string; models: readonly string[] }
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
@@ -89,6 +89,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   const sceneWidth = compact ? 456 : desktopWidth
   const [allWorkers, setAllWorkers] = useState<Record<string, boolean>>({})
   const { groups, sceneHeight } = useMemo(() => layoutTasks(active, compact, workers, steps, allWorkers), [active, compact, workers, steps, allWorkers])
+  const balancerModels = [...new Set(balancer?.models.map(modelLabel))]
   const [pan, setPan] = useState<Pan>()
   const [moving, setMoving] = useState(false)
   const [hovered, setHovered] = useState<string>()
@@ -125,7 +126,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
     { from: 'intake', to: 'queue', d: flow(intake, queue) },
   ]
   if (balancer) edges.push({ from: 'balancer', to: 'queue', d: compact ? flow(balance, queue)
-    : flow({ ...balance, y: balance.y + 84 }, queue) })
+    : flow({ ...balance, y: balance.y + (balancer.models.length ? 100 : 84) }, queue) })
   for (const { nodes } of groups) {
     for (const { task, id, point, children, more, report, action } of nodes) {
       const icon = taskIcon(task)
@@ -269,7 +270,9 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
         {balancer.window && <span class="wb-balancer-caption"><span>{balancer.provider}</span><span>{balancer.window}</span></span>}
         <span class="wb-balancer-caption"><span>{balancer.remaining}</span>
           {balancer.status && <span class="wb-quota-status">{balancer.status}</span>}</span>
-      </>, 'balancer', true, undefined, [balancer.provider, balancer.window, balancer.remaining, balancer.status].filter(Boolean).join(' · '))}
+        {!compact && balancer.models.length > 0 && <span class="wb-balancer-caption wb-balancer-models">{balancerModels.slice(0, 2).join(' · ')}
+          {balancerModels.length > 2 && ` +${format.count(balancerModels.length - 2)}`}</span>}
+      </>, 'balancer', true, undefined, [balancer.provider, balancer.window, balancer.remaining, balancer.status, ...balancerModels].filter(Boolean).join(' · '))}
       {node(queue, 'queue', t('workbench.queue'), t('workbench.queueCounts', {
         running: format.count(metrics.running), waiting: format.count(metrics.waiting),
       }), 'queue', !!(active.length || metrics.waiting))}

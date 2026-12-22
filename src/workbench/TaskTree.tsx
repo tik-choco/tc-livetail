@@ -5,9 +5,9 @@ import { useT } from '../lib/i18n'
 import type { EntitySettings } from '../view'
 import type { Worker } from './activity'
 import type { ChatTarget } from './ChatTabs'
-import { filterTasks, groupTasks, modelBadge, type Task, type TaskFilter } from './data'
+import { filterTasks, groupTasks, modelBadge, modelTitle, type Task, type TaskFilter } from './data'
 import { Icon } from './Icon'
-import { modelTitle, phaseLabel, repoName, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
+import { phaseLabel, repoName, taskElapsed, taskIcon, useWorkbenchFormats, workerElapsed, workerName, workerPreview, workerTone } from './presentation'
 
 const filters = ['all', 'run', 'wait', 'end'] as const
 

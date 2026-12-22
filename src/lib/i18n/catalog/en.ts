@@ -353,6 +353,8 @@ export default {
     olderMessages: "Show {count} earlier messages",
     taskChat: "Task conversation",
     taskChatPlaceholder: "Write about this task",
+    modelEstimated: "{model} (version not recorded; the alias currently means {version})",
+    recentModels: "Recently used",
     modelUnversioned: "{model} (version not recorded)",
     quota: "Usage limits",
     host: "This PC",

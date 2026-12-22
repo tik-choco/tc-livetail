@@ -353,6 +353,8 @@ export default {
     olderMessages: "显示之前的 {count} 条消息",
     taskChat: "此任务的会话",
     taskChatPlaceholder: "输入与此任务相关的内容",
+    modelEstimated: "{model}（未记录版本，按别名当前指向推测为 {version}）",
+    recentModels: "最近使用",
     modelUnversioned: "{model}（未记录版本）",
     quota: "用量配额",
     host: "此电脑",

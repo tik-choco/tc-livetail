@@ -3,7 +3,8 @@ import { useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { asTime } from '../view'
 import { useT } from '../lib/i18n'
-import { dash, modelBadge, telemetryAge, type latestTelemetry } from './data'
+import { ModelName } from './ModelName'
+import { dash, modelBadge, modelLabel, modelTitle, telemetryAge, type latestTelemetry } from './data'
 import { Icon, type IconName } from './Icon'
 import { useWorkbenchFormats } from './presentation'
 import { ResizeGrips, usePanelSize } from './ResizeGrips'
@@ -11,7 +12,18 @@ import { providerPaused, remainingPercent, representativeQuota } from './quota'
 
 type Readings = ReturnType<typeof latestTelemetry>
 
-export type ProviderActivity = ReadonlyMap<string, { running: number; models: ReadonlyMap<string, number> }>
+export type ProviderActivity = ReadonlyMap<string, { running: number; models: ReadonlyMap<string, number>; recent: ReadonlySet<string> }>
+
+// Running models of one agent, or the models it used most recently when none is running.
+function agentModels(activity: ProviderActivity, key: string) {
+  const agent = activity.get(key)
+  return agent ? [...agent.models.size ? agent.models.keys() : agent.recent] : []
+}
+
+export function activeModels(activity: ProviderActivity) {
+  const running = [...activity.values()].flatMap(({ models }) => [...models.keys()])
+  return running.length ? running : [...activity.values()].flatMap(({ recent }) => [...recent])
+}
 type ShowBalancer = (element: HTMLElement) => void
 
 export function Telemetry({ host, quota, now, activity, showBalancer }: Readings & {
@@ -116,7 +128,7 @@ const Quota = memo(function Quota({ data, stale, activity, showBalancer }: {
 function ProviderName({ name, version, activity }: { name: string; version?: string; activity: ProviderActivity }) {
   const backend = modelBadge(name)
   const display = ({ CL: 'Claude', CX: 'Codex', AG: 'Antigravity' } as Record<string, string>)[backend] ?? name
-  const versions = version ?? [...activity.get(backend)?.models.keys() ?? []].join(' · ')
+  const versions = version ?? [...new Set(agentModels(activity, backend).map(modelLabel))].join(' · ')
   return <span class="wb-ellipsis wb-provider-name" title={versions ? `${display} · ${versions}` : display}>
     {display}{versions && <small class="wb-mono"> {versions}</small>}
   </span>
@@ -132,7 +144,7 @@ export function Allocation({ data, activity }: { data?: Readings['quota']; activ
   const t = useT()
   const format = useWorkbenchFormats()
   const providers = new Map(data?.providers.map((provider) => [modelBadge(provider.name), provider]))
-  const keys = [...new Set([...providers.keys(), ...activity.keys()])]
+  const keys = [...new Set([...providers.keys(), ...[...activity].flatMap(([key, { running }]) => running ? [key] : [])])]
   const total = [...activity.values()].reduce((sum, value) => sum + value.running, 0)
   if (!keys.length) return <p class="wb-empty">{t('workbench.telemetryEmpty')}</p>
   const share = (key: string) => total ? (activity.get(key)?.running ?? 0) / total : (providers.get(key)?.share ?? 0) / 100
@@ -153,10 +165,12 @@ export function Allocation({ data, activity }: { data?: Readings['quota']; activ
         </header>
         {observed && [...observed.models].map(([model, count]) =>
           <div class="wb-allocation-model wb-mono" key={model}>
-            <span class="wb-ellipsis" title={model}>{model}</span><Meter ratio={count / total} />
+            <span class="wb-ellipsis" title={modelTitle(model, t)}>{modelLabel(model)}</span><Meter ratio={count / total} />
             <span>{format.percent.format(count / total)}</span>
           </div>)}
-        {!observed && provider?.model && <small class="wb-mono">{provider.model}</small>}
+        {!observed?.running && (provider?.model ? <small class="wb-mono">{provider.model}</small>
+          : !!observed?.recent.size && <small class="wb-allocation-recent">{t('workbench.recentModels')} {[...observed.recent].map((model) =>
+            <ModelName key={model} model={model} />)}</small>)}
         {provider && providerPaused(provider) && <p class="wb-provider-paused">
           {t('workbench.paused')} · {format.quotaRemaining(tightest?.remaining)}
         </p>}
@@ -177,7 +191,7 @@ function QuotaDetails({ data, activity }: { data?: Readings['quota']; activity: 
   return <>{data.providers.map((provider, index) => {
     const { name, windows, share, running, model: version } = provider
     const badge = modelBadge(name)
-    const count = running ?? activity.get(badge)?.running
+    const count = running ?? (activity.get(badge)?.running || undefined)
     return <section class="wb-provider-detail" key={index} aria-label={name}>
       <header class="wb-provider-heading">
         <span class="wb-model" data-model={badge}>{badge}</span><ProviderName name={name} version={version} activity={activity} />

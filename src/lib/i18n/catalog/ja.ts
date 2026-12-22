@@ -353,6 +353,8 @@ export default {
     olderMessages: "以前の {count} 件を表示",
     taskChat: "このタスクの会話",
     taskChatPlaceholder: "このタスクについて入力",
+    modelEstimated: "{model}（バージョンの記録なし。別名が現在指す {version} と推定）",
+    recentModels: "最近使ったモデル",
     modelUnversioned: "{model}（バージョンの記録なし）",
     quota: "利用枠",
     host: "この PC",

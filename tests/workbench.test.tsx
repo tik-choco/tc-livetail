@@ -734,7 +734,7 @@ test('the live task log pauses following when scrolled back and resumes at the b
 
 test('shows model versions and takes the version of an alias from the task’s usage', () => {
   expect(['claude-opus-5-6', 'claude-opus-5-20260101', 'claude-haiku-5-5-20260101', 'claude-3-5-sonnet-20241022', 'codex/gpt-6.2-sol', 'opus'].map(modelLabel))
-    .toEqual(['Opus 5.6', 'Opus 5', 'Haiku 5.5', 'Sonnet 3.5', 'gpt-6.2-sol', 'opus'])
+    .toEqual(['Opus 5.6', 'Opus 5', 'Haiku 5.5', 'Sonnet 3.5', 'gpt-6.2-sol', 'Opus 5.6?'])
   mountWorkbench(frameFor([
     event(9, { ...work('a', 'owner/a', 'Known', 'opus'), type: 'working' }),
     event(8, { task: 'a', kind: 'intake', model: 'claude-sonnet-5-6' }),
@@ -744,8 +744,8 @@ test('shows model versions and takes the version of an alias from the task’s u
   const model = (name: string) => document.querySelector<HTMLElement>(`.wb-task-node[title^="${name}"] .wb-model`)!
   expect(model('Known').textContent).toBe('Opus 5.6')
   expect(model('Known').title).toBe('Opus 5.6 · claude-opus-5-6')
-  expect(model('Alias').textContent).toBe('opus')
-  expect(model('Alias').title).toBe('opus (version not recorded)')
+  expect(model('Alias').textContent).toBe('Opus 5.6?')
+  expect(model('Alias').title).toBe('opus (version not recorded; the alias currently means Opus 5.6)')
 })
 
 const chatMessage = (ago: number, id: string, from: string, text: string, task?: string) =>
@@ -1221,10 +1221,31 @@ test('the automatic balancer opens a read-only distribution of running models', 
   await vi.waitFor(() => expect(document.querySelector('.wb-allocation')).not.toBeNull())
   const panel = document.querySelector('.wb-allocation')!
   expect(panel.querySelectorAll('.wb-allocation-bar span')).toHaveLength(3)
-  expect(panel.querySelector('[data-agent=CL] .wb-allocation-model')?.textContent).toContain('claude-opus')
+  expect(panel.querySelector('[data-agent=CL] .wb-allocation-model')?.textContent).toContain('Opus 5.6')
   expect(panel.querySelector('[data-agent=AG] .wb-allocation-model')?.textContent).toContain('gemini-3-pro')
   expect(panel.textContent).toContain('Limit reached')
   expect(panel.querySelector('input, [role=slider]')).toBeNull()
+})
+
+test('the balancer names model versions while tasks run and after they finish', async () => {
+  const quota = activityEvent(1, { type: 'quota', providers: [{ name: 'claude', share: 20, windows: [{ name: '7d', usedPercent: 30 }] },
+    { name: 'codex', share: 80, windows: [{ name: '7d', usedPercent: 50 }] }] })
+  const events = [event(9, { ...work('a', 'owner/a', 'Task', 'opus'), type: 'working' }),
+    activityEvent(8, { type: 'worker', task: 'a', worker: { id: 'w', backend: 'codex', model: 'gpt-6.3-astra', state: 'done' } }), quota]
+  const node = () => document.querySelector('.wb-node[data-tone="balancer"]')!
+  const agent = (key: string) => document.querySelector(`.wb-allocation [data-agent=${key}].wb-provider-detail`)
+  mountWorkbench(frameFor(events))
+  expect(node().getAttribute('title')).toContain('Opus 5.6?')
+  expect(node().getAttribute('title')).not.toContain('astra')
+  document.querySelector<HTMLButtonElement>('.wb-auto')!.click()
+  await vi.waitFor(() => expect(agent('CL')?.querySelector('.wb-allocation-model')?.textContent).toContain('Opus 5.6?'))
+  expect(agent('CX')?.textContent).toContain('Recently used gpt-6.3-astra')
+  render(null, document.body)
+  mountWorkbench(frameFor([...events, event(2, { task: 'a', type: 'done' })]))
+  expect(node().getAttribute('title')).toContain('Opus 5.6? · gpt-6.3-astra')
+  document.querySelector<HTMLButtonElement>('.wb-auto')!.click()
+  await vi.waitFor(() => expect(agent('CL')?.textContent).toContain('Recently used Opus 5.6?'))
+  expect(agent('CL')?.querySelector('.wb-provider-heading strong')?.textContent).toBe('20%')
 })
 
 test('real Bot records get request titles, readable quota windows and failure names, and a preview shortcut', async () => {
