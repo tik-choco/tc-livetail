@@ -171,9 +171,10 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
   const objective = plan.objectives.some(({ id }) => id === context?.objective) ? context?.objective : undefined
   const withContext = (text: string) => [isNew ? context?.text : undefined, text].filter(Boolean).join('\n\n')
   const message = withContext(quotedText(input.trim(), local?.quote))
-  const tooLong = !planText(message, planLimits.discussion, true)
+  const textLimit = plan.index?.long ? planLimits.longDiscussion : planLimits.discussion
+  const tooLong = !planText(message, textLimit, true)
   async function send(text: string, { retry, keepDraft, files }: { retry?: Ask; keepDraft?: boolean; files?: readonly File[] } = {}) {
-    if (!canSend || busy || sending.current || hasProposal || isLegacy || composing.current || !planText(text, planLimits.discussion)) return false
+    if (!canSend || busy || sending.current || hasProposal || isLegacy || composing.current || !planText(text, textLimit)) return false
     const previous = retry ?? (attempt && !attempt.accepted && attempt.command.text === text
       && attempt.command.objective === objective && attempt.files === files ? attempt.command : undefined)
     const command: Ask = previous ?? { op: 'ask', id: planId(), thread, draft: false, text, auto: false,
@@ -347,7 +348,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
             event.currentTarget.value = ''
           }} />
           <div class="talk-input">
-            <textarea ref={composer} rows={2} value={input} maxLength={planLimits.discussion * 2} disabled={!canSend} readOnly={actions.sending}
+            <textarea ref={composer} rows={2} value={input} maxLength={planLimits.longDiscussion * 2} disabled={!canSend} readOnly={actions.sending}
               aria-label={t('plan.discussionMessage')} aria-describedby="talk-keyboard" aria-invalid={tooLong || undefined}
               placeholder={t('plan.discussionPlaceholder')}
               onFocus={() => { if (!entry?.id) select({ id: thread }) }}
@@ -371,7 +372,10 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
               onClick={() => { if (input.trim()) void send(message, { files: local?.files }) }} />
           </div>
           <small class={tooLong ? 'plan-error' : 'plan-muted'} id="talk-keyboard">
-            {tooLong ? t('plan.limit', { count: number.format(planLimits.discussion) }) : t('plan.discussionKeyboard')}
+            {tooLong ? [
+              t('requests.limit', { count: number.format([...message].length), limit: number.format(textLimit) }),
+              !plan.index?.long && t('plan.noLong'),
+            ].filter(Boolean).join(' · ') : t('plan.discussionKeyboard')}
           </small>
         </div>}
         {feedback && <p class={actions.error ? 'talk-feedback plan-error' : 'talk-feedback plan-muted'} role="status">{feedback}</p>}

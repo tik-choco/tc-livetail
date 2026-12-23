@@ -1,7 +1,8 @@
+import { requestFits } from '../attachments'
 import type { Event } from '../protocol'
 import { asTime } from '../view'
 
-export const planLimits = { title: 160, text: 160, discussion: 2000, unit: 20, source: 200,
+export const planLimits = { title: 160, text: 160, discussion: 2000, longDiscussion: 30_000, unit: 20, source: 200,
   goal: 500, done: 500, objectives: 30, krs: 10, epics: 100, tasks: 300, chats: 330 }
 export const discussionTimeout = 10 * 60_000
 export const epicStatuses = ['todo', 'doing', 'review', 'done'] as const
@@ -22,7 +23,7 @@ export type ReplyOption = { label: string; text: string }
 export type Chat = Revision & { kind: 'chat'; id: string; at: number; objective: string; text: string; reply: string
   state: typeof chatStates[number]; auto: boolean; ops: Proposal[]; thread: string; draft: boolean; refs: string[]
   options?: readonly ReplyOption[] }
-type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[]; files?: true }
+type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[]; files?: true; long?: true }
 type Item = Objective | Epic | Chat | TaskDefinition
 type RecordPart = Index | Exclude<Item, Chat> | (Chat & { legacy?: true })
 type Id = { id: string }
@@ -157,6 +158,8 @@ const fields = {
 }
 type Field = keyof typeof fields
 const requiredKrKeys = ['text', 'base', 'target', 'unit', 'source'] as const
+const commandLimit = 4_000
+const maxAskParts = 9
 const krKeys = [...requiredKrKeys, 'cur'] as const
 const epicKeys = ['title', 'objective', 'from', 'to', 'status'] as const
 const taskKeys = ['epic', 'repo', 'title', 'goal', 'done', 'kind'] as const
@@ -182,7 +185,7 @@ const schemas: Record<PlanCommand['op'], { required: readonly Field[]; optional?
   startTask: { required: [] },
 }
 
-function validCommand(value: Record<string, unknown>) {
+function validCommand(value: Record<string, unknown>, textLimit = planLimits.discussion) {
   const { op } = value
   if (!id(value.id) || typeof op !== 'string' || !Object.hasOwn(schemas, op)) return false
   const { required, optional = [] } = schemas[op as PlanCommand['op']]
@@ -190,7 +193,7 @@ function validCommand(value: Record<string, unknown>) {
   if (!required.every((key) => Object.hasOwn(value, key))
     || !Object.keys(value).every((key) => key === 'op' || key === 'id' || keys.includes(key as Field))
     || !keys.every((key) => !Object.hasOwn(value, key) || (key === 'text' && op === 'ask' && id(value.thread)
-      ? planText(value.text, planLimits.discussion) : fields[key](value[key])))) return false
+      ? planText(value.text, textLimit) : fields[key](value[key])))) return false
   if (op.endsWith('Kr') && !id(value.objective)) return false
   if (op === 'editKr' || op === 'editEpic' || op === 'editTask') {
     if (!optional.some((key) => Object.hasOwn(value, key))) return false
@@ -201,7 +204,32 @@ function validCommand(value: Record<string, unknown>) {
 export function encodePlanCommand(command: PlanCommand) {
   if (!validCommand(command)) return
   const payload = JSON.stringify({ tcPlan: 1, ...command })
-  return [...payload].length <= 4_000 ? payload : undefined
+  return [...payload].length <= commandLimit ? payload : undefined
+}
+
+// Splits a long threaded question into self-contained commands. The Bot joins
+// their text in order. Every part leaves room for the attachment metadata.
+export function encodeLongAsk(command: Extract<PlanCommand, { op: 'ask' }>, files: readonly File[] = []) {
+  if (!command.thread || !validCommand(command, planLimits.longDiscussion)) return []
+  const fits = (payload: string) => [...payload].length <= commandLimit && requestFits(payload, files)
+  const whole = JSON.stringify({ tcPlan: 1, ...command })
+  if (fits(whole)) return [whole]
+  const encode = (text: string, part: number, parts: number) => JSON.stringify({ tcPlan: 1, ...command, text, part, parts })
+  const pieces: string[] = []
+  const chars = [...command.text]
+  for (let start = 0; start < chars.length;) {
+    if (pieces.length === maxAskParts) return []
+    let lo = 0
+    let hi = Math.min(commandLimit, chars.length - start)
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2)
+      if (fits(encode(chars.slice(start, start + mid).join(''), maxAskParts, maxAskParts))) lo = mid
+      else hi = mid - 1
+    }
+    if (!lo) return []
+    pieces.push(chars.slice(start, start += lo).join(''))
+  }
+  return pieces.map((text, index) => encode(text, index + 1, pieces.length))
 }
 
 function entries<T>(value: unknown, limit: number, parse: (item: unknown) => T | undefined) {
@@ -244,7 +272,8 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
     const chats = ids(p.chats, planLimits.chats)
     const tasks = ids(p.tasks, planLimits.tasks)
     if (objectives && epics && chats && (tasks || !Object.hasOwn(p, 'tasks'))) {
-      return { kind, rev, objectives, epics, chats, ...(tasks ? { tasks } : {}), ...(p.files === true ? { files: true } : {}) }
+      return { kind, rev, objectives, epics, chats, ...(tasks ? { tasks } : {}), ...(p.files === true ? { files: true } : {}),
+        ...(p.long === true ? { long: true } : {}) }
     }
     return
   }
@@ -284,7 +313,7 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
       if (op && proposalOps.some((kind) => kind === op.op) && validCommand(op)) return op as Proposal
     })
     if (at !== undefined && state && objectiveId(p.objective) && objectiveId(thread) && typeof draft === 'boolean'
-      && planText(p.text, thread ? planLimits.discussion : planLimits.text, true)
+      && planText(p.text, thread ? planLimits.longDiscussion : planLimits.text, true)
       && planText(p.reply, 4_000, true) && typeof p.auto === 'boolean' && refs && ops
       && (!thread || (!p.auto && (draft || state !== 'dismissed')))) {
       const options = thread && p.draft === false && (state === 'ready' || state === 'applied') ? parseReplyOptions(p.options, 'plan') : undefined
@@ -321,7 +350,7 @@ function assemble(parts: RecordPart[]): RecordPart | undefined {
     if (rows.some((p) => p.legacy) && !repeated) return
     const text = repeated ? first.text : rows.map((p) => p.text).join('')
     const reply = repeated ? first.reply : rows.map((p) => p.reply).join('')
-    if (!planText(text, first.thread ? planLimits.discussion : planLimits.text) || !planText(reply, 4_000, true)) return
+    if (!planText(text, first.thread ? planLimits.longDiscussion : planLimits.text) || !planText(reply, 4_000, true)) return
     const { legacy: _legacy, options: _options, ...chat } = first
     const options = reply.trim() ? rows.flatMap((p) => p.options ?? []).slice(0, replyOptionLimit) : []
     return { ...chat, text, reply, refs: [...new Set(rows.flatMap((p) => p.refs))].slice(0, 10),

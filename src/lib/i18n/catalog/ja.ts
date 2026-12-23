@@ -27,6 +27,7 @@ export default {
   plan: {
     aiUpdated: "AI が更新",
     noAttachments: "計画の相談への添付は Bot が対応すると使えます",
+    noLong: "さらに長い相談は Bot が対応すると送れます",
     previewStart: '着手をプレビュー',
     beginDiscussion: "チャットで相談する",
     discussThis: "これについて相談",

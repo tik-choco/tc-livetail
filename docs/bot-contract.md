@@ -89,3 +89,20 @@ An inbox acknowledgment confirms delivery only. The UI waits for a higher revisi
 - Route a leading `[repo: owner/name]\n` to an authorized repository. Preserve any following `[Re: RunID] title\n` reply routing. Reassemble long messages before dispatch. Match only the exact initial marker line after routing headers from [requestParts.ts](../src/requestParts.ts) and the three catalogs' `requests.partMore` and `requests.partLast`. Substitute 1-based decimal `{part}` and `{total}` (2–9 parts). Group by sender, routing and total, require consecutive indices and a final marker, and concatenate bodies without extra separators. Retain final-part attachments. Accept a routing header at the beginning of the reconstructed body as well. Reject ambiguous, expired or incomplete groups. Limit the assembled message to 30,000 code points. Submit one task.
 - Attachments in the plan chat: once the handler for plan `ask` commands reads `files` on its inbox entry, add `"files":true` to every plan `index` record. The browser then enables the attach button. It never attaches files to other plan operations. Apply the same file validation as for chat requests and give the verified files to the consultation that answers the `ask`. Without the flag the button stays disabled with an explanation.
 - Manual balancer weights require host and scheduler support. Persist automatic/manual mode and validated nonnegative tool and per-model weights. Normalize over eligible, enabled choices with remaining capacity and enforce concurrency limits. Define the all-zero fallback on the host. Publish effective shares through quota records. This version advertises no weight command.
+
+## Long plan chat messages
+
+Once the handler accepts the format below, add `"long":true` to every plan `index` record. The dashboard then raises the plan chat limit from 2,000 to 30,000 Unicode code points. Without the flag it keeps the 2,000 limit and never sends `part` or `parts`.
+
+A threaded `ask` whose encoded command fits one inbox entry has no part fields, even when its `text` exceeds 2,000 code points. Otherwise the browser sends 2–9 commands, each at most 4,000 code points of JSON:
+
+```jsonl
+{"tcPlan":1,"op":"ask","id":"q1","thread":"t1","draft":false,"text":"First piece","auto":false,"part":1,"parts":2}
+{"tcPlan":1,"op":"ask","id":"q1","thread":"t1","draft":false,"text":" and the rest","auto":false,"part":2,"parts":2}
+```
+
+- `part` is 1-based and `parts` is the total. All other fields except `text` are identical across parts. Accept these fields only on a threaded `ask`, and only together.
+- Group by sender and `id`. Require consecutive parts and concatenate `text` without separators or trimming. A single piece may be blank. Validate the assembled text as nonblank and at most 30,000 code points, then register one consultation under `id`.
+- Each part has its own inbox ID. Only the last part carries `files`.
+- After a failed send, the browser resumes at the failed part with the same `id`. Ignore an identical part that was already received, and all parts of an `id` that is already registered. Keep incomplete groups across bot restarts and discard them after an hour.
+- Publish the full `text` in the resulting `chat` record, using the existing plan part format to stay within the line limit. The browser reads up to 30,000 code points and 240 parts per record.

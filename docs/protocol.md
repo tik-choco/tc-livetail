@@ -137,7 +137,7 @@ For private attempts the browser initially allows 32 seconds and resets a 25-sec
 
 Each browser DID can submit up to 10 new valid requests in a rolling minute. The host remembers the last 128 successful IDs per DID in memory and acknowledges a valid retry of a remembered ID without appending it again or charging the rate limit. This state survives reconnects to the running host. Both accepted and refused requests leave the stream's cursor, batch acknowledgments and heartbeat deadlines alone. Malformed record shapes follow the existing unexpected-record handling.
 
-For dashboard chat messages up to 30,000 Unicode code points, the browser can send up to nine ordinary requests. Each repeats the routing prefix and includes a numbered continuation line. The browser waits for each acknowledgment before sending the next part and reserves room for attachment metadata on the final part. Plan commands retain their own limits.
+For dashboard chat messages up to 30,000 Unicode code points, the browser can send up to nine ordinary requests. Each repeats the routing prefix and includes a numbered continuation line. The browser waits for each acknowledgment before sending the next part and reserves room for attachment metadata on the final part. Threaded plan `ask` commands can [continue across requests](bot-contract.md#long-plan-chat-messages) when the bot supports it. Other plan commands retain their own limits.
 
 ### Request attachments
 

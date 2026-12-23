@@ -1,4 +1,4 @@
-import type { AttachmentLimits } from '../src/attachments'
+import { requestFits, type AttachmentLimits } from '../src/attachments'
 import { render } from 'preact'
 import { useLayoutEffect } from 'preact/hooks'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -8,7 +8,7 @@ import type { Event as LivetailEvent } from '../src/protocol'
 import { Workbench } from '../src/workbench/Workbench'
 import { useRequestHistory, type RequestAccess } from '../src/workbench/Requests'
 import {
-  emptyPlan, encodePlanCommand, epicTaskCounts, krProgress, objectiveProgress, PlanStore,
+  emptyPlan, encodeLongAsk, encodePlanCommand, epicTaskCounts, krProgress, objectiveProgress, PlanStore,
   quarterKey, quarterNumber, quarterOf, quarterSpan, selectProposal, type Plan, type PlanCommand, updatedByAi, type Chat,
 } from '../src/workbench/plan'
 
@@ -844,6 +844,57 @@ test('plan chat attaches files only when the Bot advertises support', async () =
   keyMessage(input, { ctrlKey: true })
   await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.stringContaining('"op":"ask"'), [file]))
   await vi.waitFor(() => expect(document.querySelector('.talk-compose .request-file')).toBeNull())
+})
+
+test('splits long questions within the request limits without losing text', () => {
+  const ask = (text: string) => ({ op: 'ask', id: 'a'.repeat(36), thread: 't'.repeat(36), draft: false, text, auto: false }) as const
+  const files = Array.from({ length: 10 }, (_, i) => new File([''], `${i}${'字'.repeat(80)}.txt`))
+  for (const text of ['字'.repeat(30_000), '🚀 "quoted"\n'.repeat(2_000), ' '.repeat(9_000) + 'x']) {
+    const payloads = encodeLongAsk(ask(text), files)
+    expect(payloads.length).toBeGreaterThan(1)
+    expect(payloads.length).toBeLessThanOrEqual(9)
+    const parts = payloads.map((payload) => JSON.parse(payload))
+    expect(parts.map((part) => part.text).join('')).toBe(text)
+    parts.forEach(({ text: _text, ...part }, i) => expect(part).toEqual(
+      { tcPlan: 1, op: 'ask', id: 'a'.repeat(36), thread: 't'.repeat(36), draft: false, auto: false, part: i + 1, parts: parts.length }))
+    for (const payload of payloads) {
+      expect([...payload].length).toBeLessThanOrEqual(4000)
+      expect(requestFits(payload, files)).toBe(true)
+    }
+  }
+  expect(encodeLongAsk(ask('字'.repeat(2_500)))).toEqual([JSON.stringify({ tcPlan: 1, ...ask('字'.repeat(2_500)) })])
+  expect(encodeLongAsk(ask('字'.repeat(30_001)))).toEqual([])
+  expect(encodeLongAsk(ask('\u0000'.repeat(30_000)))).toEqual([])
+})
+
+test('plan chat sends long questions when the Bot advertises support and resumes at the failed part', async () => {
+  const send = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+  const indexed = (rev: number, long?: true, chats: string[] = []) =>
+    event({ kind: 'index', rev, objectives: [], epics: [], chats, tasks: [], long })
+  const sendButton = () => discussion().querySelector<HTMLButtonElement>('button[aria-label="Send request"]')!
+  const text = '字'.repeat(9_000)
+  mount(<View plan={planOf(indexed(2))} access="available" send={send} />)
+  editMessage(text)
+  await vi.waitFor(() => expect(discussion().textContent).toContain('9,000 / 2,000 characters · Longer messages require bot support'))
+  expect(sendButton().disabled).toBe(true)
+  mount(<View plan={planOf(indexed(3, true))} access="available" send={send} />)
+  await vi.waitFor(() => expect(sendButton().disabled).toBe(false))
+  send.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Host disconnected'))
+  sendButton().click()
+  await vi.waitFor(() => expect(discussion().textContent).toContain('Please try again'))
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(discussion().querySelector('textarea')!.value).toBe(text)
+  await vi.waitFor(() => expect(sendButton().disabled).toBe(false))
+  sendButton().click()
+  await vi.waitFor(() => expect(discussion().querySelector('textarea')!.value).toBe(''))
+  const parts = send.mock.calls.map(([payload]) => JSON.parse(payload))
+  expect(parts.map(({ part }) => part)).toEqual([1, 2, 2, 3])
+  expect(new Set(parts.map(({ id }) => id)).size).toBe(1)
+  expect([parts[0], parts[2], parts[3]].map((part) => part.text).join('')).toBe(text)
+  const row = { ...chatFields, id: 'long', rev: 4, parts: 10 }
+  const plan = planOf(...Array.from({ length: 10 }, (_, i) => event({ ...row, part: i + 1, text: '字'.repeat(3_000), reply: '' })),
+    indexed(4, true, ['long']))
+  expect(plan.chats[0].text).toBe('字'.repeat(30_000))
 })
 
 test('marks objectives and key results changed by an applied AI proposal for a day', () => {

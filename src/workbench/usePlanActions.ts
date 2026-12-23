@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Key } from '../lib/i18n/types'
 import type { AttachmentLimits, SendRequest } from '../attachments'
 import type { RequestAccess } from './Requests'
-import { discussionTimeout, encodePlanCommand, planLimits, proposalParents, type Plan, type PlanCommand } from './plan'
+import { discussionTimeout, encodeLongAsk, encodePlanCommand, planLimits, proposalParents, type Plan, type PlanCommand } from './plan'
 
 export type PlanTransport = { access: RequestAccess; send: SendRequest; attachments?: AttachmentLimits }
 
@@ -69,6 +69,9 @@ export function usePlanActions(plan: Plan, { access, send, attachments }: PlanTr
     : !plan.index?.files ? 'plan.noAttachments' : undefined)
   const lock = useRef(false)
   const attempts = useRef<number[]>([])
+  const partial = useRef<{ id: string; sent: number }>()
+  const mounted = useRef(true)
+  useEffect(() => () => { mounted.current = false }, [])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<Key>()
   const [pending, setPending] = useState<Receipt[]>([])
@@ -87,8 +90,9 @@ export function usePlanActions(plan: Plan, { access, send, attachments }: PlanTr
 
   async function submit(command: PlanCommand, files: readonly File[] = []) {
     if (reason || lock.current || (files.length && (command.op !== 'ask' || attachReason))) return false
-    const payload = encodePlanCommand(command)
-    if (!payload) {
+    const payloads = command.op === 'ask' && command.thread && plan.index?.long
+      ? encodeLongAsk(command, files) : [encodePlanCommand(command)].filter((payload) => payload !== undefined)
+    if (!payloads.length) {
       setError('plan.invalid')
       return false
     }
@@ -129,17 +133,24 @@ export function usePlanActions(plan: Plan, { access, send, attachments }: PlanTr
     }
     const now = Date.now()
     attempts.current = attempts.current.filter((at) => now - at < 60_000)
-    if (attempts.current.length >= 10) {
+    // A retry keeps the command ID and resumes at the part that failed.
+    const sent = partial.current?.id === command.id ? partial.current.sent : 0
+    if (attempts.current.length + payloads.length - sent > 10) {
       setError('plan.rateLimit')
       return false
     }
-    attempts.current.push(now)
     lock.current = true
     setSending(true)
     setError(undefined)
     try {
-      if (files.length) await send(payload, files)
-      else await send(payload)
+      for (let i = sent; i < payloads.length; i++) {
+        if (!mounted.current) return false // The connection was replaced.
+        attempts.current.push(Date.now())
+        if (files.length && i === payloads.length - 1) await send(payloads[i], files)
+        else await send(payloads[i])
+        partial.current = { id: command.id, sent: i + 1 }
+      }
+      partial.current = undefined
       receipts.current = [...waitingNow, next]
       setPending(receipts.current)
       return true
