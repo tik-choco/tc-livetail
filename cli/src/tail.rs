@@ -1,5 +1,5 @@
 use crate::{
-    protocol::{encode, random, Event, Record, MAX_PLAINTEXT},
+    protocol::{encode, random, Defer, Event, HistoryRequest, Record, MAX_PLAINTEXT},
     state::now,
 };
 use anyhow::{ensure, Context, Result};
@@ -21,6 +21,7 @@ const MAX_LINE: usize = 262_144;
 // plaintext size, the encoded private and signed share packets fit MAX_WIRE.
 const MAX_EVENT: usize = MAX_PLAINTEXT - 179;
 const BATCH_BYTES: usize = 15_000;
+const BATCH_EVENTS: usize = 64;
 const ELLIPSIS: char = '…';
 const HISTORY_BYTES: usize = 32 * 1024 * 1024;
 
@@ -496,7 +497,16 @@ impl History {
     }
 
     pub fn batch(&self, after: u64, cutoff: Option<(u64, u64)>) -> Option<Record> {
-        let offset = after.checked_sub(self.oldest_cursor())?;
+        self.replay_batch(after, cutoff, None)
+    }
+
+    pub fn replay_batch(
+        &self,
+        after: u64,
+        cutoff: Option<(u64, u64)>,
+        defer: Option<&Defer>,
+    ) -> Option<Record> {
+        let offset = after.checked_sub(self.oldest_cursor())? as usize;
         if after >= self.head {
             return None;
         }
@@ -504,11 +514,23 @@ impl History {
         let mut size = 0;
         let mut events = Vec::new();
         let replay = cutoff.filter(|(_, through)| after < *through);
-        let positions = replay.map_or(64, |(_, through)| (through - after).min(64) as usize);
-        for (event, bytes) in self.entries.iter().skip(offset as usize).take(positions) {
-            if replay.is_none_or(|(at, _)| event.at >= at) {
+        let positions = replay.map_or(BATCH_EVENTS, |(_, through)| {
+            let positions = (through - after) as usize;
+            if defer.is_some() {
+                positions
+            } else {
+                positions.min(BATCH_EVENTS)
+            }
+        });
+        let end = (offset + positions).min(self.entries.len());
+        for (event, bytes) in self.entries.range(offset..end) {
+            if replay.is_none_or(|(at, _)| {
+                event.at >= at && defer.is_none_or(|filter| !filter.matches(event))
+            }) {
                 // A single filtered event can exceed the batch budget and still fit a frame.
-                if size + bytes > BATCH_BYTES && !events.is_empty() {
+                if events.len() == BATCH_EVENTS
+                    || (size + bytes > BATCH_BYTES && !events.is_empty())
+                {
                     break;
                 }
                 size += bytes;
@@ -517,6 +539,45 @@ impl History {
             cursor += 1;
         }
         Some(Record::Events { cursor, events })
+    }
+
+    pub fn page(&self, request: HistoryRequest, defer: &Defer, from: u64, cutoff: u64) -> Record {
+        let oldest = self.oldest_cursor();
+        let start = from.saturating_sub(oldest) as usize;
+        let end = request.before.saturating_sub(oldest) as usize;
+        let gap = request.before > from
+            && oldest > from
+            && self.newest_evicted.is_some_and(|at| at >= cutoff);
+        let mut events = Vec::new();
+        let mut size = 0;
+        let mut next = None;
+        for (i, (event, bytes)) in self.entries.range(start..end).enumerate().rev() {
+            if event.at < cutoff
+                || event.data.get(&request.query.field).and_then(Value::as_str)
+                    != Some(&request.query.value)
+                || !defer.matches(event)
+                || request.deferred_value.as_ref().is_some_and(|value| {
+                    event.data.get(&defer.field).and_then(Value::as_str) != Some(value)
+                })
+            {
+                continue;
+            }
+            let cursor = oldest + (start + i) as u64 + 1;
+            // Account for the ordinal and pair wrapper alongside the event.
+            let bytes = bytes + cursor.ilog10() as usize + 4;
+            if events.len() == BATCH_EVENTS || (size + bytes > BATCH_BYTES && !events.is_empty()) {
+                next = Some(cursor);
+                break;
+            }
+            size += bytes;
+            events.push((cursor, event.clone()));
+        }
+        Record::HistoryPage {
+            id: request.id,
+            next,
+            gap,
+            events,
+        }
     }
 }
 
@@ -529,6 +590,135 @@ mod tests {
     };
     use serde_json::json;
     use std::io::Write;
+
+    #[test]
+    fn skips_long_deferred_runs_and_keeps_live_events() {
+        let mut history = History::new(1_000);
+        let defer = Defer {
+            field: "class".into(),
+            values: vec!["detail".into()],
+        };
+        for _ in 0..900 {
+            history.push(Event {
+                at: 10,
+                data: json!({"class": "detail"}),
+            });
+        }
+        history.push(Event {
+            at: 10,
+            data: json!({"class": "summary"}),
+        });
+        let snapshot = history.head();
+        history.push(Event {
+            at: 11,
+            data: json!({"class": "detail"}),
+        });
+        let cutoff = Some((0, snapshot));
+        assert!(matches!(history.replay_batch(0, cutoff, Some(&defer)),
+            Some(Record::Events { cursor: 901, events }) if events.len() == 1));
+        assert!(
+            matches!(history.replay_batch(0, Some((0, 900)), Some(&defer)),
+            Some(Record::Events { cursor: 900, events }) if events.is_empty())
+        );
+        assert!(
+            matches!(history.replay_batch(snapshot, cutoff, Some(&defer)),
+            Some(Record::Events { cursor: 902, events }) if events.len() == 1)
+        );
+        assert!(matches!(history.batch(0, cutoff),
+            Some(Record::Events { cursor: 64, events }) if events.len() == 64));
+    }
+
+    #[test]
+    fn pages_by_exact_match_with_snapshot_and_time_bounds() {
+        use crate::protocol::HistoryMatch;
+        let mut history = History::new(180);
+        let defer = Defer {
+            field: "class".into(),
+            values: vec!["detail".into(), "trace".into()],
+        };
+        let expected: Vec<_> = (1..=180)
+            .rev()
+            .filter(|i| i % 6 != 0 && i % 5 != 0 && i % 7 != 0)
+            .collect();
+        for i in 1..=181 {
+            history.push(Event {
+                at: if i % 6 == 0 { 9 } else { 10 },
+                data: json!({
+                    "class": if i % 7 == 0 { "trace" } else { "detail" },
+                    "key": if i % 5 == 0 { "target-extra" } else { "target" },
+                    "payload": "x".repeat(300),
+                }),
+            });
+        }
+        let mut before = 180;
+        let mut received = Vec::new();
+        loop {
+            let request = HistoryRequest {
+                id: "a".repeat(64),
+                query: HistoryMatch {
+                    field: "key".into(),
+                    value: "target".into(),
+                },
+                before,
+                snapshot: 180,
+                deferred_value: Some("detail".into()),
+            };
+            assert!(request.valid(&defer, 180));
+            let page = history.page(request, &defer, 0, 10);
+            assert!(serde_json::to_vec(&page).unwrap().len() <= MAX_PLAINTEXT);
+            let Record::HistoryPage {
+                next, events, gap, ..
+            } = page
+            else {
+                unreachable!()
+            };
+            assert!(gap); // The first in-window match was evicted after view.
+            assert!(!events.is_empty() && events.len() <= 64);
+            received.extend(events.into_iter().map(|(position, _)| position));
+            let Some(next) = next else { break };
+            assert!(next < before);
+            before = next;
+        }
+        assert_eq!(
+            received,
+            expected.into_iter().filter(|&i| i != 1).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn largest_deferred_event_fits_a_history_page() {
+        use crate::protocol::HistoryMatch;
+        let mut history = History::new(3);
+        history.head = u64::MAX - 2;
+        let mut event = Event {
+            at: 10,
+            data: json!({"f": "v", "text": ""}),
+        };
+        let base = serde_json::to_vec(&event).unwrap().len();
+        event.data["text"] = json!("x".repeat(MAX_EVENT - base));
+        history.push(event.clone());
+        history.push(event);
+        let defer = Defer {
+            field: "f".into(),
+            values: vec!["v".into()],
+        };
+        let page = history.page(
+            HistoryRequest {
+                id: "a".repeat(64),
+                query: HistoryMatch {
+                    field: "f".into(),
+                    value: "v".into(),
+                },
+                before: u64::MAX,
+                snapshot: u64::MAX,
+                deferred_value: None,
+            },
+            &defer,
+            u64::MAX - 2,
+            0,
+        );
+        assert!(serde_json::to_vec(&page).unwrap().len() <= MAX_PLAINTEXT);
+    }
 
     #[test]
     fn forwards_long_japanese_messages_in_sealed_batches() {

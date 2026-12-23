@@ -17,10 +17,13 @@ import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
 import { rowKey, useStickyScroll } from './useStickyScroll'
 
+import { historyStatus, type HistoryStatus } from '../hooks/useActivityHistory'
+import { HistoryNotice } from './HistoryNotice'
+
 const roleIcons = { user: 'discord', ai: 'intake', tool: 'working', out: 'out', sys: 'queue' } as const
 
 export function Details({ task, worker, report, system, settings, now, close, showTask, showChat, logs, steps, showSteps, workerCount, messages,
-  data, metrics, quota, providerActivity, epics, actions }: {
+  data, metrics, quota, providerActivity, epics, actions, logHistory, stepHistory }: {
   task?: Task
   worker?: Worker
   report?: { reply?: Message }
@@ -30,6 +33,8 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   close: () => void
   showTask: () => void
   showChat?: () => void
+  logHistory?: HistoryStatus
+  stepHistory?: HistoryStatus
   logs?: readonly WorkLog[]
   steps?: readonly Step[]
   showSteps?: boolean
@@ -124,6 +129,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
     <div class="wb-detail-log" ref={scroll.ref} tabIndex={0} role={logs?.length && !worker && !report ? 'log' : 'region'}
       aria-label={t(id === 'balancer' ? 'workbench.quota' : 'workbench.activity')}
       onScroll={scroll.onScroll}>
+      <HistoryNotice status={historyStatus(logHistory, stepHistory)} />
       {id === 'balancer' ? <Allocation data={quota} activity={providerActivity} />
         : worker ? worker.state === 'running' && <Activity time={worker.at} />
         : report ? report.reply ? <Markdown class="wb-report-text" text={report.reply.text} /> : last !== undefined && <Activity time={last} />
@@ -140,7 +146,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
             <span class="wb-log-icon"><Icon name={entry.message?.from === 'bot' ? 'intake' : 'discord'} /></span>
             <div><time>{format.time.format(entry.at)}</time><p>{conversationText(entry)}</p></div>
           </li>)}</ol>
-        : <EventList rows={task?.rows ?? system?.rows ?? []} settings={settings} detail />}
+        : !logHistory && <EventList rows={task?.rows ?? system?.rows ?? []} settings={settings} detail />}
       {task?.status === 'run' && !worker && !report && last !== undefined && <Activity time={last} />}
     </div>
   </section>

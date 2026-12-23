@@ -448,6 +448,8 @@ export default {
     pairingCancelled: "已取消配对",
     approvalRequired: "需要批准",
     historyGap: "部分事件已不可用，当前显示保留的历史记录。",
+    loadingActivity: "正在加载任务活动记录…",
+    activityFailed: "未能加载全部任务活动记录。",
     loadingHistory: "正在加载历史记录… {count} 条事件",
     operationFailed: "操作失败",
     pairingCodeError: "请输入 16 字符的配对码",

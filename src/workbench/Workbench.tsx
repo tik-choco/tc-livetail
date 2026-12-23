@@ -4,6 +4,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/
 import { useLocale, useT } from '../lib/i18n'
 import { splitRequest } from '../requestParts'
 import type { SendRequest } from '../attachments'
+import { useWatchHistory, type ActivityHistory } from '../hooks/useActivityHistory'
+import { HistoryNotice } from './HistoryNotice'
 import type { Theme, ThemeMode } from '../hooks/useTheme'
 import { ActivityStore, activityType, conversationEntries, isResearchReply, taskConversations } from './activity'
 import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, modelBadge, repositoryRecords, taskById, taskIssues, workbenchData, workbenchMetrics, type Task, type WorkbenchFrame } from './data'
@@ -27,6 +29,7 @@ import './workbench.css'
 
 type WorkbenchProps = {
   frame: WorkbenchFrame
+  history?: ActivityHistory
   theme: Theme
   changeTheme: () => void
   controls: ComponentChildren
@@ -68,7 +71,7 @@ export function Workbench(props: WorkbenchProps) {
 }
 
 function WorkbenchSession(props: WorkbenchProps) {
-  const { frame, requests, connect, theme, changeTheme, notice, plan = emptyPlan, planTransport, planPreview } = props
+  const { frame, history, requests, connect, theme, changeTheme, notice, plan = emptyPlan, planTransport, planPreview } = props
   const t = useT()
   const { locale } = useLocale()
   const [page, setPage] = useState<Page>(() => {
@@ -243,6 +246,11 @@ function WorkbenchSession(props: WorkbenchProps) {
   const shownTask = current ?? active[0] ?? data.tasks[0]
   const detailTask = target && 'task' in target ? taskFor(target.task) : undefined
   const child = target && 'task' in target ? target.child : undefined
+  const graphHistory = useWatchHistory(history, requests.replaying ? [] : active.map(task => task.runId), 'step')
+  const detailRun = detailTask && (!child || 'steps' in child) ? detailTask.runId : undefined
+  const viewedRun = page === 'progress' && view === 'task' ? shownTask?.runId : undefined
+  useWatchHistory(history, [detailRun, viewedRun].filter((id): id is string => id !== undefined), 'step')
+  const logHistory = useWatchHistory(history, detailRun ? [detailRun] : [], 'log')
   const treeTask = detailTask ?? (view === 'task' && current && current.repo === chat.repo && !chat.owner ? current : undefined)
   const detailWorker = detailTask && child && 'worker' in child
     ? activity.workersFor(detailTask.runId).find(({ id }) => id === child.worker) : undefined
@@ -307,6 +315,7 @@ function WorkbenchSession(props: WorkbenchProps) {
       <nav class="wb-views" aria-label={t('workbench.title')}>{views.map((name) =>
         <button key={name} type="button" aria-pressed={view === name} title={t(`workbench.${name}`)}
           aria-label={t(`workbench.${name}`)} onClick={() => setView(name)}><Icon name={name} size={14} />{t(`workbench.${name}`)}</button>)}</nav>
+      {!connect && <HistoryNotice status={view === 'overview' ? graphHistory : viewedRun ? history?.status(viewedRun, 'step') : undefined} />}
       {connect ? <div class="wb-connect">
         <Icon name="overview" size={28} /><h2>{t('workbench.connectionTitle')}</h2>
         <p>{t('workbench.connectionHint')}</p><button type="button" class="wb-approve" title={t('app.connect')} aria-label={t('app.connect')} onClick={connect}><Icon name="connect" /> {t('app.connect')}</button>
@@ -318,6 +327,7 @@ function WorkbenchSession(props: WorkbenchProps) {
       {!connect && view === 'record' && <Records data={data} issues={issues} start={start} end={end} settings={settings} inspect={inspect} />}
       {(detailTask || system) && <Details key={detailWorker?.id ?? (report ? 'report' : detailTask?.key ?? system?.id)} task={detailTask} system={system}
         worker={detailWorker} report={report} settings={settings}
+        logHistory={logHistory} stepHistory={detailRun ? history?.status(detailRun, 'step') : undefined}
         steps={detailTask && activity.stepsFor(detailTask.runId)} showSteps={child && 'steps' in child}
         logs={detailTask && activity.logsFor(detailTask.runId)} workerCount={detailTask && activity.workersFor(detailTask.runId).length}
         messages={systemId === 'discord' ? conversations.entries.filter((entry) => entry.message) : []}
@@ -336,7 +346,7 @@ function WorkbenchSession(props: WorkbenchProps) {
       style={{ '--tree-width': tree.width, '--graph-height': graph.height }}>
       {header}
       {Screen ? <Suspense fallback={null}>
-        <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
+        <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} history={history} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
           send={send} attachments={requests.attachments} openChat={openChat} showTask={showTask} preview={!!planPreview} />
       </Suspense> : progress}
       <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}

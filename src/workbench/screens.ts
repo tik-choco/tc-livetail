@@ -1,3 +1,4 @@
+import type { ActivityHistory } from '../hooks/useActivityHistory'
 import type { AttachmentLimits, SendRequest } from '../attachments'
 import type { Theme } from '../hooks/useTheme'
 import type { ActivityStore } from './activity'
@@ -6,6 +7,7 @@ import type { RequestAccess } from './Requests'
 
 export type ScreenProps = {
   frame: WorkbenchFrame
+  history?: ActivityHistory
   activity: ActivityStore
   tasks: ReadonlyMap<string, Task>
   now: number

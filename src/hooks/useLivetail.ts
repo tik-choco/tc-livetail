@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { SendRequest } from '../attachments'
-import { LiveClient, type PeerCheck } from '../live'
+import { LiveClient, type HistorySource, type PeerCheck } from '../live'
 import { errorKey, type Key } from '../lib/i18n/errors'
 import { parsePairingCode, type Event } from '../protocol'
 import { listPairs, removePair, type Pair } from '../store'
@@ -11,7 +11,7 @@ type Pairing = { phase: 'finding' } | { phase: 'verify'; peer: PeerCheck; decide
 
 interface Options {
   append: (batch: Event[], replayDone: boolean) => void
-  updateView: (settings: unknown, gap: boolean, replaying?: boolean) => void
+  updateView: (settings: unknown, gap: boolean, replaying?: boolean, privateView?: boolean) => void
   finishReplay: () => void
   onPaired: () => void
   resetEvents: () => void
@@ -19,6 +19,7 @@ interface Options {
 
 export function useLivetail({ append, updateView, finishReplay, onPaired, resetEvents }: Options) {
   const [status, setStatus] = useState<Status>({ key: 'status.disconnected' })
+  const [history, setHistory] = useState<HistorySource>()
   const [shared, setShared] = useState(false)
   const [acceptsRequests, setAcceptsRequests] = useState(false)
   const [requestSession, setRequestSession] = useState(0)
@@ -67,11 +68,12 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
       void refreshPairs()
       onPaired()
     },
-    view(settings, cursor, gap, replaying, requests) {
+    view(settings, cursor, gap, replaying, requests, history, privateView) {
       if (stream.current !== undefined && stream.current !== cursor.stream) resetEvents()
       stream.current = cursor.stream
       if (requests !== undefined) setAcceptsRequests(requests)
-      updateView(settings, gap, replaying)
+      if (privateView) setHistory(history)
+      updateView(settings, gap, replaying, privateView)
     },
     events(batch, _, replayDone) {
       append(batch, replayDone)
@@ -92,6 +94,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
     endPairing()
     selected.current = undefined
     stream.current = undefined
+    setHistory(undefined)
     setAcceptsRequests(false)
     setRequestSession((session) => session + 1)
     setShared(true)
@@ -118,6 +121,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
       stream.current = undefined
       pairingActive.current = true
       setPairing({ phase: 'finding' })
+      setHistory(undefined)
       setAcceptsRequests(false)
       setRequestSession((session) => session + 1)
       live.pair(code)
@@ -140,6 +144,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
     endPairing()
     selected.current = pair.did
     stream.current = undefined
+    setHistory(undefined)
     setAcceptsRequests(false)
     setRequestSession((session) => session + 1)
     live.connect(pair)
@@ -155,6 +160,7 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
           setStatus({ key: 'status.pairRemovedLocally' })
         }
         selected.current = undefined
+        setHistory(undefined)
         setRequestSession((session) => session + 1)
         resetView()
       }
@@ -172,11 +178,12 @@ export function useLivetail({ append, updateView, finishReplay, onPaired, resetE
     setRequestSession((session) => session + 1)
     endPairing()
     selected.current = undefined
+    setHistory(undefined)
     setAcceptsRequests(false)
     setStatus({ key: 'status.disconnected' })
   }
 
   const canRequest = !shared && status.key === 'status.connected' && acceptsRequests
-  return { status, pairing, pairs, removing, shared, refreshPairs, startPairing, cancelPairing, connect, connectShared, remove, stop,
+  return { status, history, pairing, pairs, removing, shared, refreshPairs, startPairing, cancelPairing, connect, connectShared, remove, stop,
     canRequest, requestSession, request, attachments: canRequest ? live.attachments : undefined }
 }

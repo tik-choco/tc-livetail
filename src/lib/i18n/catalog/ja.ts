@@ -448,6 +448,8 @@ export default {
     pairingCancelled: "ペアリングをキャンセルしました",
     approvalRequired: "承認が必要です",
     historyGap: "一部のイベントは取得できません。保存されている履歴を表示しています。",
+    loadingActivity: "作業の履歴を読み込み中…",
+    activityFailed: "作業の履歴をすべて読み込めませんでした。",
     loadingHistory: "履歴を読み込み中… {count} 件",
     operationFailed: "操作に失敗しました",
     pairingCodeError: "16 文字のペアリングコードを入力してください",

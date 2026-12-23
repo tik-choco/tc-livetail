@@ -1,3 +1,4 @@
+import { useWatchHistory, type HistoryStatus } from '../../hooks/useActivityHistory'
 import { useMemo, useState } from 'preact/hooks'
 import { useT } from '../../lib/i18n'
 import type { Step } from '../activity'
@@ -63,6 +64,7 @@ export function Review(screen: ScreenProps) {
   const [foldRight, setFoldRight] = useState(false)
   const repo = selected && apps.has(selected) ? selected : initialRepo
   if (selected !== repo) select(repo)
+  useWatchHistory(screen.history, [...apps.values()].map(({ task }) => task.runId), 'step')
   if (!repo) return <div class="wb-empty">{t('review.empty')}</div>
   const steps = (task: Task) => activity.stepsFor(task.runId).filter(s => ['test', 'build', 'lint'].includes(s.kind))
   const { task } = apps.get(repo)!
@@ -70,35 +72,36 @@ export function Review(screen: ScreenProps) {
     <aside class="wb-card rv-list" data-folded={foldLeft || undefined}>
       <PanelHeading side="left" folded={foldLeft} toggle={() => setFoldLeft(!foldLeft)} />
       <div>{[...apps].map(([name, app]) => {
-        const failed = steps(app.task).filter(s => s.state === 'failed').length
+        const history = screen.history?.status(app.task.runId, 'step')
+        const failed = history ? 0 : steps(app.task).filter(s => s.state === 'failed').length
         const record = delivery.get(name)
         const count = record?.pending.size ?? 0
-        const status = failed ? t('review.failed', { count: failed }) : count ? t('review.pending', { count })
+        const status = history ? t(history === 'loading' ? 'status.loadingActivity' : 'status.activityFailed') : failed ? t('review.failed', { count: failed }) : count ? t('review.pending', { count })
           : Number.isFinite(record?.releasedAt) ? t('review.clean') : t('requests.noRecord')
         const title = (app.finished ?? app.task).title
         return <button key={name} title={name + ' · ' + title} aria-pressed={name === repo} onClick={() => select(name)}>
           <strong class="wb-mono wb-ellipsis">{repoName(name)}</strong>
-          <small data-tone={failed ? 'blocked' : count ? 'working' : 'queued'}>{status}</small>
+          <small data-tone={failed || history === 'failed' ? 'blocked' : count ? 'working' : 'queued'}>{status}</small>
           <span class="wb-ellipsis">{title}</span>
         </button>
       })}</div>
       {!foldLeft && <ResizeGrips directions={['e']} minWidth={204} onSize={box => setLeft(box.width)} reset={() => setLeft(268)} />}
     </aside>
     <Application key={repo} repo={repo} task={task} record={records.get(repo)} delivery={delivery.get(repo)}
-      steps={steps(task)} screen={screen} setRight={setRight} folded={foldRight} toggle={() => setFoldRight(!foldRight)} />
+      steps={steps(task)} history={screen.history?.status(task.runId, 'step')} screen={screen} setRight={setRight} folded={foldRight} toggle={() => setFoldRight(!foldRight)} />
   </div>
 }
 
-function Application({ repo, task, record, delivery, steps, screen, setRight, folded, toggle }: {
+function Application({ repo, task, record, delivery, steps, history, screen, setRight, folded, toggle }: {
   repo: string; task: Task; record?: ReviewRecord; screen: ScreenProps; setRight: (value: number) => void
-  delivery?: RepositoryRecord; steps: Step[]; folded: boolean; toggle: () => void
+  delivery?: RepositoryRecord; steps: Step[]; history?: HistoryStatus; folded: boolean; toggle: () => void
 }) {
   const request = useSubmission(screen)
   const current = record?.task === task.runId ? record : undefined
   return <>
     <section class="wb-card rv-center" aria-label={repo}>
       <Preview repo={repo} record={record} demo={screen.preview} request={request} />
-      <Tests key={task.runId} repo={repo} request={request} steps={steps} flows={current?.flows} sample={current === sampleReview} />
+      <Tests key={task.runId} repo={repo} request={request} steps={history ? [] : steps} history={history} flows={current?.flows} sample={current === sampleReview} />
     </section>
     <aside class="wb-card rv-side" data-folded={folded || undefined}>
       <div class="rv-feedback">

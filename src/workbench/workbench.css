@@ -324,6 +324,18 @@
 .workbench .wb-graph:has(~ .wb-detail:not([data-max])) { right: clamp(0px, 100% - 948px, 448px); }
 .workbench .wb-graph[data-moving] { cursor: grabbing; }
 .workbench .wb-graph:focus-visible { outline-offset: -3px; }
+.workbench .wb-center > .wb-history-status {
+  position: absolute;
+  z-index: 2;
+  top: 52px;
+  right: 12px;
+  max-width: calc(100% - 24px);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--c8);
+  color: var(--tv-mu);
+  pointer-events: none;
+}
 .workbench .wb-graph[data-focus] :is(.wb-node, .wb-child-node, .wb-edges path):not([data-near]) { opacity: .25; }
 .workbench .wb-scene { position: absolute; transform-origin: top left; }
 .workbench .wb-scene[data-smooth] { transition: transform 300ms var(--wb-ease); }

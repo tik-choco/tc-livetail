@@ -20,8 +20,12 @@ export interface Signer {
 }
 export interface Proof { key: string; sig: string; mac: string; delegation?: DelegationV1 }
 export interface Frame { seq: number; ciphertext: string }
-export interface Event { at: number; data: Record<string, unknown> }
+export interface Event { at: number; data: Record<string, unknown>; position?: number }
 export interface Cursor { stream: string; cursor: number }
+export const deferredTypes = ['log', 'step'] as const
+export type DeferredType = typeof deferredTypes[number]
+export const replayWindow = 8
+export const historyPending = 4
 export type Wire =
   | { t: 'hello'; key: string }
   | { t: 'response'; key: string; frame: Frame }
@@ -54,7 +58,60 @@ export function streamView(record: Record<string, unknown>, current?: Cursor) {
   const cursor = integer(record.cursor)
   const replayUntil = record.replay_until === undefined ? undefined : integer(record.replay_until)
   if (replayUntil !== undefined && replayUntil < cursor) throw new Error('Invalid replay cursor')
-  return { settings: record.settings, cursor: { stream, cursor }, gap: record.gap, initial: true, replayUntil }
+  const deferredFrom = record.deferred_from === undefined ? undefined : integer(record.deferred_from)
+  if (deferredFrom !== undefined && (replayUntil === undefined || deferredFrom > cursor)) throw new Error('Invalid history bounds')
+  if (record.replay_window !== undefined) {
+    const window = integer(record.replay_window)
+    if (!window || window > replayWindow) throw new Error('Invalid replay window')
+  }
+  return { settings: record.settings, cursor: { stream, cursor }, gap: record.gap, initial: true, replayUntil, deferredFrom }
+}
+
+export function readStreamEvent(input: unknown): Event {
+  const event = object(input)
+  const at = integer(event.at)
+  if (at > 8_640_000_000_000_000) throw new Error('Invalid event time')
+  return { at, data: object(event.data) }
+}
+
+export function streamBatch(record: Record<string, unknown>, after: number, through?: number, deferred = false) {
+  if (record.t !== 'events' || !Array.isArray(record.events) || record.events.length > 64) {
+    throw new Error('Unexpected stream record')
+  }
+  const cursor = integer(record.cursor)
+  const advance = cursor - after
+  const sparse = deferred && through !== undefined
+  if (advance <= 0 || (through !== undefined && cursor > through)
+    || (!sparse && advance > 64) || record.events.length > advance
+    || (deferred && !sparse && record.events.length !== advance)) {
+    throw new Error('Invalid stream cursor')
+  }
+  const events = record.events.map((input: unknown, i: number) => {
+    const event = readStreamEvent(input)
+    if (sparse && deferredTypes.some(type => event.data.type === type)) throw new Error('Unexpected deferred event')
+    if (deferred && !sparse) event.position = after + i + 1
+    return event
+  })
+  return { cursor, events }
+}
+
+export function historyPage(record: Record<string, unknown>, from: number, before: number, task: string, kind: DeferredType) {
+  if (typeof record.gap !== 'boolean' || !Array.isArray(record.events) || record.events.length > 64) {
+    throw new Error('Invalid history page')
+  }
+  let upper = before
+  const events = record.events.map((pair: unknown) => {
+    if (!Array.isArray(pair) || pair.length !== 2) throw new Error('Invalid history entry')
+    const position = integer(pair[0])
+    if (position <= from || position > upper) throw new Error('Invalid history position')
+    upper = position - 1
+    const event = readStreamEvent(pair[1])
+    if (event.data.task !== task || event.data.type !== kind) throw new Error('Invalid history match')
+    return { ...event, position }
+  })
+  const next = record.next === null ? undefined : integer(record.next)
+  if (next !== undefined && (!events.length || next <= from || next > upper)) throw new Error('Invalid history continuation')
+  return { events, next, gap: record.gap }
 }
 export const unsupported = (error: unknown) => error instanceof DOMException && error.name === 'NotSupportedError'
 

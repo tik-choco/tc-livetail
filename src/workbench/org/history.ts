@@ -1,3 +1,4 @@
+import type { ActivityHistory } from '../../hooks/useActivityHistory'
 import type { TimedEvent } from '../../entities'
 import type { ActivityStore } from '../activity'
 import { costOf, eventType, isUsage, milestoneOf, text, workbenchData, workbenchMetrics, type Task, type WorkbenchFrame } from '../data'
@@ -9,7 +10,7 @@ export type Problem = { key: string; name: string; events: Occurrence[] }
 const day = 86_400_000
 const week = day * 7
 
-export function groupIssues(tasks: readonly Task[], activity: ActivityStore, start = -Infinity, end = Infinity) {
+export function groupIssues(tasks: readonly Task[], activity: ActivityStore, start = -Infinity, end = Infinity, history?: ActivityHistory) {
   const groups = new Map<string, Problem>()
   function add(kind: string, name: string, event: Occurrence) {
     if (event.at < start || event.at > end) return
@@ -34,7 +35,7 @@ export function groupIssues(tasks: readonly Task[], activity: ActivityStore, sta
     }
     // A failed check is normal while editing. It is a problem only if the run neither succeeded
     // nor passed a later check of the same kind.
-    if (entity.closed?.outcome === 'succeeded') continue
+    if (entity.closed?.outcome === 'succeeded' || history?.status(runId, 'step')) continue
     const passed = new Set<string>()
     for (const step of activity.stepsFor(runId)) { // Newest first
       // A step belongs to the run. It carries no worker ID.

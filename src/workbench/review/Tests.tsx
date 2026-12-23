@@ -1,3 +1,5 @@
+import type { HistoryStatus } from '../../hooks/useActivityHistory'
+import { HistoryNotice } from '../HistoryNotice'
 import { useState } from 'preact/hooks'
 import { useT } from '../../lib/i18n'
 import { repoPrefix, type Step } from '../activity'
@@ -6,8 +8,8 @@ import { useWorkbenchFormats } from '../presentation'
 import type { Flow } from './record'
 import type { useSubmission } from './submission'
 
-export function Tests({ steps, flows, repo, request, sample }: {
-  steps: Step[]; flows?: Flow[]; repo: string; request: ReturnType<typeof useSubmission>; sample: boolean
+export function Tests({ steps, flows, repo, request, sample, history }: {
+  steps: Step[]; history?: HistoryStatus; flows?: Flow[]; repo: string; request: ReturnType<typeof useSubmission>; sample: boolean
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
@@ -36,6 +38,7 @@ export function Tests({ steps, flows, repo, request, sample }: {
       {!!flows?.length && <button title={toggle} aria-label={toggle} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={open ? 'chevron' : 'right'} /></button>}
     </div>
+    <HistoryNotice status={history} />
     {!flows?.length && <small>E2E · {t('review.missing')}</small>}
     {open && !!flows?.length && <div class="rv-flows">
       {flows.map((flow, i) => {

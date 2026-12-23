@@ -248,6 +248,70 @@ pub struct Attachment {
     pub size: u64,
 }
 
+pub const HISTORY_PENDING: usize = 4;
+pub const REPLAY_WINDOW: usize = 8;
+
+#[derive(Serialize, Deserialize)]
+pub struct Defer {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+impl Defer {
+    pub fn valid(&self) -> bool {
+        valid_history_field(&self.field)
+            && (1..=8).contains(&self.values.len())
+            && self.values.iter().all(|value| valid_history_value(value))
+    }
+
+    pub fn matches(&self, event: &Event) -> bool {
+        event
+            .data
+            .get(&self.field)
+            .and_then(Value::as_str)
+            .is_some_and(|value| self.values.iter().any(|entry| entry == value))
+    }
+}
+
+fn valid_history_field(field: &str) -> bool {
+    (1..=64).contains(&field.len())
+}
+
+fn valid_history_value(value: &str) -> bool {
+    (1..=1024).contains(&value.len())
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct HistoryMatch {
+    pub field: String,
+    pub value: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct HistoryRequest {
+    pub id: String,
+    #[serde(rename = "match")]
+    pub query: HistoryMatch,
+    pub snapshot: u64,
+    pub before: u64,
+    pub deferred_value: Option<String>,
+}
+
+impl HistoryRequest {
+    pub fn valid(&self, defer: &Defer, through: u64) -> bool {
+        self.id.len() <= 64
+            && valid_peer(&self.id)
+            && valid_history_field(&self.query.field)
+            && valid_history_value(&self.query.value)
+            && self.before <= self.snapshot
+            && self.snapshot <= through
+            && self
+                .deferred_value
+                .as_ref()
+                .is_none_or(|value| defer.values.contains(value))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Record {
@@ -264,6 +328,10 @@ pub enum Record {
     Ready {
         stream: Option<String>,
         cursor: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        defer: Option<Defer>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_window: Option<usize>,
     },
     View {
         settings: Value,
@@ -272,6 +340,10 @@ pub enum Record {
         gap: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         replay_until: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deferred_from: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replay_window: Option<usize>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         requests: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,6 +358,13 @@ pub enum Record {
     },
     Ack {
         cursor: u64,
+    },
+    History(HistoryRequest),
+    HistoryPage {
+        id: String,
+        next: Option<u64>,
+        gap: bool,
+        events: Vec<(u64, Event)>,
     },
     Upload {
         id: String,
@@ -541,6 +620,8 @@ mod tests {
                 cursor: 0,
                 gap: false,
                 replay_until: None,
+                deferred_from: None,
+                replay_window: None,
                 requests,
                 attachments: requests.then_some(AttachmentLimits {
                     max_bytes: 42,

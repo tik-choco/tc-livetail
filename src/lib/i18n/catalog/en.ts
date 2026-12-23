@@ -448,6 +448,8 @@ export default {
     pairingCancelled: "Pairing cancelled",
     approvalRequired: "Approval required",
     historyGap: "Some events are no longer available. Showing retained history.",
+    loadingActivity: "Loading activity history…",
+    activityFailed: "Could not load all activity history.",
     loadingHistory: "Loading history… {count} events",
     operationFailed: "Operation failed",
     pairingCodeError: "Enter a 16-character pairing code",

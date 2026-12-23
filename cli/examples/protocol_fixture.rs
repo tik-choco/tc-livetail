@@ -42,6 +42,8 @@ fn print_vectors() -> Result<()> {
             cursor: 3,
             gap: false,
             replay_until: Some(5),
+            deferred_from: None,
+            replay_window: None,
             requests: true,
             attachments: Some(AttachmentLimits {
                 max_bytes: 25 * 1024 * 1024,

@@ -19,7 +19,7 @@ const nonNegative = (value: unknown) => {
   return number !== undefined && number >= 0 ? number : undefined
 }
 
-export type WorkLog = { type: 'log'; at: number; task: string; repo?: string; role: typeof logRoles[number]; text: string; truncated: boolean }
+export type WorkLog = { type: 'log'; at: number; task: string; repo?: string; role: typeof logRoles[number]; text: string; truncated: boolean; position?: number }
 export type Worker = {
   type: 'worker'; at: number; task: string; repo?: string; id: string; n?: number; title?: string
   backend?: typeof backends[number]; model?: string; tier?: string; state: typeof states[number]
@@ -27,7 +27,7 @@ export type Worker = {
 }
 export type Step = {
   type: 'step'; at: number; task: string; repo?: string; id: string
-  kind: typeof stepKinds[number]; detail?: string; state: typeof states[number]; elapsedMs?: number
+  kind: typeof stepKinds[number]; detail?: string; state: typeof states[number]; elapsedMs?: number; position?: number
 }
 export type Message = {
   type: 'message'; at: number; id: string; from: 'user' | 'bot'; text: string
@@ -85,6 +85,8 @@ function requestTitle(text: string) {
 }
 
 const byTime = (a: { at: number }, b: { at: number }) => a.at - b.at
+const byPosition = (a: { at: number; position?: number }, b: { at: number; position?: number }) =>
+  byTime(a, b) || (a.position ?? 0) - (b.position ?? 0)
 const logLimit = 300
 const logTaskLimit = 500
 const noLogs: readonly WorkLog[] = []
@@ -116,18 +118,27 @@ export class ActivityStore {
       } else if (row.type === 'step') {
         let task = this.steps.get(row.task)
         if (!task) this.steps.set(row.task, task = { byId: new Map() })
-        if (row.at < (task.byId.get(row.id)?.at ?? -Infinity)) continue
+        row.position = event.position
+        const previous = task.byId.get(row.id)
+        if (previous && (byPosition(row, previous) < 0 || (row.position !== undefined && row.position === previous.position))) continue
         task.byId.delete(row.id)
         task.byId.set(row.id, row)
         task.newest = undefined
       } else {
+        row.position = event.position
         let taskLogs = logs.get(row.task)
         if (!taskLogs) logs.set(row.task, taskLogs = [])
         taskLogs.push(row)
       }
     }
     for (const [task, rows] of logs) {
-      const combined = [...this.logs.get(task) ?? [], ...rows].sort(byTime).slice(-logLimit)
+      const seen = new Set<number>()
+      const combined = [...this.logs.get(task) ?? [], ...rows].filter(({ position }) => {
+        if (position === undefined) return true
+        if (seen.has(position)) return false
+        seen.add(position)
+        return true
+      }).sort(byPosition).slice(-logLimit)
       this.logs.delete(task)
       this.logs.set(task, combined)
       if (this.logs.size > logTaskLimit) this.logs.delete(this.logs.keys().next().value!)
@@ -141,7 +152,7 @@ export class ActivityStore {
   }
   stepsFor(task: string): readonly Step[] {
     const steps = this.steps.get(task)
-    return steps ? steps.newest ??= [...steps.byId.values()].sort(byTime).reverse() : noSteps
+    return steps ? steps.newest ??= [...steps.byId.values()].sort(byPosition).reverse() : noSteps
   }
   conversation() { return this.thread ??= [...this.messages.values()].sort(byTime) }
   // The Bot names every run after its kind. The opening request tells runs apart.

@@ -27,6 +27,7 @@ class EventLog {
   readonly model: EntityModel
   readonly rows: Event[] = []
   readonly settings: Settings
+  latest?: number
 
   constructor(settings: Settings, rows: readonly Event[] = []) {
     this.settings = settings
@@ -39,8 +40,17 @@ class EventLog {
     const timed = rows.map((event) => ({ event, at: eventTime(event, this.settings) }))
     // Replay batches can contain out-of-order timestamps.
     timed.sort((a, b) => a.at - b.at)
+    const last = timed.at(-1)?.at
+    if (last !== undefined) this.latest = Math.max(this.latest ?? last, last)
     for (const item of timed) this.series.add(item)
     this.model.append(timed)
+  }
+
+  clock(replaying: boolean) {
+    const now = Date.now()
+    if (replaying) return Math.min(now, this.latest ?? now)
+    this.model.expire(now)
+    return now
   }
 }
 
@@ -60,22 +70,22 @@ export function useEvents(demo: boolean) {
   const [replayCount, setReplayCount] = useState<number>()
   const buffer = useRef<Event[]>([])
   const timer = useRef<ReturnType<typeof setTimeout>>()
-  const progressTimer = useRef<ReturnType<typeof setTimeout>>()
+  const progressive = useRef(false)
+  const firstBatch = useRef(false)
   const replayReceived = useRef<number>()
   const inputGeneration = useRef(0)
 
   const clearBuffer = useCallback(() => {
     clearTimeout(timer.current)
-    clearTimeout(progressTimer.current)
     timer.current = undefined
-    progressTimer.current = undefined
     replayReceived.current = undefined
     buffer.current = []
   }, [])
 
   const flush = useCallback((history: boolean) => {
     const recent = buffer.current.slice(-maxEvents)
-    clearBuffer()
+    buffer.current = []
+    timer.current = undefined
     setPlanSnapshot(plan.current.snapshot)
     const current = log.current
     if (current.rows.length + recent.length > maxEvents) {
@@ -85,17 +95,16 @@ export function useEvents(demo: boolean) {
     } else {
       current.add(recent)
     }
-    const now = Date.now()
-    log.current.model.expire(now)
+    const now = log.current.clock(!history && progressive.current && replayReceived.current !== undefined)
     setOpen([...log.current.model.open])
     setEnd(now)
-    if (history) setReplayCount(undefined)
-  }, [clearBuffer])
+    if (history) replayReceived.current = undefined
+    setReplayCount(replayReceived.current)
+  }, [])
 
   const finishReplay = useCallback(() => {
-    if (replayReceived.current === undefined || timer.current !== undefined) return
-    clearTimeout(progressTimer.current)
-    progressTimer.current = undefined
+    if (replayReceived.current === undefined) return
+    clearTimeout(timer.current)
     // Accept the final cursor before projecting the accumulated events.
     timer.current = setTimeout(() => flush(true), 0)
   }, [flush])
@@ -109,17 +118,29 @@ export function useEvents(demo: boolean) {
     if (buffer.current.length > maxEvents + 1_000) buffer.current = buffer.current.slice(-maxEvents)
     if (replayReceived.current !== undefined) {
       replayReceived.current += batch.length
-      if (replayDone) finishReplay()
-      else if (batch.length && timer.current === undefined && progressTimer.current === undefined) {
-        progressTimer.current = setTimeout(() => {
-          progressTimer.current = undefined
-          setReplayCount(replayReceived.current)
-        }, 500)
+      if (replayDone) {
+        finishReplay()
+      } else if (batch.length && timer.current === undefined) {
+        const delay = firstBatch.current ? 0 : 100
+        firstBatch.current = false
+        timer.current = setTimeout(() => {
+          if (progressive.current) flush(false)
+          else {
+            timer.current = undefined
+            setReplayCount(replayReceived.current)
+          }
+        }, progressive.current ? delay : 500)
       }
     } else if (batch.length && timer.current === undefined) {
       timer.current = setTimeout(() => flush(false), 250)
     }
   }, [finishReplay, flush])
+
+  const appendHistory = useCallback((batch: Event[]) => {
+    if (!batch.length) return
+    activity.current.append(batch)
+    if (timer.current === undefined) timer.current = setTimeout(() => flush(false), 100)
+  }, [flush])
 
   const reset = useCallback(() => {
     inputGeneration.current++
@@ -135,7 +156,7 @@ export function useEvents(demo: boolean) {
     setEnd(Date.now())
   }, [clearBuffer])
 
-  const updateView = useCallback((value: unknown, gap: boolean, replaying?: boolean) => {
+  const updateView = useCallback((value: unknown, gap: boolean, replaying?: boolean, privateView?: boolean) => {
     const settings = settingsFrom(value)
     if (gap) {
       activity.current = new ActivityStore()
@@ -145,9 +166,9 @@ export function useEvents(demo: boolean) {
     }
     if (replaying) {
       clearTimeout(timer.current)
-      clearTimeout(progressTimer.current)
       timer.current = undefined
-      progressTimer.current = undefined
+      progressive.current = privateView === true
+      firstBatch.current = true
       replayReceived.current = 0
       setReplayCount(0)
     } else if (gap) {
@@ -156,8 +177,7 @@ export function useEvents(demo: boolean) {
       finishReplay()
     }
     log.current = new EventLog(settings, gap ? [] : log.current.rows)
-    const now = Date.now()
-    log.current.model.expire(now)
+    const now = log.current.clock(progressive.current && replayReceived.current !== undefined)
     setOpen([...log.current.model.open])
     setEnd(now)
   }, [clearBuffer, finishReplay])
@@ -225,6 +245,6 @@ export function useEvents(demo: boolean) {
   }
   return {
     frame: { activity: activity.current, start, end, visible: series.between(start, end), series, model, settings, open },
-    plan: planSnapshot, planSession, windowMs, setWindowMs, hasEvents, notice, replayCount, loadFile, reset, append, updateView, finishReplay,
+    plan: planSnapshot, planSession, windowMs, setWindowMs, hasEvents, notice, replayCount, loadFile, reset, append, appendHistory, updateView, finishReplay,
   }
 }

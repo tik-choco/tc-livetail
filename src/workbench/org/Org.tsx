@@ -1,3 +1,5 @@
+import { useWatchHistory } from '../../hooks/useActivityHistory'
+import { HistoryNotice } from '../HistoryNotice'
 import { useMemo, useState } from 'preact/hooks'
 import { Dialog } from '../../components/Dialog'
 import { useT } from '../../lib/i18n'
@@ -76,7 +78,9 @@ function Workspace({ screen, record, improve, switchTab, requested, markRequeste
   const changes = settingsDiff(fields, edits)
   const save: Operation = { op: 'save', changes }
   const analyses = new Map(record?.issues?.map((issue, index) => [issue.key, { analysis: issue, index }]))
-  const groups = useMemo(() => groupIssues(history.tasks, activity, history.start, history.end), [history, activity])
+  const issueTasks = history.tasks.filter(task => task.entity.closed?.outcome !== 'succeeded').map(task => task.runId)
+  const issueHistory = useWatchHistory(screen.history, issueTasks, 'step', improve)
+  const groups = useMemo(() => groupIssues(history.tasks, activity, history.start, history.end, screen.history), [history, activity, screen.history])
   const requests = new Map(requested)
   const problems = groups
     .filter(p => !hidden.includes(p.key))
@@ -111,7 +115,7 @@ function Workspace({ screen, record, improve, switchTab, requested, markRequeste
       <div role="group" aria-label={t('workbench.orgView')}>
         <button aria-pressed={!improve} onClick={() => switchTab(false)}><Icon name="orgTree" />{t('org.config')}</button>
         <button aria-pressed={improve} onClick={() => switchTab(true)}><Icon name="perSuccess" />{t('org.improve')}
-          {!!open && <b>{open}</b>}</button>
+          {!issueHistory && !!open && <b>{open}</b>}</button>
       </div>
       {improve && !!hidden.length && <button onClick={undo}><Icon name="reply" />{t('org.undo')} ({hidden.length})</button>}
       {!waiting && changes.length > 0 && <>
@@ -121,6 +125,7 @@ function Workspace({ screen, record, improve, switchTab, requested, markRequeste
           onClick={() => setConfirm({ action: save, diff: changes })}>{t('org.save')}</button>
         {!canSave && <small role="alert">{t('org.invalid')}</small>}
       </>}
+      {improve && <HistoryNotice status={issueHistory} />}
       {message && <small role="status">{message}</small>}
       {!improve && !record?.settings && <small>{t('org.settings')} · {t('org.missing')}</small>}
       {!improve && record?.settings && !supports('save') && <small>{t('org.readOnly')}</small>}

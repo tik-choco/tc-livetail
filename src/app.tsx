@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { PairDialog } from './components/PairDialog'
 import { SettingsPanel } from './components/SettingsPanel'
+import { useActivityHistory } from './hooks/useActivityHistory'
 import { useEvents } from './hooks/useEvents'
 import { useLivetail } from './hooks/useLivetail'
 import { useTheme } from './hooks/useTheme'
@@ -86,6 +87,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
     onPaired: closePaired,
     resetEvents: events.reset,
   })
+  const activityHistory = useActivityHistory(live.history, events.appendHistory)
   const requestHistory = useRequestHistory(live.request, live.requestSession)
   const changeMode = useCallback((value: boolean) => {
     setDragging(false)
@@ -196,7 +198,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
         const file = event.dataTransfer?.files[0]
         if (file) void events.loadFile(file)
       }}>
-      <Workbench frame={events.frame} theme={theme} themeMode={mode} changeTheme={cycle}
+      <Workbench frame={events.frame} history={activityHistory} theme={theme} themeMode={mode} changeTheme={cycle}
         controls={controls} connect={offerConnection ? openConnection : undefined} notice={showNotice ? notices : undefined}
         requests={{ ...requestHistory, connected, replaying: events.replayCount !== undefined, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
         plan={events.plan} planSession={events.planSession} planPreview={demo && sample}

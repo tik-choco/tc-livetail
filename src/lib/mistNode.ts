@@ -19,9 +19,14 @@ export function shareTransportOptions(search: string) {
   }
 }
 
+const nodeIdKey = 'tc-livetail:node-id'
+// A host keeps counting its messages to a known node ID. A reloaded page that reuses the ID waits
+// eight seconds for the earlier messages (mistlib before 0.8.0-beta.7), so start each page with a new one.
+try { sessionStorage.removeItem(nodeIdKey) } catch { /* Storage may be unavailable. */ }
+
 configureNode({
   app: APP,
-  nodeIdKey: 'tc-livetail:node-id',
+  nodeIdKey,
   // Transport overrides are a development aid for the smoke check; production builds ignore them.
   config: {
     ...mistSignalingConfig(),

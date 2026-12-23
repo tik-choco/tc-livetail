@@ -3,9 +3,9 @@ import { DELIVERY_RELIABLE, EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED, EVENT
 import { acquireRoom, currentNodeId, ensureMistNode, subscribeRoom } from './lib/mistNode'
 import { errorKey, UiError, type Key } from './lib/i18n/errors'
 import {
-  type Bytes, type Cursor, type Event, type Signer, type Wire, type Channel,
+  type Bytes, type Cursor, type Event, type Signer, type Wire, type Channel, type DeferredType,
   binary, ClientHello, decode, did, encode, fingerprint, integer, maxPlaintext, maxWire, object, pairPsk,
-  parseWire, roomFor, streamView, string, validId, wireBytes,
+  deferredTypes, historyPage, historyPending, parseWire, replayWindow, roomFor, streamBatch, streamView, string, validId, wireBytes,
 } from './protocol'
 import { identity, savePair, type Pair } from './store'
 import { attachmentLimits, createUpload, fileHash, fileInfo, requestFits, type Attachment, type AttachmentLimits } from './attachments'
@@ -23,9 +23,15 @@ interface Callbacks {
   status: (key: Key, reason?: Key) => void
   check: (peer: PeerCheck, decide: (allow: boolean) => void) => void
   paired: (peer: Pair) => void
-  view: (settings: unknown, cursor: Cursor, gap: boolean, replaying?: boolean, requests?: boolean) => void
+  view: (settings: unknown, cursor: Cursor, gap: boolean, replaying?: boolean, requests?: boolean, history?: HistorySource, privateView?: boolean) => void
   events: (events: Event[], cursor: Cursor, replayDone: boolean) => void
   removed: (did: string) => void
+}
+
+export interface HistorySource {
+  from: number
+  through: number
+  page: (task: string, kind: DeferredType, before: number) => Promise<ReturnType<typeof historyPage>>
 }
 
 type Options = { pairing: true } | { pairing: false; pair: Pair; cursor?: Cursor }
@@ -62,6 +68,11 @@ class Attempt {
   private timer?: ReturnType<typeof setTimeout>
   private cursor?: Cursor
   private replayUntil?: number
+  private historySource?: HistorySource
+  private readonly pendingHistory = new Map<string, {
+    parse: (record: Record<string, unknown>) => ReturnType<typeof historyPage>
+    finish: (page?: ReturnType<typeof historyPage>) => void
+  }>()
   private approved = false
   private remoteApproved = false
   private requestsEnabled = false
@@ -103,6 +114,7 @@ class Attempt {
     this.closed = true
     clearTimeout(this.timer)
     this.uploading?.finish(new Error('Host disconnected'))
+    for (const request of this.pendingHistory.values()) request.finish()
     for (const finish of this.pendingRequests.values()) finish(new Error('Host disconnected'))
     this.candidates.clear()
     this.unsubscribe?.()
@@ -186,7 +198,8 @@ class Attempt {
         const details = { did: result.remoteDid, fingerprint: hostFingerprint, browserFingerprint, sas: result.channel.sas }
         if (!this.closed) this.input.callbacks.check(details, (allow) => this.approve(allow))
       } else {
-        await this.send({ t: 'ready', stream: this.input.options.cursor?.stream, cursor: this.input.options.cursor?.cursor })
+        await this.send({ t: 'ready', stream: this.input.options.cursor?.stream, cursor: this.input.options.cursor?.cursor,
+          defer: { field: 'type', values: deferredTypes }, replay_window: replayWindow })
       }
       return
     }
@@ -232,21 +245,41 @@ class Attempt {
       this.uploading?.receive(record)
       return
     }
+    if (record.t === 'history_page') {
+      const id = string(record.id)
+      if (!validId(id) || id.length > 64) throw new Error('Invalid history response ID')
+      const pending = this.pendingHistory.get(id)
+      if (pending) pending.finish(pending.parse(record))
+      return
+    }
     this.deadline(25, 'status.hostUnresponsive')
     const view = streamView(record, this.cursor)
     if (view) {
       const firstView = view.initial && this.cursor === undefined
-      this.cursor = view.cursor
       if (view.initial) {
-        const { replayUntil } = view
+        const previous = this.cursor ?? (this.input.options.pairing ? undefined : this.input.options.cursor)
+        if (previous && !view.gap && (previous.stream !== view.cursor.stream || view.cursor.cursor < previous.cursor)) {
+          throw new Error('Invalid resume cursor')
+        }
+        const { replayUntil, deferredFrom } = view
+        this.historySource = undefined
+        if (deferredFrom !== undefined && replayUntil !== undefined) {
+          const source: HistorySource = {
+            from: deferredFrom, through: replayUntil,
+            page: (task, kind, before) => this.fetchHistory(source, task, kind, before),
+          }
+          this.historySource = source
+        }
+        for (const request of this.pendingHistory.values()) request.finish()
         this.replayUntil = replayUntil !== undefined && replayUntil > view.cursor.cursor ? replayUntil : undefined
       }
+      this.cursor = view.cursor
       if (firstView) {
         this.requestsEnabled = record.requests === true
         if (this.requestsEnabled) this.attachments = attachmentLimits(record.attachments)
       }
       this.input.callbacks.view(view.settings, view.cursor, view.gap, view.initial ? this.replayUntil !== undefined : undefined,
-        firstView ? this.requestsEnabled : undefined)
+        firstView ? this.requestsEnabled : undefined, this.historySource, view.initial ? true : undefined)
       if (view.initial) this.input.callbacks.status('status.connected')
       return
     }
@@ -254,24 +287,39 @@ class Attempt {
       await this.send({ t: 'pong' })
       return
     }
-    if (record.t !== 'events' || !this.cursor || !Array.isArray(record.events) || record.events.length > 64) {
-      throw new Error('Unexpected stream record')
-    }
-    const cursor = integer(record.cursor)
-    if (cursor <= this.cursor.cursor || cursor - this.cursor.cursor > 64 || record.events.length > cursor - this.cursor.cursor) {
-      throw new Error('Invalid stream cursor')
-    }
-    const events = record.events.map((entry: unknown) => {
-      const event = object(entry)
-      const at = integer(event.at)
-      if (at > 8_640_000_000_000_000) throw new Error('Invalid event time')
-      return { at, data: object(event.data) }
-    })
-    this.cursor = { stream: this.cursor.stream, cursor }
-    const replayDone = this.replayUntil !== undefined && cursor >= this.replayUntil
+    if (!this.cursor) throw new Error('Unexpected stream record')
+    const { cursor, events } = streamBatch(record, this.cursor.cursor, this.replayUntil, this.historySource !== undefined)
+    const position = { stream: this.cursor.stream, cursor }
+    const replayDone = cursor === this.replayUntil
+    this.input.callbacks.events(events, position, replayDone)
+    this.cursor = position
     if (replayDone) this.replayUntil = undefined
-    this.input.callbacks.events(events, this.cursor, replayDone)
     await this.send({ t: 'ack', cursor })
+  }
+
+  private fetchHistory(source: HistorySource, task: string, kind: DeferredType, before: number) {
+    if (this.closed || source !== this.historySource || this.pendingHistory.size >= historyPending) {
+      return Promise.reject(new Error('History unavailable'))
+    }
+    if (before === source.from) return Promise.resolve({ events: [], gap: false, next: undefined })
+    const id = crypto.randomUUID()
+    return new Promise<ReturnType<typeof historyPage>>((resolve, reject) => {
+      const finish = (page?: ReturnType<typeof historyPage>) => {
+        clearTimeout(timer)
+        this.pendingHistory.delete(id)
+        if (page) resolve(page)
+        else reject(new Error('History unavailable'))
+      }
+      const timer = setTimeout(() => finish(), requestTimeoutMs)
+      const pending = { parse: (record: Record<string, unknown>) => historyPage(record, source.from, before, task, kind), finish }
+      this.pendingHistory.set(id, pending)
+      this.enqueue(async () => {
+        if (this.pendingHistory.get(id) === pending) {
+          await this.send({ t: 'history', id, match: { field: 'task', value: task },
+            before, snapshot: source.through, deferred_value: kind })
+        }
+      })
+    })
   }
 
   get acceptsRequests() {
@@ -464,13 +512,18 @@ export class LiveClient {
     const callbacks: Callbacks = {
       ...this.callbacks,
       view: (...args) => {
-        cursor = args[1]
         if (current()) {
           this.callbacks.view(...args)
+          cursor = args[1]
           if (args[4] !== undefined) this.reconnected?.(this.attempt)
         }
       },
-      events: (...args) => { cursor = args[1]; if (current()) this.callbacks.events(...args) },
+      events: (...args) => {
+        if (current()) {
+          this.callbacks.events(...args)
+          cursor = args[1]
+        }
+      },
     }
     try {
       const pairing = 'code' in input

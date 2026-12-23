@@ -6,7 +6,8 @@ use crate::{
     net::{Incoming, Node, TransportOverrides},
     protocol::{
         decode, did, fingerprint, generate_code, pair_psk, room, transcript, valid_peer, Channel,
-        Ephemeral, Record, Role, Wire, WireBody,
+        Defer, Ephemeral, HistoryRequest, Record, Role, Wire, WireBody, HISTORY_PENDING,
+        REPLAY_WINDOW,
     },
     share::Share,
     state::{self, now, now_millis, Peer, Peers},
@@ -15,7 +16,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use ed25519_dalek::SigningKey;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, SyncSender, TryRecvError},
     time::{Duration, Instant},
@@ -77,13 +78,82 @@ struct Pending {
     deadline: Instant,
 }
 
+#[derive(Default)]
+struct Delivery {
+    cursor: Option<u64>,
+    awaiting: VecDeque<(u64, Instant)>,
+    snapshot: (u64, u64),
+    deferred_from: u64,
+    defer: Option<Defer>,
+    replay_window: Option<usize>,
+}
+
+impl Delivery {
+    fn negotiate(&mut self, defer: Option<Defer>, replay_window: Option<usize>) -> Result<()> {
+        ensure!(defer.as_ref().is_none_or(Defer::valid), "Invalid deferral");
+        ensure!(replay_window != Some(0), "Invalid replay window");
+        self.defer = defer;
+        self.replay_window = replay_window.map(|limit| limit.min(REPLAY_WINDOW));
+        Ok(())
+    }
+
+    fn sent(&self) -> Option<u64> {
+        self.awaiting
+            .back()
+            .map(|&(cursor, _)| cursor)
+            .or(self.cursor)
+    }
+
+    fn check_deadline(&self, at: Instant) -> Result<()> {
+        ensure!(
+            self.awaiting
+                .front()
+                .is_none_or(|&(_, sent)| at.duration_since(sent) < RESPONSE),
+            "Browser did not acknowledge a batch"
+        );
+        Ok(())
+    }
+
+    fn ack(&mut self, cursor: u64, at: Instant) -> Result<()> {
+        self.check_deadline(at)?;
+        ensure!(
+            self.awaiting
+                .front()
+                .is_some_and(|&(sent, _)| sent == cursor),
+            "Unexpected acknowledgment"
+        );
+        self.awaiting.pop_front();
+        self.cursor = Some(cursor);
+        Ok(())
+    }
+
+    fn batch(&mut self, history: &History, at: Instant) -> Option<Record> {
+        let sent = self.sent()?;
+        let limit = if sent < self.snapshot.1 {
+            self.replay_window.unwrap_or(1)
+        } else {
+            // Wait for the replay to be acknowledged before sending live events.
+            usize::from(self.cursor == Some(sent))
+        };
+        if self.awaiting.len() >= limit {
+            return None;
+        }
+        let record @ Record::Events { cursor, .. } =
+            history.replay_batch(sent, Some(self.snapshot), self.defer.as_ref())?
+        else {
+            return None;
+        };
+        self.awaiting.push_back((cursor, at));
+        Some(record)
+    }
+}
+
 struct Active {
     link: Link,
     attachments: Option<crate::protocol::AttachmentLimits>,
     upload: Option<Upload>,
-    cursor: Option<u64>,
-    awaiting: Option<u64>,
-    cutoff: Option<(u64, u64)>,
+    delivery: Delivery,
+    history_requests: VecDeque<HistoryRequest>,
     updated: Instant,
     ping: bool,
 }
@@ -101,8 +171,10 @@ impl Active {
         let cutoff = now_millis().saturating_sub(config.history_hours * 3_600_000);
         let (cursor, gap) = history.start(stream, cursor, cutoff);
         let replay_until = history.head();
-        self.cursor = Some(cursor);
-        self.cutoff = Some((cutoff, replay_until));
+        let delivery = &mut self.delivery;
+        delivery.cursor = Some(cursor);
+        delivery.snapshot = (cutoff, replay_until);
+        delivery.deferred_from = history.start(None, None, cutoff).0;
         self.link.send(
             node,
             room,
@@ -112,6 +184,8 @@ impl Active {
                 cursor,
                 gap,
                 replay_until: Some(replay_until),
+                deferred_from: delivery.defer.as_ref().map(|_| delivery.deferred_from),
+                replay_window: delivery.replay_window,
                 requests: self.attachments.is_some(),
                 attachments: self.attachments,
             },
@@ -120,29 +194,52 @@ impl Active {
 
     fn tick(&mut self, node: &Node, room: &str, config: &Config, history: &History) -> Result<()> {
         ensure!(self.updated.elapsed() < RESPONSE, "Browser did not respond");
-        let Some(cursor) = self.cursor else {
+        self.delivery.check_deadline(Instant::now())?;
+        let Some(sent) = self.delivery.sent() else {
             return Ok(());
         };
-        if self.awaiting.is_some() || self.ping {
+        if let Some(defer) = &self.delivery.defer {
+            for request in self.history_requests.drain(..) {
+                let reply = if request.snapshot == self.delivery.snapshot.1 {
+                    history.page(
+                        request,
+                        defer,
+                        self.delivery.deferred_from,
+                        self.delivery.snapshot.0,
+                    )
+                } else {
+                    // A gap view may have crossed a request for the previous snapshot.
+                    Record::HistoryPage {
+                        id: request.id,
+                        next: None,
+                        gap: true,
+                        events: Vec::new(),
+                    }
+                };
+                self.link.send(node, room, reply)?;
+            }
+        }
+        if self.ping {
             return Ok(());
         }
-        if cursor < history.oldest_cursor() {
-            return self.view(
-                node,
-                room,
-                config,
-                history,
-                Some(&history.stream),
-                Some(cursor),
-            );
+        if sent < history.oldest_cursor() {
+            if self.delivery.awaiting.is_empty() {
+                return self.view(
+                    node,
+                    room,
+                    config,
+                    history,
+                    Some(&history.stream),
+                    Some(sent),
+                );
+            }
+            return Ok(());
         }
-        if let Some(record @ Record::Events { cursor: sent, .. }) =
-            history.batch(cursor, self.cutoff)
-        {
+        while let Some(record) = self.delivery.batch(history, Instant::now()) {
             self.link.send(node, room, record)?;
-            self.awaiting = Some(sent);
             self.updated = Instant::now();
-        } else if self.updated.elapsed() >= IDLE {
+        }
+        if self.delivery.awaiting.is_empty() && self.updated.elapsed() >= IDLE {
             self.link.send(node, room, Record::Ping)?;
             self.ping = true;
             self.updated = Instant::now();
@@ -671,9 +768,8 @@ impl Service {
                     link,
                     attachments: self.inbox.as_ref().map(|inbox| inbox.store.limits),
                     upload: None,
-                    cursor: None,
-                    awaiting: None,
-                    cutoff: None,
+                    delivery: Delivery::default(),
+                    history_requests: VecDeque::new(),
                     updated: Instant::now(),
                     ping: false,
                 },
@@ -688,18 +784,46 @@ impl Service {
         active: &mut Active,
         frame: crate::protocol::Frame,
     ) -> Result<bool> {
+        ensure!(
+            active.updated.elapsed() < RESPONSE,
+            "Browser did not respond"
+        );
         match active.link.channel.open(frame)? {
-            Record::Ready { stream, cursor } if active.cursor.is_none() => active.view(
-                &self.node,
-                room,
-                &self.config,
-                &self.history,
-                stream.as_deref(),
+            Record::Ready {
+                stream,
                 cursor,
-            )?,
-            Record::Ack { cursor } if active.awaiting == Some(cursor) => {
-                active.cursor = Some(cursor);
-                active.awaiting = None;
+                defer,
+                replay_window,
+            } if active.delivery.cursor.is_none() => {
+                active.delivery.negotiate(defer, replay_window)?;
+                active.view(
+                    &self.node,
+                    room,
+                    &self.config,
+                    &self.history,
+                    stream.as_deref(),
+                    cursor,
+                )?;
+            }
+            Record::Ack { cursor } => active.delivery.ack(cursor, Instant::now())?,
+            Record::History(request) => {
+                let delivery = &active.delivery;
+                ensure!(
+                    delivery
+                        .defer
+                        .as_ref()
+                        .is_some_and(|defer| request.valid(defer, delivery.snapshot.1))
+                        && (request.snapshot < delivery.snapshot.1
+                            || request.before >= delivery.deferred_from)
+                        && active.history_requests.len() < HISTORY_PENDING
+                        && active
+                            .history_requests
+                            .iter()
+                            .all(|pending| pending.id != request.id),
+                    "Invalid history request"
+                );
+                active.history_requests.push_back(request);
+                return Ok(true);
             }
             Record::Pong if active.ping => active.ping = false,
             record @ (Record::Upload { .. } | Record::Chunk { .. }) => {
@@ -769,7 +893,7 @@ impl Service {
                     share.updated_view(Instant::now());
                 }
                 self.active.retain(|room, active| {
-                    active.cursor.is_none()
+                    active.delivery.cursor.is_none()
                         || active
                             .link
                             .send(
@@ -897,6 +1021,213 @@ impl Service {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn negotiates_only_between_new_browsers_and_new_hosts() {
+        use serde::Deserialize;
+        use serde_json::json;
+
+        // The old host knows only these fields on ready.
+        #[derive(Deserialize)]
+        #[serde(tag = "t", rename_all = "snake_case")]
+        enum LegacyRecord {
+            Ready {
+                stream: Option<String>,
+                cursor: Option<u64>,
+            },
+        }
+
+        let mut history = History::new(100);
+        for _ in 0..100 {
+            history.push(crate::protocol::Event {
+                at: 1,
+                data: json!({"f": "v"}),
+            });
+        }
+        for new_browser in [false, true] {
+            let mut ready = json!({"t": "ready", "stream": history.stream, "cursor": 0});
+            if new_browser {
+                ready["defer"] = json!({"field": "f", "values": ["v"]});
+                ready["replay_window"] = json!(8);
+            }
+            for new_host in [false, true] {
+                let (stream, cursor, mut delivery) = if new_host {
+                    let Record::Ready {
+                        stream,
+                        cursor,
+                        defer,
+                        replay_window,
+                    } = serde_json::from_value(ready.clone()).unwrap()
+                    else {
+                        unreachable!()
+                    };
+                    let mut delivery = Delivery::default();
+                    delivery.negotiate(defer, replay_window).unwrap();
+                    (stream, cursor, delivery)
+                } else {
+                    let LegacyRecord::Ready { stream, cursor } =
+                        serde_json::from_value(ready.clone()).unwrap();
+                    (stream, cursor, Delivery::default())
+                };
+                assert_eq!(stream.as_deref(), Some(history.stream.as_str()));
+                assert_eq!(cursor, Some(0));
+                delivery.cursor = cursor;
+                delivery.snapshot = (0, history.head());
+                let at = Instant::now();
+                let Some(Record::Events { cursor, events }) = delivery.batch(&history, at) else {
+                    unreachable!()
+                };
+                if new_browser && new_host {
+                    assert_eq!(delivery.replay_window, Some(8));
+                    assert_eq!(cursor, 100);
+                    assert!(events.is_empty());
+                } else {
+                    assert_eq!(delivery.replay_window, None);
+                    assert_eq!(cursor, 64);
+                    assert_eq!(events.len(), 64);
+                    assert!(delivery.batch(&history, at).is_none());
+                }
+            }
+        }
+        assert!(Delivery::default().negotiate(None, Some(0)).is_err());
+        assert!(Delivery::default()
+            .negotiate(
+                Some(Defer {
+                    field: "f".into(),
+                    values: vec!["x".into(); 9]
+                }),
+                None
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn resumes_at_the_last_applied_batch_after_a_window_disconnect() {
+        let mut history = History::new(20);
+        for i in 0..12 {
+            history.push(crate::protocol::Event {
+                at: 100 + i,
+                data: serde_json::json!({"payload": "x".repeat(9000)}),
+            });
+        }
+        let delivery = || Delivery {
+            cursor: Some(0),
+            snapshot: (0, history.head()),
+            replay_window: Some(REPLAY_WINDOW),
+            ..Delivery::default()
+        };
+        let now = Instant::now();
+        let mut sending = delivery();
+        for expected in 1..=8 {
+            assert!(matches!(sending.batch(&history, now),
+                Some(Record::Events { cursor, .. }) if cursor == expected));
+        }
+        assert!(sending.batch(&history, now).is_none());
+        assert!(sending.ack(2, now).is_err());
+        sending.ack(1, now).unwrap();
+        assert!(sending.ack(2, now + RESPONSE).is_err());
+        assert_eq!(sending.cursor, Some(1));
+
+        // The browser applied batch 2 before transport loss, but its ACK never arrived.
+        let (start, gap) = history.start(Some(&history.stream), Some(2), 0);
+        assert_eq!((start, gap), (2, false));
+        let mut resumed = Delivery {
+            cursor: Some(start),
+            ..delivery()
+        };
+        for expected in 3..=12 {
+            assert!(matches!(resumed.batch(&history, now),
+                Some(Record::Events { cursor, .. }) if cursor == expected));
+            resumed.ack(expected, now).unwrap();
+        }
+        assert!(resumed.batch(&history, now).is_none());
+    }
+
+    #[test]
+    fn measures_initial_replay_with_8800_events() {
+        use crate::protocol::{Event, Wire, WireBody};
+        use serde_json::json;
+
+        let mut history = History::new(10_000);
+        let mut event_bytes = 0;
+        for i in 0..8800 {
+            let retained = (i + 1) * 1300 / 8800 != i * 1300 / 8800;
+            let kind = if retained {
+                "working"
+            } else if i % 2 == 0 {
+                "log"
+            } else {
+                "step"
+            };
+            let mut event = Event {
+                at: 1_800_000_000_000 + i * 9_800,
+                data: json!({"type": kind, "task": format!("run-{}", i % 50), "text": ""}),
+            };
+            let size = if retained { 500 } else { 260 };
+            let base = serde_json::to_vec(&event).unwrap().len();
+            event.data["text"] = json!("x".repeat(size - base));
+            event_bytes += serde_json::to_vec(&event).unwrap().len();
+            history.push(event);
+        }
+        assert_eq!(event_bytes, 2_600_000);
+        for modern in [false, true] {
+            let mut delivery = Delivery {
+                cursor: Some(0),
+                snapshot: (0, history.head()),
+                defer: modern.then(|| Defer {
+                    field: "type".into(),
+                    values: vec!["log".into(), "step".into()],
+                }),
+                replay_window: modern.then_some(REPLAY_WINDOW),
+                ..Delivery::default()
+            };
+            let mut tx = Channel::derive(&[1; 32], &[2; 32], [3; 32], Role::Server);
+            let mut bytes = |record: &Record| {
+                let plaintext = serde_json::to_vec(record).unwrap().len();
+                let wire = Wire::bytes(WireBody::Sealed {
+                    frame: tx.seal(record).unwrap(),
+                })
+                .unwrap()
+                .len();
+                (plaintext, wire)
+            };
+            let (mut plaintext, mut wire) = bytes(&Record::View {
+                cursor: 0,
+                stream: history.stream.clone(),
+                settings: json!({}),
+                gap: false,
+                replay_until: Some(history.head()),
+                deferred_from: modern.then_some(0),
+                replay_window: delivery.replay_window,
+                requests: false,
+                attachments: None,
+            });
+            let now = Instant::now();
+            let (mut flights, mut batches, mut rows) = (0, 0, 0);
+            let mut first = None;
+            while delivery.cursor != Some(history.head()) {
+                flights += 1;
+                while let Some(record) = delivery.batch(&history, now) {
+                    let Record::Events { events, .. } = &record else {
+                        unreachable!()
+                    };
+                    let (plain, sealed) = bytes(&record);
+                    plaintext += plain;
+                    wire += sealed;
+                    batches += 1;
+                    rows += events.len();
+                }
+                first.get_or_insert((plaintext, wire, batches, rows));
+                assert!(!delivery.awaiting.is_empty());
+                while let Some(&(cursor, _)) = delivery.awaiting.front() {
+                    delivery.ack(cursor, now).unwrap();
+                }
+            }
+            assert_eq!(rows, if modern { 1300 } else { 8800 });
+            let (first_plain, first_wire, first_batches, first_rows) = first.unwrap();
+            println!("modern={modern} first_flight={first_plain}B plain/{first_wire}B wire/{first_batches} batches/{first_rows} rows; complete={plaintext}B plain/{wire}B wire/{batches} batches/{flights} RTTs");
+        }
+    }
 
     #[test]
     fn rolls_back_unconfirmed_pairs_on_timeout() {
