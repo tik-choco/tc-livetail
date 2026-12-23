@@ -100,7 +100,7 @@ function Application({ repo, task, record, delivery, steps, history, screen, set
   const current = record?.task === task.runId ? record : undefined
   return <>
     <section class="wb-card rv-center" aria-label={repo}>
-      <Preview repo={repo} record={record} demo={screen.preview} request={request} />
+      <Preview repo={repo} record={record} demo={screen.preview} request={request} unpublished={delivery?.pending.size ?? 0} />
       <Tests key={task.runId} repo={repo} request={request} steps={history ? [] : steps} history={history} flows={current?.flows} sample={current === sampleReview} />
     </section>
     <aside class="wb-card rv-side" data-folded={folded || undefined}>

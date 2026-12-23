@@ -1,6 +1,6 @@
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import contract from '../docs/bot-contract.md?raw'
 import { EntityModel, type TimedEvent } from '../src/entities'
 import { EventSeries } from '../src/event-series'
@@ -9,7 +9,7 @@ import { ActivityStore } from '../src/workbench/activity'
 import { workbenchData } from '../src/workbench/data'
 import { Review } from '../src/workbench/review/Review'
 import { sampleReview } from '../src/workbench/review/demo'
-import { pagesUrl, parseReview, previewCommand, previewUrl, sandboxFor } from '../src/workbench/review/record'
+import { pagesUrl, parseReview, previewCommand, previewUrl, reachable, sandboxFor } from '../src/workbench/review/record'
 import type { ScreenProps } from '../src/workbench/screens'
 
 const now = Date.parse('2026-12-22T00:00:00Z')
@@ -42,8 +42,11 @@ function screen(input?: unknown, task = 'r1') {
 }
 
 const find = (selector: string) => document.querySelector<HTMLElement>(selector)!
+// The address check starts in an effect and finishes in a later render.
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve)) })
 async function click(selector: string) {
   await act(async () => { find(selector).click() })
+  await settle()
 }
 function type(selector: string, value: string) {
   act(() => {
@@ -52,13 +55,35 @@ function type(selector: string, value: string) {
     input.dispatchEvent(new Event('input'))
   })
 }
-afterEach(() => { render(null, document.body); localStorage.clear() })
+const { settings: browser } = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM
+const loading = browser.disableIframePageLoading
+const fetched = vi.fn<typeof fetch>()
+beforeEach(() => {
+  browser.disableIframePageLoading = true
+  fetched.mockReset().mockImplementation(async () => new Response())
+  vi.stubGlobal('fetch', fetched)
+})
+afterEach(() => {
+  render(null, document.body)
+  localStorage.clear()
+  vi.unstubAllGlobals()
+  browser.disableIframePageLoading = loading
+})
+async function show(props: ScreenProps) {
+  await act(async () => { render(<Review {...props} />, document.body) })
+  await settle()
+}
 
 test('URL restrictions and same-origin isolation include sibling Pages projects', () => {
   const url = pagesUrl('acme/site')!
   expect(url).toBe('https://acme.github.io/site/')
-  expect(sandboxFor(url, 'https://acme.github.io')).not.toContain('allow-same-origin')
-  expect(sandboxFor(url, 'https://other.github.io')).toContain('allow-same-origin')
+  const dashboard = 'https://acme.github.io/tc-livetail/?screen=review'
+  expect(sandboxFor(url, dashboard)).not.toContain('allow-same-origin')
+  expect(sandboxFor(url, dashboard, url)).toContain('allow-same-origin')
+  expect(sandboxFor(url + 'other/', dashboard, url)).not.toContain('allow-same-origin')
+  const own = pagesUrl('acme/tc-livetail')!
+  expect(sandboxFor(own, dashboard, own)).not.toContain('allow-same-origin')
+  expect(sandboxFor(url, 'https://other.github.io/')).toContain('allow-same-origin')
   expect(previewUrl('http://127.0.0.1:5173')).toBe('http://127.0.0.1:5173/')
   expect(previewUrl('http://localhost')).toBe('http://localhost/')
   for (const bad of ['//site', 'https://a:b@host', 'http://localhost.site', 'http://127.1', 'http://[::1]',
@@ -84,16 +109,13 @@ test('without repositories there is no preview, placeholder task or release acti
   expect(find('iframe')).toBeNull()
 })
 
-test('real steps, no fabricated E2E or automatic loads, requests use repo routing', async () => {
+test('real steps, no fabricated E2E, requests use repo routing', async () => {
   const props = screen()
   render(<Review {...props} />, document.body)
   expect(document.body.textContent).toContain('1 failed checks')
   expect(document.body.textContent).not.toContain('a41f9')
   expect(find('.rv-flow')).toBeNull()
-  expect(find('iframe')).toBeNull()
-  await click('.rv-switch button:nth-child(2)')
   expect((find('input[type=url]') as HTMLInputElement).value).toBe('https://acme.github.io/site/')
-  expect(find('iframe')).toBeNull()
   expect(find('.rv-toolbar a').getAttribute('rel')).toBe('noopener noreferrer')
   await click('.rv-totals button')
   expect(props.send).toHaveBeenCalledWith('[repo: acme/site]\nRun the tests for this repository and report the results.')
@@ -159,34 +181,56 @@ test('a later snapshot preserves notes and selected files, preview control waits
   expect(find('.rv-toolbar button:first-child').textContent).toContain('Start')
 })
 
-test('opening is explicit for saved addresses and the iframe isolates the dashboard origin', async () => {
-  const { settings } = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM
-  const before = settings.disableIframePageLoading
-  settings.disableIframePageLoading = true
-  try {
-    const props = screen()
-    render(<Review {...props} />, document.body)
-    const url = location.origin + '/another-app/'
-    expect((find('input[type=url]') as HTMLInputElement).value).toBe(pagesUrl(repo))
-    expect(find('iframe')).toBeNull()
-    await click('.rv-switch button:first-child')
-    const start = find('.rv-toolbar button:first-child') as HTMLButtonElement
-    expect(start.disabled).toBe(true)
-    expect(start.title).toContain('requires bot support')
-    type('input[type=url]', url)
-    await click('.rv-toolbar button[type=submit]')
-    const frame = find('iframe') as HTMLIFrameElement
-    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin')
-    expect(frame.referrerPolicy).toBe('no-referrer')
-    expect(frame.src).toBe(url)
-    await click('.rv-switch button:nth-child(2)')
-    expect(find('iframe')).toBeNull()
-    expect((find('input[type=url]') as HTMLInputElement).value).toBe(pagesUrl(repo))
-    render(null, document.body)
-    render(<Review {...props} />, document.body)
-    expect((find('input[type=url]') as HTMLInputElement).value).toBe(url)
-    expect(find('iframe')).toBeNull()
-  } finally {
-    settings.disableIframePageLoading = before
-  }
+test('the published page loads by itself, typed addresses wait for Open and stay isolated', async () => {
+  const props = screen()
+  await show(props)
+  expect((find('iframe') as HTMLIFrameElement).src).toBe(pagesUrl(repo))
+  await click('.rv-switch button:first-child')
+  expect(find('iframe')).toBeNull()
+  const start = find('.rv-toolbar button:first-child') as HTMLButtonElement
+  expect(start.disabled).toBe(true)
+  expect(find('.rv-hint').textContent).toContain('no develop server configured')
+  await click('.rv-hint button')
+  expect((find('iframe') as HTMLIFrameElement).src).toBe(pagesUrl(repo))
+  await click('.rv-switch button:first-child')
+  const typed = location.origin + '/another-app/'
+  type('input[type=url]', typed)
+  expect(find('iframe')).toBeNull()
+  await click('.rv-toolbar button[type=submit]')
+  const frame = find('iframe') as HTMLIFrameElement
+  expect(frame.referrerPolicy).toBe('no-referrer')
+  expect(frame.src).toBe(typed)
+  expect(frame.getAttribute('sandbox')).toBe(sandboxFor(typed, location.href, pagesUrl(repo)))
+  render(null, document.body)
+  await show(props)
+  expect((find('iframe') as HTMLIFrameElement).src).toBe(typed)
+})
+
+test('a missing published page offers to start develop, which appears once it runs', async () => {
+  fetched.mockImplementation(async () => new Response(null, { status: 404 }))
+  const stopped = { ...review, preview: { running: false, url: 'http://127.0.0.1:5173/' } }
+  const props = screen(stopped)
+  await show(props)
+  expect(find('iframe')).toBeNull()
+  expect(find('.rv-hint').textContent).toContain('There is no published page')
+  await click('.rv-hint button')
+  expect(props.send).toHaveBeenCalledWith('{"tcReview":1,"op":"start","repo":"acme/site","rev":1}')
+  expect(find('.rv-hint').textContent).toContain('Waiting for the bot')
+  const running = { ...review, rev: 2, preview: { running: true, url: 'http://127.0.0.1:5173/' } }
+  await show(screen(running))
+  expect((find('iframe') as HTMLIFrameElement).src).toBe('http://127.0.0.1:5173/')
+  await show(screen({ ...running, rev: 3, preview: stopped.preview }))
+  expect(find('iframe')).toBeNull()
+  expect(find('.rv-hint').textContent).toContain('stopped')
+})
+
+test('a running server on another device is explained instead of a blank frame', async () => {
+  fetched.mockRejectedValue(new TypeError('Failed to fetch'))
+  localStorage.setItem('tc-livetail.review.url.' + repo + '.develop', '"http://127.0.0.1:4000/"')
+  await show(screen({ ...review, preview: { running: true, url: 'http://127.0.0.1:5173/' } }))
+  expect((find('input[type=url]') as HTMLInputElement).value).toBe('http://127.0.0.1:5173/')
+  expect(find('iframe')).toBeNull()
+  expect(find('.rv-hint').textContent).toContain('allow local network access')
+  // A blocked check of a public page proves nothing, so the page still loads.
+  expect(await reachable(pagesUrl(repo)!, new AbortController().signal)).toBe(true)
 })

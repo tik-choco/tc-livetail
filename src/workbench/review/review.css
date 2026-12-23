@@ -37,7 +37,8 @@
 }
 .rv-viewport[data-device=tablet] > * { max-width: 768px; border-radius: 16px; }
 .rv-viewport[data-device=phone] > * { max-width: 390px; border-radius: 22px; }
-.rv-hint { display: grid; place-content: center; text-align: center; padding: 8px; }
+.rv-hint { display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 8px; }
+.rv-hint > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .rv-sample { display: flex; flex-direction: column; gap: 14px; overflow: auto; }
 .rv-sample strong { padding: 16px; border-bottom: 1px solid var(--tv-bd); font-size: 16px; }
 .rv-sample span { margin-inline: 14px; border-radius: 12px; background: var(--tv-bg); align-self: start; padding: 10px; }

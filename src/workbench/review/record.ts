@@ -10,9 +10,26 @@ export function previewUrl(value: unknown) {
   } catch { /* Incomplete address. */ }
 }
 
-export function sandboxFor(url: string, origin: string) {
-  return new URL(url).origin === origin ? 'allow-scripts allow-forms allow-popups'
+// Browser storage needs allow-same-origin, and most apps render nothing without it. On the dashboard's
+// own origin only the repository's published page gets it. Other addresses there stay isolated, and so
+// does the dashboard itself, which would otherwise join the stream twice with the same identity.
+export function sandboxFor(url: string, dashboard: string, published?: string) {
+  const own = new URL(dashboard)
+  const trusted = url === published && !own.pathname.startsWith(new URL(url).pathname)
+  return new URL(url).origin === own.origin && !trusted ? 'allow-scripts allow-forms allow-popups'
     : 'allow-scripts allow-same-origin allow-forms allow-popups'
+}
+
+// GitHub Pages allows cross-origin reads, so a missing site is visible as 404. A local server only
+// reveals whether it answers. Any other failure is inconclusive and leaves the page to the iframe.
+export async function reachable(url: string, signal: AbortSignal) {
+  const local = url.startsWith('http:')
+  try {
+    const response = await fetch(url, {
+      method: 'HEAD', mode: local ? 'no-cors' : 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal,
+    })
+    return local || response.status !== 404
+  } catch { return !local }
 }
 
 const repository = (value: unknown): value is string => typeof value === 'string'
