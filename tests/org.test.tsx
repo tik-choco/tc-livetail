@@ -116,6 +116,25 @@ test('issues group by failure label and kind, previous period needs enough histo
   expect(historyFor(frame).days).toHaveLength(0)
 })
 
+test('a run that failed, resumed under the same ID and finished is not reported as a problem', () => {
+  const { frame: { settings } } = screen()
+  function keys(types: string[]) {
+    const model = new EntityModel(settings)
+    const visible = types.map((type, i) => ({ at: now + i, event: { at: now + i, data: {
+      at: new Date(now + i).toISOString(), type, task: 'run', repo: 'owner/app',
+      ...(type === 'failed' ? { failure: { class: 'worker', code: 'execution' } } : {}),
+    } } }))
+    model.append(visible)
+    const { tasks } = workbenchData({ model, settings, open: [...model.open], visible }, model.closed.between(0, Infinity))
+    return groupIssues(tasks, new ActivityStore()).map(g => g.key)
+  }
+  const failed = ['queued', 'started', 'working', 'failed']
+  expect(keys(failed)).toEqual(['task:worker · execution'])
+  expect(keys([...failed, 'queued', 'started', 'working'])).toEqual([])
+  expect(keys([...failed, 'queued', 'started', 'working', 'done'])).toEqual([])
+  expect(keys([...failed, ...failed])).toEqual(['task:worker · execution'])
+})
+
 test('checks that recovered within a run are not reported as problems', () => {
   const { tasks } = screen()
   const source = tasks.get('demo-1')!

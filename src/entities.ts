@@ -37,6 +37,7 @@ export class EntityModel {
   private readonly aliases = new Map<string, Group>()
   private readonly eventAliases = new WeakMap<Event, string>()
   private readonly stages = new Map<string, string>()
+  private readonly firstStage?: string
   private readonly fields: Set<string>
   private readonly expiry?: number
   private readonly deadlines: Deadline[] = []
@@ -48,6 +49,8 @@ export class EntityModel {
     this.settings = settings
     this.fields = new Set(settings.entity.fields)
     this.expiry = settings.entity.expireAfterMinutes && settings.entity.expireAfterMinutes * 60_000
+    // With a single stage, a restart looks the same as a late progress event.
+    if (settings.entity.stages.length > 1) this.firstStage = settings.entity.stages[0].name
     for (const { name, on } of settings.entity.stages) {
       for (const type of on) if (!this.stages.has(type)) this.stages.set(type, name)
     }
@@ -184,6 +187,12 @@ export class EntityModel {
       entity.expired = undefined
       entity.current = entity.visits.at(-1)!
       entity.current.end = undefined
+    }
+    // A run that did not succeed can be resumed under its own ID. It then starts over from the first stage.
+    if (entity.closed && entity.closed.outcome !== 'succeeded' && !outcome && stage && stage === this.firstStage) {
+      this.closed.remove(entity)
+      entity.closed = undefined
+      entity.expired = undefined
     }
     if (entity.closed || (!stage && !outcome)) return
     if (outcome) {

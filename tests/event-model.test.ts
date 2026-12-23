@@ -92,6 +92,40 @@ test.each([['finish', 'succeeded'], ['fail', 'failed'], ['pause', 'parked']])('c
   expect(entity.label).toBe('Release')
 })
 
+test('reopens a run that did not succeed when it returns to the first stage', () => {
+  const rows = [[1_000, 'enqueue'], [2_000, 'start'], [3_000, 'fail'], [6_000, 'enqueue'], [7_000, 'start'], [9_000, 'finish']] as const
+  const model = new EntityModel(settings)
+  for (const [time, kind] of rows.slice(0, 4)) ingest(model, event(time, { kind, run: 'job' }))
+  expect(model.closed.between(0, 10_000)).toEqual([])
+  expect([...model.open][0].current).toEqual({ stage: 'queued', start: 6_000 })
+  for (const [time, kind] of rows.slice(4)) ingest(model, event(time, { kind, run: 'job' }))
+  // Records that arrive out of order give the same result.
+  const reversed = new EntityModel(settings)
+  for (const [time, kind] of rows.toReversed()) ingest(reversed, event(time, { kind, run: 'job' }))
+  for (const { open, closed } of [model, reversed]) {
+    expect(open.size).toBe(0)
+    const [entity, ...others] = closed.between(0, 10_000)
+    expect(others).toEqual([])
+    expect(entity.closed).toEqual({ at: 9_000, outcome: 'succeeded' })
+    expect(entity.visits).toEqual([
+      { stage: 'queued', start: 1_000, end: 2_000 },
+      { stage: 'running', start: 2_000, end: 3_000 },
+      { stage: 'queued', start: 6_000, end: 7_000 },
+      { stage: 'running', start: 7_000, end: 9_000 },
+    ])
+  }
+  ingest(model, event(9_500, { kind: 'enqueue', run: 'job' }))
+  expect(model.open.size).toBe(0)
+})
+
+test('a late progress event does not reopen a run when only one stage is configured', () => {
+  const single = settingsFrom({ entity: { id: ['run'], stages: [{ name: 'running', on: ['start', 'heartbeat'] }], done: { failed: ['fail'] } } })
+  const model = new EntityModel(single)
+  model.append(['start', 'fail', 'heartbeat'].map((type, i) => ({ at: i + 1, event: event(i + 1, { type, run: 'job' }) })))
+  expect(model.open.size).toBe(0)
+  expect(model.closed.between(0, 10)[0].closed).toEqual({ at: 2, outcome: 'failed' })
+})
+
 test('adapts legacy keys to entity settings', () => {
   const legacy = settingsFrom({
     typeField: 'kind', groupBy: 'service', duration: { start: 'begin', end: ['end', 'error'], idField: 'task' },
