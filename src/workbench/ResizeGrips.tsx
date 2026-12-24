@@ -10,6 +10,8 @@ type GripProps = {
   minWidth?: number
   minHeight?: number
   floating?: boolean
+  /** Space a floating window leaves below itself, 82px for the round chat button by default. */
+  clearance?: number
   onSize: (box: Box, edge: Edge) => void
   reset: () => void
 }
@@ -18,7 +20,7 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(0, Math.round(max)), Math.max(min, Math.round(value)))
 }
 
-export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 220, floating, onSize, reset }: GripProps) {
+export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 220, floating, clearance = 82, onSize, reset }: GripProps) {
   const t = useT()
   const first = useRef<HTMLDivElement>(null)
   const drag = useRef<{ edge: Edge; x: number; y: number; box: Box }>()
@@ -43,7 +45,7 @@ export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 22
       next.width = clamp(width - dx, minWidth, floating ? x + width : 1200)
       next.x += width - next.width
     }
-    if (edge.includes('s')) next.height = clamp(height + dy, minHeight, floating ? innerHeight - 82 - y : 2000)
+    if (edge.includes('s')) next.height = clamp(height + dy, minHeight, floating ? innerHeight - clearance - y : 2000)
     if (edge.includes('n')) {
       next.height = clamp(height - dy, minHeight, floating ? y + height : 2000)
       next.y += height - next.height

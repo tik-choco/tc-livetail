@@ -180,6 +180,8 @@ export default {
     resetLayout: "配置を元に戻す",
     allClosed: "すべてのパネルを閉じています。",
     detailPanel: "詳細",
+    dockChat: "チャットをパネルとして組み込む",
+    floatChat: "チャットをオーバーレイで表示",
     resizeWidth: "左右キーで幅を変更、ダブルクリックでリセット",
     resizeHeight: "上下キーで高さを変更、ダブルクリックでリセット",
     observed: "実行中のタスクと worker の内訳",

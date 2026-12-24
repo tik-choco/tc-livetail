@@ -60,7 +60,7 @@ const quick = [
 ] as const satisfies readonly [string, IconName, string][]
 
 export const Requests = memo(function Requests({ access, session, attachments, connected, replaying, send, entries,
-  messages = [], tasks, settings, inspect, chat, openChat, history, records, open = true, toggle, previewRepo, pane }: RequestProps & {
+  messages = [], tasks, settings, inspect, chat, openChat, history, records, open = true, toggle, previewRepo, pane, dock, clearance }: RequestProps & {
   messages?: readonly Message[]
   tasks?: ReadonlyMap<string, Task>
   settings?: EntitySettings
@@ -70,7 +70,10 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   previewRepo?: (repo: string) => void
   open?: boolean
   toggle?: (open: boolean) => void
+  /** Set while the chat is docked among the panels. Without it the chat floats. */
   pane?: Pane
+  dock?: (docked: boolean) => void
+  clearance?: number
   chat?: ChatTarget
   openChat?: (target: ChatTarget) => void
 }) {
@@ -82,7 +85,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
     toggle?.(false)
     button.current?.focus({ preventScroll: true })
   }, [toggle])
-  const floating = useFloatingWindow(close, open && !!toggle)
+  const floating = useFloatingWindow(close, open && !!toggle, clearance)
   const { windowRef, handle, style, grips } = floating
   const { maximized, toggleMax } = pane ?? floating
   useLayoutEffect(() => {
@@ -219,6 +222,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   </RequestForm>
   if (!toggle) return form
   const label = t(open ? 'requests.closeChat' : 'requests.openChat')
+  const dockLabel = t(pane ? 'workbench.floatChat' : 'workbench.dockChat')
   const maxLabel = t(maximized ? 'workbench.restore' : 'workbench.maximize')
   return <>
     <button type="button" class="wb-chat-toggle" ref={button} aria-expanded={open} aria-controls="wb-chat"
@@ -233,6 +237,9 @@ export const Requests = memo(function Requests({ access, session, attachments, c
       <header {...(pane?.header
         ?? { ...handle, role: 'group', title: t('plan.moveWindow'), 'aria-label': t('plan.moveWindow'), tabIndex: maximized ? undefined : 0 })}>
         {!pane && <Icon name="grip" />}<strong>{t('requests.thread')}</strong>
+        {dock && <button type="button" class="wb-chat-dock" onClick={() => dock(!pane)} title={dockLabel} aria-label={dockLabel}>
+          <Icon name={pane ? 'overlay' : 'dock'} />
+        </button>}
         <button type="button" onClick={toggleMax} title={maxLabel} aria-label={maxLabel} aria-pressed={maximized}>
           <Icon name={maximized ? 'restore' : 'maximize'} />
         </button>

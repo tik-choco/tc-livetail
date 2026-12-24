@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 
-export function useFloatingWindow(close: () => void, active = true) {
+export function useFloatingWindow(close: () => void, active = true, clearance?: number) {
   const windowRef = useRef<HTMLElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number; width?: number; height?: number }>()
   const [maximized, setMaximized] = useState(false)
@@ -54,7 +54,7 @@ export function useFloatingWindow(close: () => void, active = true) {
     },
   }
   return { windowRef, handle, maximized, toggleMax: () => setMaximized(!maximized),
-    grips: { floating: true, onSize: setPosition, reset: () => {
+    grips: { floating: true, clearance, onSize: setPosition, reset: () => {
       if (position) setPosition({ x: position.x, y: position.y })
     } },
     style: position && !maximized ? {

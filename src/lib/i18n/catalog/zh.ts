@@ -180,6 +180,8 @@ export default {
     resetLayout: "恢复默认布局",
     allClosed: "所有面板均已关闭。",
     detailPanel: "详情",
+    dockChat: "将聊天嵌入为面板",
+    floatChat: "以浮动窗口显示聊天",
     resizeWidth: "用左右键调整宽度，双击重置",
     resizeHeight: "用上下键调整高度，双击重置",
     observed: "按智能体和模型统计运行中的任务和 worker",

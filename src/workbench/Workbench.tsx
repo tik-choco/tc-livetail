@@ -12,7 +12,7 @@ import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, mode
 import type { ChatTarget } from './ChatTabs'
 import type { ScreenProps } from './screens'
 import { Menu } from './Menu'
-import { narrow, usePanelLayout, usePanels } from './Panels'
+import { narrow, useNarrow, usePanelLayout, usePanels } from './Panels'
 import { Details } from './Details'
 import { Icon, type IconName } from './Icon'
 import { Overview, type InspectChild, type SystemNode } from './Overview'
@@ -86,6 +86,11 @@ function WorkbenchSession(props: WorkbenchProps) {
   const [chatOpen, setChatOpen] = useState(false)
   const layout = usePanelLayout()
   const { reveal } = layout
+  // A narrow screen shows one panel at a time, so the chat always takes that place there.
+  const single = useNarrow()
+  const chatDocked = page === 'progress' && (single || !!layout.docked)
+  const chatFloats = useRef(!chatDocked)
+  useLayoutEffect(() => { chatFloats.current = !chatDocked })
   const [panel, setPanel] = useState<typeof panels[number][0]>('center')
   const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: requests.send })
   const [reviewRepo, setReviewRepo] = useState<string>()
@@ -213,7 +218,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   function selectChat(target: ChatTarget) {
     setChat(target)
     setChatOpen(true)
-    reveal('chat')
+    if (chatDocked) reveal('chat')
   }
   function openChat(target: ChatTarget = {}) {
     const thread = target.task && conversations.threads.get(conversations.rootOf(target.task))
@@ -307,17 +312,19 @@ function WorkbenchSession(props: WorkbenchProps) {
     const covered = detailShown.current && narrow()
     if (covered) setTarget(undefined)
     setChatOpen(open || covered)
-    if (open) reveal('chat')
+    if (open && !chatFloats.current) reveal('chat')
   }, [reveal])
   const names = {
     tasks: t('workbench.tasksTitle'), main: t('workbench.mainPanel'), quota: t('workbench.quota'),
     host: t('workbench.host'), detail: t('workbench.detailPanel'), chat: t('requests.thread'),
   }
-  const { panes, overlay, live } = usePanels(layout, {
+  const { panes, boxes, overlay, live } = usePanels(layout, {
     tasks: !layout.closed.includes('tasks'), main: !layout.closed.includes('main'),
     quota: !!telemetry.quota && !layout.closed.includes('quota'), host: !!telemetry.host && !layout.closed.includes('host'),
-    detail: detailOpen, chat: page === 'progress' && chatOpen,
+    detail: detailOpen, chat: chatDocked && chatOpen,
   }, names)
+  // Until it is moved, a floating chat opens beside details on the right instead of over them.
+  const besideDetail = page === 'progress' && !chatDocked && !layout.maximized && boxes.detail && boxes.detail.x > .4 ? 1 - boxes.detail.x : undefined
   const layoutMenu = <Menu id="layout" icon="dock" label={t('workbench.layout')} compact stay>
     {(['tasks', 'main', 'quota', 'host'] as const).map((id) => (id === 'quota' || id === 'host' ? telemetry[id] : true) &&
       <label key={id}><input type="checkbox" checked={!layout.closed.includes(id)}
@@ -379,7 +386,8 @@ function WorkbenchSession(props: WorkbenchProps) {
   </>
   return <>
     <div class="workbench" data-theme={theme} hidden={planning} data-screen={page}
-      data-panel={shownPanel} data-side={sideOpen || undefined} data-live={live || undefined}>
+      data-panel={shownPanel} data-side={sideOpen || undefined} data-live={live || undefined}
+      style={besideDetail === undefined ? undefined : { '--beside': besideDetail }}>
       {header}
       {Screen ? <Suspense fallback={null}>
         <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} history={history} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
@@ -401,7 +409,8 @@ function WorkbenchSession(props: WorkbenchProps) {
             close()
           })} />}
         <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}
-          inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={toggleChat} pane={page === 'progress' ? panes.chat : undefined}
+          inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={toggleChat} pane={chatDocked ? panes.chat : undefined}
+          dock={page === 'progress' && !single ? layout.dock : undefined} clearance={page === 'progress' ? 8 : undefined}
           chat={chat} openChat={selectChat} history={conversations} records={records}
           previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
       </div>

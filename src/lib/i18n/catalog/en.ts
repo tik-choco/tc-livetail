@@ -180,6 +180,8 @@ export default {
     resetLayout: "Reset layout",
     allClosed: "All panels are closed.",
     detailPanel: "Details",
+    dockChat: "Dock chat as a panel",
+    floatChat: "Show chat as an overlay",
     resizeWidth: "Resize width with arrow keys. Double-click to reset.",
     resizeHeight: "Resize height with arrow keys. Double-click to reset.",
     observed: "Running tasks and workers by agent and model",

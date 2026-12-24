@@ -958,8 +958,8 @@
   --chat-height: min(var(--wb-height, 640px), calc(100dvh - 90px));
   position: fixed; z-index: 22; display: flex; flex-direction: column; overflow: hidden;
   width: var(--chat-width); height: var(--chat-height);
-  left: clamp(0px, var(--wb-x, calc(100% - var(--chat-width) - 24px)), calc(100% - var(--chat-width)));
-  top: clamp(0px, var(--wb-y, calc(100dvh - var(--chat-height) - 92px)), calc(100dvh - var(--chat-height) - 82px));
+  left: clamp(0px, var(--wb-x, calc(100% - var(--chat-width) - var(--chat-right, 24px))), calc(100% - var(--chat-width)));
+  top: clamp(0px, var(--wb-y, calc(100dvh - var(--chat-height) - var(--chat-clearance, 82px) - 10px)), calc(100dvh - var(--chat-height) - var(--chat-clearance, 82px)));
   background: var(--tv-bg); border: 1px solid var(--tv-bd); border-radius: 14px;
   box-shadow: 0 16px 40px #0005; animation: wb-pop 280ms var(--wb-ease) both;
 }
@@ -1049,7 +1049,14 @@
   grid-template: "header" auto "area" minmax(0, 1fr) / minmax(0, 1fr);
 }
 .workbench[data-screen="progress"] .wb-header { padding-right: 50px; }
-.workbench[data-screen="progress"] .wb-chat-window {
+/* The chat button is in the header here. 26px is the padding of the screen less one gap. */
+.workbench[data-screen="progress"] .wb-chat-window:not([data-pane]) { --chat-clearance: 8px; }
+.workbench[data-screen="progress"][style*="--beside"] .wb-chat-window:not([data-pane]) {
+  --chat-right: calc(var(--beside) * (100% - 26px) + 20px);
+}
+.workbench[data-screen="progress"] .wb-chat-window[data-max]:not([data-pane]) { inset: 16px; }
+/* :where() lets the box of a docked chat, set with the other panels below, win. */
+.workbench[data-screen="progress"] .wb-chat-window:where([data-pane]) {
   position: relative; inset: auto; z-index: auto; flex: 1 1 0; width: auto; height: auto; min-width: 0; min-height: 0;
   border-radius: 12px; box-shadow: none; animation-name: wb-in;
 }

@@ -16,6 +16,7 @@ const paths = {
   left: 'M10.5 3.5 L6 8 L10.5 12.5',
   grip: 'M6 4h.1 M10 4h.1 M6 8h.1 M10 8h.1 M6 12h.1 M10 12h.1',
   dock: 'M2.5 3.5 H13.5 V12.5 H2.5 Z M6 3.5 V12.5',
+  overlay: 'M2.5 3.5 H13.5 V12.5 H2.5 Z M8 12.5 V8 H13.5',
   eye: 'M1 8 Q8 -2 15 8 Q8 18 1 8 Z M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
   orgTree: 'M6 2 H10 V5 H6 Z M8 5 V8 M3.5 11 V8 H12.5 V11 M1.5 11 H5.5 V14 H1.5 Z M10.5 11 H14.5 V14 H10.5 Z',
   reply: 'M6 3 L2 7 L6 11 M2 7 H8 Q14 7 14 13',

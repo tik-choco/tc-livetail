@@ -10,19 +10,32 @@ const gap = 14
 const arrows: Record<string, Side | undefined> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
 // Matches the media query that shows one panel at a time in workbench.css.
-export const narrow = () => matchMedia('(max-width: 850px), (max-height: 520px)').matches
+const narrowQuery = '(max-width: 850px), (max-height: 520px)'
+export const narrow = () => matchMedia(narrowQuery).matches
+
+export function useNarrow() {
+  const [matches, setMatches] = useState(narrow)
+  useEffect(() => {
+    const media = matchMedia(narrowQuery)
+    const update = () => setMatches(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return matches
+}
 
 export function usePanelLayout() {
   const [state, setState] = useState<PanelLayout & { maximized?: PanelId }>(() => {
     try { return parseLayout(localStorage.getItem(storageKey)) } catch { return defaultLayout }
   })
-  const { tree, closed } = state
+  const { tree, closed, docked } = state
   useEffect(() => {
     try {
-      if (tree === defaultLayout.tree && !closed.length) localStorage.removeItem(storageKey)
-      else localStorage.setItem(storageKey, JSON.stringify({ tree, closed }))
+      if (tree === defaultLayout.tree && !closed.length && !docked) localStorage.removeItem(storageKey)
+      else localStorage.setItem(storageKey, JSON.stringify({ tree, closed, docked }))
     } catch { /* Storage may be unavailable. */ }
-  }, [tree, closed])
+  }, [tree, closed, docked])
   const actions = useMemo(() => ({
     setTree: (change: (tree: LayoutNode) => LayoutNode) => setState((current) => ({ ...current, tree: change(current.tree) })),
     /** Opens a panel and brings it out from behind a maximized one. */
@@ -33,6 +46,8 @@ export function usePanelLayout() {
     }),
     hide: (id: PanelId) => setState((current) => ({ ...current, closed: [...current.closed.filter((other) => other !== id), id] })),
     maximize: (id?: PanelId) => setState((current) => ({ ...current, maximized: current.maximized === id ? undefined : id })),
+    /** Docks the chat among the panels, in front of a maximized one, or lets it float over them. */
+    dock: (docked: boolean) => setState((current) => ({ ...current, docked: docked || undefined, maximized: undefined })),
     reset: () => setState(defaultLayout),
   }), [])
   return { ...state, ...actions }
@@ -204,5 +219,5 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Recor
     {drop && <div class="wb-drop" style={boxStyle(drop.box)} aria-hidden="true">
       <span>{t(drop.action === 'swap' ? 'workbench.dropSwap' : 'workbench.dropHere')}</span></div>}
   </>
-  return { panes, overlay, live: !!preview }
+  return { panes, boxes, overlay, live: !!preview }
 }

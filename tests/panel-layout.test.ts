@@ -59,7 +59,7 @@ test('finds drop targets and neighbors', () => {
 })
 
 test('restores a saved layout and falls back when it is damaged', () => {
-  const saved = { tree: movePanel(tree, 'chat', { at: 'tasks', action: 'top' }), closed: ['host'] }
+  const saved = { tree: movePanel(tree, 'chat', { at: 'tasks', action: 'top' }), closed: ['host'], docked: true }
   expect(parseLayout(JSON.stringify(saved))).toEqual(saved)
   for (const raw of [null, '{', '{"tree":{"id":"main"}}', JSON.stringify({ tree: { dir: 'row', ratio: .5, a: tree, b: tree } }),
     JSON.stringify({ tree: { ...tree, ratio: 4 } })]) expect(parseLayout(raw)).toBe(defaultLayout)

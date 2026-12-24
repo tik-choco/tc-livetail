@@ -9,7 +9,11 @@ export type Size = { w: number; h: number }
 export type Sash = { path: string; dir: Direction; box: Box; ratio: number; min: number; max: number }
 export type Drop = { at: PanelId; action: 'swap' | Side; box: Box }
 /** Every panel keeps its place in the tree, so one that is hidden comes back where it was. */
-export type PanelLayout = { tree: LayoutNode; closed: readonly PanelId[] }
+export type PanelLayout = {
+  tree: LayoutNode; closed: readonly PanelId[]
+  /** The chat floats over the panels unless it is docked among them. */
+  docked?: boolean
+}
 export type Boxes = Partial<Record<PanelId, Box>>
 
 export const defaultLayout: PanelLayout = {
@@ -157,6 +161,7 @@ export function parseLayout(raw: string | null): PanelLayout {
   try {
     const value = JSON.parse(raw ?? '')
     const tree = parse(value.tree)
-    return seen.size === panelIds.length ? { tree, closed: Array.isArray(value.closed) ? value.closed.filter(isId) : [] } : defaultLayout
+    if (seen.size !== panelIds.length) return defaultLayout
+    return { tree, closed: Array.isArray(value.closed) ? value.closed.filter(isId) : [], docked: value.docked === true || undefined }
   } catch { return defaultLayout }
 }

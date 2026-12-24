@@ -1072,9 +1072,9 @@ test('counts new bot messages by ID across tabs and restores focus when Escape c
   await toggleChat()
   expect(document.activeElement).toBe(tab('All'))
   expect(document.querySelector('.wb-unread')).toBeNull()
-  expect(chatWindow().querySelector('[role=separator]')).toBeNull()
-  expect(chatWindow().querySelector('[aria-label="Move window with arrow keys"]')).toBeNull()
-  const max = chatWindow().querySelector<HTMLButtonElement>('header button')!
+  expect(chatWindow().querySelector('.wb-resize')).not.toBeNull()
+  expect(chatWindow().querySelector('[aria-label="Move window with arrow keys"]')).not.toBeNull()
+  const max = chatWindow().querySelector<HTMLButtonElement>('header [aria-label=Maximize]')!
   max.click()
   await vi.waitFor(() => expect(chatWindow().hasAttribute('data-max')).toBe(true))
   expect(chatWindow().querySelector('.wb-resize')).toBeNull()
@@ -1198,6 +1198,48 @@ test('moves, resizes, closes and restores panels, and remembers the layout', asy
   await vi.waitFor(() => expect(saved()).toBeNull())
   expect(x('tasks')).toBeLessThan(x('main'))
   expect(pane('host').hasAttribute('data-closed')).toBe(false)
+})
+
+test('chat floats over the panels until it is docked, keeps its draft, and remembers the choice', async () => {
+  const frame = frameFor(workbenchDemoEvents(now), workbenchDemoView)
+  const dock = () => chatWindow().querySelector<HTMLButtonElement>('.wb-chat-dock')!
+  const isDocked = () => chatWindow().getAttribute('data-pane') === 'chat'
+  const maximizeMain = async () => {
+    document.querySelector<HTMLButtonElement>('[data-pane=main] [aria-label=Maximize]')!.click()
+    await vi.waitFor(() => expect(document.querySelector('[data-pane=main][data-max]')).not.toBeNull())
+  }
+  mountWorkbench(frame)
+  await maximizeMain()
+  await toggleChat()
+  expect(isDocked()).toBe(false)
+  expect(chatWindow().querySelector('.wb-resize')).not.toBeNull()
+  expect(document.querySelector('[data-pane=main][data-max]')).not.toBeNull()
+  const input = chatWindow().querySelector('textarea')!
+  expect(dock().getAttribute('aria-label')).toBe('Dock chat as a panel')
+  dock().click()
+  await vi.waitFor(() => expect(isDocked()).toBe(true))
+  expect(document.querySelector('[data-pane=main][data-max]')).toBeNull()
+  expect(chatWindow().hasAttribute('data-closed')).toBe(false)
+  expect(chatWindow().querySelector('.wb-resize')).toBeNull()
+  expect(chatWindow().querySelector('textarea')).toBe(input)
+  render(null, document.body)
+  mountWorkbench(frame)
+  await toggleChat()
+  expect(isDocked()).toBe(true)
+  dock().click()
+  await vi.waitFor(() => expect(isDocked()).toBe(false))
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem('tc-livetail.panel.layout')!)).not.toHaveProperty('docked'))
+})
+
+test('a narrow screen shows chat in place of a panel without offering to dock it', async () => {
+  const media = vi.spyOn(window, 'matchMedia')
+    .mockImplementation(() => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList)
+  try {
+    mountWorkbench(frameFor(workbenchDemoEvents(now), workbenchDemoView))
+    await toggleChat()
+    expect(chatWindow().getAttribute('data-pane')).toBe('chat')
+    expect(chatWindow().querySelector('.wb-chat-dock')).toBeNull()
+  } finally { media.mockRestore() }
 })
 
 test('details and chat share one side panel, and only one shows where the screen is narrow', async () => {
