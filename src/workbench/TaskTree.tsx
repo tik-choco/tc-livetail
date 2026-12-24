@@ -1,6 +1,6 @@
 import { memo } from 'preact/compat'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { ResizeGrips, type usePanelSize } from './ResizeGrips'
+import { useMemo, useState } from 'preact/hooks'
+import type { Pane } from './Panels'
 import { useT } from '../lib/i18n'
 import type { EntitySettings } from '../view'
 import type { Worker } from './activity'
@@ -11,27 +11,8 @@ import { phaseLabel, repoName, taskElapsed, taskIcon, useWorkbenchFormats, worke
 
 const filters = ['all', 'run', 'wait', 'end'] as const
 
-const dockKey = 'tc-livetail.panel.dock'
-export function useTaskDock() {
-  const [state, setState] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(dockKey) ?? '{}')
-      return { right: saved.right === true, collapsed: saved.collapsed === true }
-    } catch { return { right: false, collapsed: false } }
-  })
-  useEffect(() => {
-    try { localStorage.setItem(dockKey, JSON.stringify(state)) } catch { /* Storage may be unavailable. */ }
-  }, [state])
-  return {
-    ...state,
-    dock: (right: boolean) => setState((current) => ({ ...current, right })),
-    collapse: (collapsed: boolean) => setState((current) => ({ ...current, collapsed })),
-  }
-}
-
-export const TaskTree = memo(function TaskTree({ tasks, settings, now, chat, openChat, selectTask, workers, selectWorker,
-  right, dock, collapsed, collapse, grips }: {
-  grips: ReturnType<typeof usePanelSize>['grips']
+export const TaskTree = memo(function TaskTree({ tasks, settings, now, chat, openChat, selectTask, workers, selectWorker, pane }: {
+  pane: Pane
   tasks: readonly Task[]
   settings: EntitySettings
   now: number
@@ -40,12 +21,8 @@ export const TaskTree = memo(function TaskTree({ tasks, settings, now, chat, ope
   workers: ReadonlyMap<string, readonly Worker[]>
   selectWorker: (task: Task, worker: string, trigger: HTMLElement) => void
   selectTask: (task: Task) => void
-} & ReturnType<typeof useTaskDock>) {
+}) {
   const t = useT()
-  const side = t(right ? 'workbench.dockLeft' : 'workbench.dockRight')
-  const action = t(collapsed ? 'workbench.expandGroup' : 'workbench.collapseGroup', { name: t('workbench.tasksTitle') })
-  const drag = useRef<number>()
-  const [drop, setDrop] = useState<'left' | 'right'>()
   const format = useWorkbenchFormats()
   const [filter, setFilter] = useState<TaskFilter>('all')
   const [query, setQuery] = useState('')
@@ -69,25 +46,11 @@ export const TaskTree = memo(function TaskTree({ tasks, settings, now, chat, ope
         onClick={() => openChat(target)}><b class="wb-ellipsis">{label || title}</b><small>{count}</small></button>
     </div>
   }
-  return <aside class="wb-tree wb-card" aria-label={t('workbench.projects')}>
-    <header class="wb-tree-header" onPointerDown={(event) => {
-      if (event.button || (event.target as Element).closest('button')) return
-      drag.current = event.clientX
-      event.currentTarget.setPointerCapture(event.pointerId)
-    }} onPointerMove={(event) => {
-      if (drag.current !== undefined && Math.abs(event.clientX - drag.current) > 6) setDrop(event.clientX > innerWidth / 2 ? 'right' : 'left')
-    }} onPointerUp={(event) => {
-      if (drag.current !== undefined && Math.abs(event.clientX - drag.current) > 6) dock(event.clientX > innerWidth / 2)
-      drag.current = undefined
-      setDrop(undefined)
-    }} onLostPointerCapture={() => { drag.current = undefined; setDrop(undefined) }}>
-      <Icon name="grip" /><strong>{t('workbench.tasksTitle')}</strong>
-      <button type="button" class="wb-dock" aria-label={side} title={side} onClick={() => dock(!right)}><Icon name="dock" /></button>
-      <button type="button" class="wb-collapse" aria-label={action} title={action} aria-expanded={!collapsed}
-        onClick={() => collapse(!collapsed)}><Icon name={right !== collapsed ? 'right' : 'left'} /></button>
+  return <aside class="wb-tree wb-card" aria-label={t('workbench.projects')} {...pane.root}>
+    {pane.grip}
+    <header class="wb-tree-header" {...pane.header}>
+      <Icon name="grip" /><strong>{t('workbench.tasksTitle')}</strong>{pane.tools}
     </header>
-    {drop && <div class="wb-drop-side" data-side={drop} aria-hidden="true" />}
-    {!collapsed && <ResizeGrips {...grips} directions={[right ? 'w' : 'e']} />}
     <input type="search" value={query} aria-label={t('workbench.filter')} placeholder={t('workbench.filter')}
       onInput={(event) => setQuery(event.currentTarget.value)} />
     <div class="wb-filters">{filters.map((name) => <button type="button" key={name} aria-pressed={filter === name}

@@ -207,8 +207,8 @@
 }
 .workbench :is(.wb-workbench-nav, .wb-views, .wb-filters) button[aria-pressed="true"] { font-weight: 600; }
 .workbench .wb-menu { position: relative; }
-.workbench #menu-button { min-height: 36px; background: var(--tb-bg); color: var(--tb-fg); border-color: var(--tb-bd); }
-.workbench #menu-panel {
+.workbench .wb-menu-button { min-height: 36px; background: var(--tb-bg); color: var(--tb-fg); border-color: var(--tb-bd); }
+.workbench .wb-menu-panel {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 45;
   display: grid; gap: 4px; width: min(210px, 90vw); padding: 8px;
   background: var(--tv-bg); color: var(--tv-fg); border: 1px solid var(--tv-bd); border-radius: 10px;
@@ -216,12 +216,12 @@
   animation: wb-menu-open 260ms var(--wb-ease);
 }
 @keyframes wb-menu-open { from { transform: translateY(4px); opacity: 0; } }
-.workbench #menu-panel :is(button, label, a) {
+.workbench .wb-menu-panel :is(button, label, a) {
   display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 8px; border: 0;
 }
-.workbench #menu-panel :is(a, .file-button):hover { background: var(--seg-on); border-radius: 6px; }
-.workbench #menu-panel label[for="window"] { padding-bottom: 0; font-size: 12px; color: var(--tv-mu); }
-.workbench #menu-panel select { background: var(--tv-bg); }
+.workbench .wb-menu-panel :is(a, .file-button):hover { background: var(--seg-on); border-radius: 6px; }
+.workbench .wb-menu-panel label[for="window"] { padding-bottom: 0; font-size: 12px; color: var(--tv-mu); }
+.workbench .wb-menu-panel select { background: var(--tv-bg); }
 .workbench .wb-controls .status:not(.wb-sr) { padding: 4px; }
 .workbench .wb-controls .status { color: var(--tv-mu); background: transparent; font-size: 11px; max-width: min(28ch, 82vw); }
 .workbench .wb-controls .status.online { color: var(--st-deployed); }
@@ -239,19 +239,6 @@
 .workbench .wb-tree { grid-area: tree; position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--c3); padding: 10px 6px; }
 .workbench .wb-tree-header { display: flex; align-items: center; gap: 6px; padding: 0 2px 14px; cursor: grab; touch-action: none; user-select: none; }
 .workbench .wb-tree-header strong { flex: 1; font-size: 12px; }
-.workbench .wb-tree-header button { width: 26px; height: 26px; padding: 0; border-radius: 6px; }
-.workbench .wb-drop-side {
-  position: fixed; inset: 10% auto 10% 2%; width: 22%; z-index: 42; pointer-events: none;
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent); border: 2px dashed var(--wb-accent); border-radius: 12px;
-}
-.workbench .wb-drop-side[data-side="right"] { left: auto; right: 2%; }
-@media (min-width: 851px) and (min-height: 521px) {
-  .workbench[data-right] .wb-dock svg { transform: rotate(180deg); }
-  .workbench[data-collapsed] { --tree-track: 44px; }
-  .workbench[data-collapsed] .wb-tree-header { justify-content: center; }
-  .workbench[data-collapsed] .wb-tree > :not(.wb-tree-header, .wb-drop-side),
-  .workbench[data-collapsed] .wb-tree-header > :not(.wb-collapse) { display: none; }
-}
 .workbench .wb-tree input { width: calc(100% - 12px); margin: 0 6px; padding: 0 10px; min-height: 32px; background: var(--c0); border-color: var(--c28); }
 .workbench :is(.wb-filters, .wb-tree-actions) { display: flex; align-items: center; padding: 0 8px; gap: 4px; margin: 8px 0; }
 .workbench .wb-filters { flex-wrap: wrap; padding-inline: 6px; gap: 3px; }
@@ -641,9 +628,8 @@
 .workbench .wb-compose :is(#request-limit, .request-status).request-error { color: var(--st-blocked); }
 .workbench .wb-compose .request-status:empty { display: none; }
 
-.workbench .wb-telemetry { grid-area: telemetry; position: relative; display: flex; gap: 20px; }
+.workbench .wb-telemetry { display: flex; gap: 14px; }
 .workbench .wb-reading { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.workbench .wb-quota:not(:only-child) { flex: none; width: min(var(--reading-width, clamp(350px, 30%, 418px)), calc(100% - 330px)); }
 .workbench .wb-reading-content { flex: auto; display: flex; flex-direction: column; overflow: auto; padding: 16px 18px; min-height: 0; }
 .workbench .wb-reading-content > * { flex-shrink: 0; }
 .workbench .wb-reading-actions { display: flex; align-items: center; justify-content: center; margin-top: auto; gap: 8px; }
@@ -675,7 +661,7 @@
   .workbench .wb-kpis { gap: 8px 0; }
   .workbench .wb-controls { position: relative; gap: 6px; font-size: 12px; }
   .workbench .wb-menu { position: static; }
-  .workbench #menu-panel { left: auto; right: 0; }
+  .workbench .wb-menu-panel { left: auto; right: 0; }
   .workbench .wb-controls .status { max-width: 100%; }
   .workbench .wb-views { left: 12px; top: 12px; }
   .workbench .wb-views button { padding: 0 6px; }
@@ -859,7 +845,6 @@
 }
 
 @media (pointer: coarse) {
-  .workbench[data-collapsed] { --tree-track: 60px; }
   .workbench :is(.wb-tree input, .wb-group-name, .wb-task-row, .wb-worker-row, .wb-worker-more, .wb-worker-toggle,
     .wb-tree-actions button, .wb-filters button) { min-height: 44px; }
   .workbench :is(.wb-tree-actions button, .wb-filters button, .wb-group-toggle, .wb-worker-toggle) { min-width: 44px; }
@@ -1056,50 +1041,76 @@
   :lang(en) .workbench .wb-workbench-nav svg { display: none; }
 }
 
-/* The progress screen fits the viewport: panels share it side by side and scroll inside when needed. */
-.workbench .wb-panels { display: none; }
-.workbench:not([data-side]) .wb-side, .workbench:not([data-screen="progress"]) .wb-side { display: contents; }
+/* The progress screen fits the viewport: panels tile it without overlapping and scroll inside when needed. */
+.workbench :is(.wb-panels, .wb-area, .wb-sash, .wb-drop, .wb-pane-grip, .wb-pane-tools) { display: none; }
+.workbench .wb-side { display: contents; }
 .workbench[data-screen="progress"] {
-  --tree-track: min(var(--tree-width, clamp(230px, 20.84vw, 300px)), 40%);
-  --side-track: min(var(--side-width, clamp(300px, 28vw, 382px)), 45%);
   position: relative; display: grid; gap: 14px; height: 100dvh; min-height: 0; overflow: hidden; padding: 16px 20px;
-  grid-template: "header header" auto "tree center" minmax(0, 1fr) "telemetry telemetry" auto / var(--tree-track) minmax(0, 1fr);
-}
-.workbench[data-screen="progress"][data-side] {
-  grid-template-areas: "header header header" "tree center side" "telemetry telemetry side";
-  grid-template-columns: var(--tree-track) minmax(0, 1fr) var(--side-track);
-}
-.workbench[data-screen="progress"][data-right] {
-  grid-template-areas: "header header" "center tree" "telemetry telemetry";
-  grid-template-columns: minmax(0, 1fr) var(--tree-track);
-}
-.workbench[data-screen="progress"][data-right][data-side] {
-  grid-template-areas: "header header header" "side center tree" "side telemetry telemetry";
-  grid-template-columns: var(--side-track) minmax(0, 1fr) var(--tree-track);
+  grid-template: "header" auto "area" minmax(0, 1fr) / minmax(0, 1fr);
 }
 .workbench[data-screen="progress"] .wb-header { padding-right: 50px; }
-.workbench[data-screen="progress"] .wb-telemetry { height: var(--telemetry-height, auto); max-height: 38dvh; }
-.workbench[data-screen="progress"] .wb-telemetry > .wb-resize { top: -11px; }
-.workbench[data-screen="progress"][data-side] .wb-side {
-  grid-area: side; display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; background: var(--c0);
-}
-.workbench .wb-side:has(> .wb-chat-window:not([hidden])) > .wb-detail:not([data-max]) { flex: 0 1 var(--detail-height, 46%); min-height: 160px; }
-.workbench .wb-chat-window[data-docked] {
+.workbench[data-screen="progress"] .wb-chat-window {
   position: relative; inset: auto; z-index: auto; flex: 1 1 0; width: auto; height: auto; min-width: 0; min-height: 0;
   border-radius: 12px; box-shadow: none; animation-name: wb-in;
 }
-.workbench .wb-chat-window[data-docked] > header { cursor: default; touch-action: auto; user-select: auto; }
-.workbench[data-screen="progress"] .wb-side:has(> [data-max]:not([hidden])) { grid-area: 2 / 1 / -1 / -1; z-index: 10; flex-direction: row; }
-.workbench .wb-side:has(> [data-max]:not([hidden])) > .wb-detail:not([data-max]) { flex: 1 1 0; }
 .workbench[data-screen="progress"] .wb-chat-toggle {
   position: absolute; grid-area: header; inset: 0 0 auto auto; z-index: 11; width: 40px; height: 40px; box-shadow: none;
 }
 .workbench[data-screen="progress"] .wb-chat-toggle svg { width: 20px; height: 20px; }
 .workbench[data-screen="progress"] #wb-chat-count { right: -6px; top: -6px; }
+.workbench .wb-header > .wb-menu { margin-left: auto; }
+.workbench .wb-header > .wb-menu + .wb-controls { margin-left: 0; }
 
-/* One panel at a time where they cannot sit side by side. Keep in step with narrow() in Workbench.tsx. */
+@media (min-width: 851px) and (min-height: 521px) {
+  .workbench .wb-telemetry { display: contents; }
+  /* Boxes are fractions of the area plus one gap, so every panel keeps the same gap around it. */
+  .workbench[data-screen="progress"] :is([data-pane], .wb-drop, .wb-sash) {
+    --unit-w: (100% + 14px); --unit-h: (100% + 14px);
+    position: absolute; grid-area: area; inset: auto; margin: 0;
+    left: calc(var(--x) * var(--unit-w)); top: calc(var(--y) * var(--unit-h));
+    width: calc(var(--w) * var(--unit-w) - 14px); height: calc(var(--h) * var(--unit-h) - 14px);
+  }
+  .workbench:not([data-live]) :is([data-pane], .wb-sash) {
+    transition: left 240ms var(--wb-ease), top 240ms var(--wb-ease), width 240ms var(--wb-ease), height 240ms var(--wb-ease);
+  }
+  .workbench [data-pane][data-closed] { display: none; }
+  .workbench[data-screen="progress"] [data-pane][data-max] { z-index: 10; }
+  .workbench .wb-area { display: block; grid-area: area; min-width: 0; min-height: 0; }
+  .workbench .wb-area p { display: flex; align-items: center; justify-content: center; gap: 12px; height: 100%; }
+  .workbench .wb-pane-grip {
+    position: absolute; inset: 0 0 auto; z-index: 3; display: grid; place-items: center;
+    width: 100%; min-width: 0; height: 14px; min-height: 0; padding: 0; border: 0;
+    cursor: grab; touch-action: none; user-select: none;
+  }
+  .workbench .wb-pane-grip:enabled:is(:hover, :active) { background: transparent; transform: none; }
+  .workbench .wb-pane-grip:focus-visible { outline-offset: -2px; }
+  .workbench .wb-pane-grip::before { content: ''; width: 28px; height: 3px; border-radius: 2px; background: var(--tv-fg); opacity: .25; }
+  .workbench .wb-pane-grip:is(:hover, :focus-visible)::before { background: var(--st-work); opacity: 1; }
+  .workbench [data-pane][data-max] :is(.wb-pane-grip, header) { cursor: default; }
+  .workbench .wb-pane-tools { display: flex; gap: 6px; }
+  .workbench .wb-pane-tools button { width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--tv-mu); background: var(--c8); }
+  .workbench .wb-center > .wb-pane-tools { position: absolute; z-index: 2; top: 20px; right: 14px; }
+  .workbench .wb-reading-actions .wb-pane-tools { margin-left: 6px; }
+  .workbench[data-screen="progress"] [data-pane] > header { cursor: grab; touch-action: none; user-select: none; }
+  .workbench[data-screen="progress"] .wb-sash {
+    z-index: 4; display: grid; place-items: center; touch-action: none; user-select: none; border-radius: 6px;
+  }
+  .workbench[data-screen="progress"] .wb-sash[data-dir="row"] { left: calc(var(--x) * var(--unit-w) - 14px); width: 14px; cursor: ew-resize; }
+  .workbench[data-screen="progress"] .wb-sash[data-dir="col"] { top: calc(var(--y) * var(--unit-h) - 14px); height: 14px; cursor: ns-resize; }
+  .workbench .wb-sash::after { content: ''; width: 28px; height: 3px; border-radius: 2px; background: var(--tv-fg); opacity: .25; }
+  .workbench .wb-sash[data-dir="row"]::after { width: 3px; height: 28px; }
+  .workbench .wb-sash:is(:hover, :focus-visible, [data-active])::after { background: var(--st-work); opacity: 1; }
+  .workbench .wb-sash:focus-visible { outline-offset: -2px; }
+  .workbench[data-screen="progress"] .wb-drop {
+    z-index: 9; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--wb-accent); border-radius: 12px;
+    background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
+  }
+  .workbench .wb-drop span { padding: 4px 12px; border-radius: 999px; background: var(--wb-accent); color: var(--wb-accent-ink); font-weight: 600; }
+}
+
+/* One panel at a time where they cannot sit side by side. Keep in step with narrow() in Panels.tsx. */
 @media (max-width: 850px), (max-height: 520px) {
-  .workbench[data-screen="progress"]:is(*, [data-side], [data-right]) {
+  .workbench[data-screen="progress"] {
     grid-template: "header" auto "panels" auto "panel" minmax(0, 1fr) / minmax(0, 1fr); gap: 8px; padding: 8px 12px 12px;
   }
   .workbench[data-screen="progress"] .wb-header { padding-right: 0; }
@@ -1110,18 +1121,19 @@
   .workbench[data-panel="tree"] > :is(.wb-center, .wb-telemetry),
   .workbench[data-panel="center"] > :is(.wb-tree, .wb-telemetry),
   .workbench[data-panel="telemetry"] > :is(.wb-tree, .wb-center) { display: none; }
-  .workbench[data-screen="progress"] :is(.wb-tree-header, .wb-resize) { display: none; }
-  .workbench[data-screen="progress"] .wb-telemetry { flex-direction: column; height: auto; max-height: none; overflow: auto; }
+  .workbench[data-screen="progress"] :is(.wb-tree-header, .wb-resize, .wb-header > .wb-menu) { display: none; }
+  .workbench[data-screen="progress"] .wb-telemetry { flex-direction: column; overflow: auto; }
   .workbench[data-screen="progress"] .wb-telemetry .wb-reading { flex: none; width: 100%; }
-  .workbench[data-screen="progress"][data-side] .wb-side:not(#wb-chat) { grid-area: panel; z-index: 10; }
-  .workbench .wb-side:has(> .wb-detail) > .wb-chat-window[data-docked] { display: none; }
-  .workbench[data-screen="progress"][data-side] .wb-side > .wb-detail:not(#wb-chat) { flex: 1 1 0; }
+  .workbench[data-screen="progress"][data-side] .wb-side {
+    grid-area: panel; z-index: 10; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--c0);
+  }
+  .workbench .wb-side:has(> .wb-detail) > .wb-chat-window[data-pane] { display: none; }
   .workbench[data-screen="progress"] .wb-chat-toggle { grid-area: panels; }
   .workbench[data-screen="progress"] .wb-side > .wb-card > header button[aria-pressed] { display: none; }
 }
 @media (max-height: 520px) {
-  .workbench[data-screen="progress"][data-side] .wb-side:not(#wb-chat) { grid-area: 1 / 1 / -1 / -1; }
+  .workbench[data-screen="progress"][data-side] .wb-side { grid-area: 1 / 1 / -1 / -1; }
   .workbench[data-screen="progress"][data-side] .wb-chat-toggle { opacity: 0; pointer-events: none; }
-  .workbench .wb-chat-window[data-docked] > header { padding-block: 4px; }
-  .workbench .wb-chat-window[data-docked] .wb-compose { padding-block: 6px; }
+  .workbench .wb-chat-window[data-pane] > header { padding-block: 4px; }
+  .workbench .wb-chat-window[data-pane] .wb-compose { padding-block: 6px; }
 }

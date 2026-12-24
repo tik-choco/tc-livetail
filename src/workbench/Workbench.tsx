@@ -11,7 +11,8 @@ import { ActivityStore, activityType, conversationEntries, isResearchReply, task
 import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, modelBadge, repositoryRecords, taskById, taskIssues, workbenchData, workbenchMetrics, type Task, type WorkbenchFrame } from './data'
 import type { ChatTarget } from './ChatTabs'
 import type { ScreenProps } from './screens'
-import { ResizeGrips, usePanelSize } from './ResizeGrips'
+import { Menu } from './Menu'
+import { narrow, usePanelLayout, usePanels } from './Panels'
 import { Details } from './Details'
 import { Icon, type IconName } from './Icon'
 import { Overview, type InspectChild, type SystemNode } from './Overview'
@@ -19,7 +20,7 @@ import { useWorkbenchFormats } from './presentation'
 import { representativeQuota } from './quota'
 import { Records } from './Records'
 import { Requests, type RequestProps } from './Requests'
-import { TaskTree, useTaskDock } from './TaskTree'
+import { TaskTree } from './TaskTree'
 import { TaskView } from './TaskView'
 import { activeModels, Telemetry } from './Telemetry'
 import { Roadmap } from './Roadmap'
@@ -43,8 +44,6 @@ type WorkbenchProps = {
   planPreview?: boolean
 }
 const panels = [['tree', 'tasksTitle'], ['center', 'mainPanel'], ['telemetry', 'statusPanel']] as const
-// Matches the media query that shows one panel at a time in workbench.css.
-const narrow = () => matchMedia('(max-width: 850px), (max-height: 520px)').matches
 const views = ['overview', 'task', 'record'] as const
 const pages = [
   ['progress', 'overview', 'plan.progressView'], ['plan', 'plan', 'plan.title'],
@@ -85,11 +84,9 @@ function WorkbenchSession(props: WorkbenchProps) {
   const planning = page === 'plan'
   const Screen = page === 'org' ? Org : page === 'review' ? Review : undefined
   const [chatOpen, setChatOpen] = useState(false)
-  const tree = usePanelSize('tree', 220)
-  const side = usePanelSize('side', 280)
-  const detailSize = usePanelSize('detail', 0, 160)
+  const layout = usePanelLayout()
+  const { reveal } = layout
   const [panel, setPanel] = useState<typeof panels[number][0]>('center')
-  const dock = useTaskDock()
   const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: requests.send })
   const [reviewRepo, setReviewRepo] = useState<string>()
   const changedPage = useRef(false)
@@ -208,6 +205,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   function showView(name: View) {
     setView(name)
     setPanel('center')
+    reveal('main')
   }
   const [selected, setSelected] = useState<Task>()
   const [target, setTarget] = useState<Target>()
@@ -215,6 +213,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   function selectChat(target: ChatTarget) {
     setChat(target)
     setChatOpen(true)
+    reveal('chat')
   }
   function openChat(target: ChatTarget = {}) {
     const thread = target.task && conversations.threads.get(conversations.rootOf(target.task))
@@ -230,18 +229,21 @@ function WorkbenchSession(props: WorkbenchProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const inspect = useCallback((task: Task, element: HTMLElement) => {
     trigger.current = element
+    reveal('detail')
     setTarget({ task })
     setSelected(task)
-  }, [])
+  }, [reveal])
   const inspectChild = useCallback<InspectChild>((task, child, element) => {
     trigger.current = element
+    reveal('detail')
     setTarget({ task, child })
     setSelected(task)
-  }, [])
+  }, [reveal])
   const inspectSystem = useCallback((system: SystemNode, element: HTMLElement) => {
     trigger.current = element
+    reveal('detail')
     setTarget({ system })
-  }, [])
+  }, [reveal])
   const close = useCallback(() => {
     setTarget(undefined)
     const element = trigger.current
@@ -305,8 +307,23 @@ function WorkbenchSession(props: WorkbenchProps) {
     const covered = detailShown.current && narrow()
     if (covered) setTarget(undefined)
     setChatOpen(open || covered)
-  }, [])
-  const widthGrip = <ResizeGrips {...side.grips} directions={[dock.right ? 'e' : 'w']} />
+    if (open) reveal('chat')
+  }, [reveal])
+  const names = {
+    tasks: t('workbench.tasksTitle'), main: t('workbench.mainPanel'), quota: t('workbench.quota'),
+    host: t('workbench.host'), detail: t('workbench.detailPanel'), chat: t('requests.thread'),
+  }
+  const { panes, overlay, live } = usePanels(layout, {
+    tasks: !layout.closed.includes('tasks'), main: !layout.closed.includes('main'),
+    quota: !!telemetry.quota && !layout.closed.includes('quota'), host: !!telemetry.host && !layout.closed.includes('host'),
+    detail: detailOpen, chat: page === 'progress' && chatOpen,
+  }, names)
+  const layoutMenu = <Menu id="layout" icon="dock" label={t('workbench.layout')} compact stay>
+    {(['tasks', 'main', 'quota', 'host'] as const).map((id) => (id === 'quota' || id === 'host' ? telemetry[id] : true) &&
+      <label key={id}><input type="checkbox" checked={!layout.closed.includes(id)}
+        onChange={({ currentTarget }) => currentTarget.checked ? reveal(id) : layout.hide(id)} />{names[id]}</label>)}
+    <button type="button" onClick={layout.reset}><Icon name="history" />{t('workbench.resetLayout')}</button>
+  </Menu>
   const showTask = (id: string) => changePage('progress', id)
   const header = !planning && <>
     <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(page === 'review' ? 'workbench.reviewView' : page === 'org' ? 'workbench.orgView' : 'workbench.title')}</h1>
@@ -320,13 +337,14 @@ function WorkbenchSession(props: WorkbenchProps) {
           <span><Icon name="issues" size={13} />{t('workbench.issues')}</span><strong>{t('workbench.issueCount', { count: format.count(issues.length) })}</strong>
         </button>
       </div>}
+      {!Screen && layoutMenu}
       {navigation}
       {notice && <div class="wb-notice">{notice}</div>}
     </header>
   </>
   const progress = page === 'progress' && <>
     <TaskTree tasks={data.tasks} now={clock} settings={settings.entity} openChat={openChat} workers={workers}
-      {...dock} grips={tree.grips}
+      pane={panes.tasks}
       chat={treeTask && !chat.task ? { task: treeTask.runId } : chat}
       selectTask={(task) => {
         openTaskChat(task)
@@ -337,7 +355,8 @@ function WorkbenchSession(props: WorkbenchProps) {
         openTaskChat(task, worker)
         inspectChild(task, { worker }, element)
       }} />
-    <section class="wb-card wb-center" data-view={view} aria-label={t(`workbench.${view}`)}>
+    <section class="wb-card wb-center" data-view={view} aria-label={t(`workbench.${view}`)} {...panes.main.root}>
+      {panes.main.grip}{panes.main.tools}
       <nav class="wb-views" aria-label={t('workbench.title')}>{views.map((name) =>
         <button key={name} type="button" aria-pressed={view === name} title={t(`workbench.${name}`)}
           aria-label={t(`workbench.${name}`)} onClick={() => setView(name)}><Icon name={name} size={14} />{t(`workbench.${name}`)}</button>)}</nav>
@@ -355,13 +374,12 @@ function WorkbenchSession(props: WorkbenchProps) {
     <nav class="wb-panels" aria-label={t('workbench.panels')}>{panels.map(([name, label]) => (name !== 'telemetry' || telemetryShown) &&
       <button key={name} type="button" aria-pressed={!sideOpen && shownPanel === name}
         onClick={() => { setPanel(name); closeSide() }}>{t(`workbench.${label}`)}</button>)}</nav>
-    <Telemetry {...telemetry} now={end} activity={providerActivity} showBalancer={(el) => inspectSystem('balancer', el)} />
+    <Telemetry {...telemetry} now={end} activity={providerActivity} quotaPane={panes.quota} hostPane={panes.host} showBalancer={(el) => inspectSystem('balancer', el)} />
+    {overlay}
   </>
   return <>
     <div class="workbench" data-theme={theme} hidden={planning} data-screen={page}
-      data-panel={shownPanel} data-side={sideOpen || undefined}
-      data-right={dock.right || undefined} data-collapsed={dock.collapsed || undefined}
-      style={{ '--tree-width': tree.width, '--side-width': side.width, '--detail-height': detailSize.height }}>
+      data-panel={shownPanel} data-side={sideOpen || undefined} data-live={live || undefined}>
       {header}
       {Screen ? <Suspense fallback={null}>
         <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} history={history} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
@@ -376,14 +394,14 @@ function WorkbenchSession(props: WorkbenchProps) {
           messages={systemId === 'discord' ? conversations.entries.filter((entry) => entry.message) : []}
           data={data} quota={telemetry.quota} providerActivity={providerActivity} metrics={metrics}
           epics={plan.epics} actions={actions} now={clock} close={close}
-          grips={<>{widthGrip}{chatOpen && <ResizeGrips {...detailSize.grips} directions={['s']} />}</>}
+          pane={panes.detail}
           showTask={() => { showView('task'); closeSide(); close() }}
           showChat={detailTask && (() => {
             openChat({ repo: detailTask.repo, task: detailTask.repo ? undefined : detailTask.runId })
             close()
           })} />}
         <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}
-          inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={toggleChat} docked={page === 'progress' && widthGrip}
+          inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={toggleChat} pane={page === 'progress' ? panes.chat : undefined}
           chat={chat} openChat={selectChat} history={conversations} records={records}
           previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
       </div>

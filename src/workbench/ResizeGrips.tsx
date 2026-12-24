@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
 
 const edges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
@@ -81,32 +81,4 @@ export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 22
         resize(edge, measure(event.currentTarget.parentElement!), dx, dy)
       }} />
   })}</>
-}
-
-export function usePanelSize(name: 'tree' | 'side' | 'detail' | 'quota' | 'telemetry', minWidth = 0, minHeight = 0) {
-  const key = 'tc-livetail.panel.' + name
-  const [size, setSize] = useState<Size>(() => {
-    try {
-      const { width, height } = JSON.parse(localStorage.getItem(key) ?? '{}')
-      return {
-        width: minWidth && Number.isInteger(width) && width >= minWidth && width <= 1200 ? width : undefined,
-        height: minHeight && Number.isInteger(height) && height >= minHeight && height <= 2000 ? height : undefined,
-      }
-    } catch { return {} }
-  })
-  useEffect(() => {
-    try {
-      if (size.width || size.height) localStorage.setItem(key, JSON.stringify(size))
-      else localStorage.removeItem(key)
-    } catch { /* Storage may be unavailable. */ }
-  }, [key, size])
-  return {
-    width: size.width && size.width + 'px', height: size.height && size.height + 'px',
-    grips: { minWidth, minHeight, reset: () => setSize({}), onSize: ({ width, height }: Box, edge: Edge) => {
-      setSize((previous) => ({
-        width: edge === 's' || edge === 'n' ? previous.width : Math.round(width),
-        height: /[ns]/.test(edge) ? Math.round(height) : previous.height,
-      }))
-    } },
-  }
 }

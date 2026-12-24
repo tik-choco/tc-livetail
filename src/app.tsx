@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { PairDialog } from './components/PairDialog'
 import { SettingsPanel } from './components/SettingsPanel'
@@ -11,6 +10,7 @@ import type { Key } from './lib/i18n/types'
 import { timeWindows, type TimeWindow } from './view'
 import type { SharedView } from './share-invite'
 import { Icon } from './workbench/Icon'
+import { Menu } from './workbench/Menu'
 import { Workbench } from './workbench/Workbench'
 import { requestAccess, useRequestHistory } from './workbench/Requests'
 
@@ -20,43 +20,6 @@ const windowLabels: Record<TimeWindow, Key> = {
   '1h': 'app.lastHour',
   '6h': 'app.last6Hours',
   '24h': 'app.last24Hours',
-}
-
-function Menu({ children }: { children: ComponentChildren }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const menu = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  function close() {
-    setOpen(false)
-    trigger.current?.focus({ preventScroll: true })
-  }
-  useEffect(() => {
-    if (!open) return
-    function outside(event: Event) {
-      if (event.target instanceof Node && !menu.current?.contains(event.target)) setOpen(false)
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') close()
-    }
-    document.addEventListener('click', outside)
-    document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('click', outside)
-      document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
-  return <div class="wb-menu" ref={menu}>
-    <button type="button" id="menu-button" ref={trigger} aria-expanded={open} aria-controls="menu-panel"
-      title={t('app.menu')} aria-label={t('app.menu')} onClick={() => setOpen(!open)}>
-      <Icon name="menu" />{t('app.menu')}
-    </button>
-    <div id="menu-panel" hidden={!open} onClick={(event) => {
-      if (event.target instanceof Element && event.target.closest('a,button')) close()
-    }} onChange={close}>{children}</div>
-  </div>
 }
 
 export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
@@ -137,7 +100,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
   const controls = <>
     <span id="status" class={`status ${pending ? 'pending' : ''} ${connected ? 'online' : ''} ${key === 'status.connected' ? 'wb-sr' : ''}`}
       role="status" aria-live="polite" title={status}>{status}</span>
-    <Menu>
+    <Menu id="menu" icon="menu" label={t('app.menu')}>
       <a id="mode-link" href={destination} title={modeLabel} aria-label={modeLabel} onClick={(event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
         event.preventDefault()

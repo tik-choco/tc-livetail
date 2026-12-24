@@ -1072,7 +1072,7 @@ test('counts new bot messages by ID across tabs and restores focus when Escape c
   await toggleChat()
   expect(document.activeElement).toBe(tab('All'))
   expect(document.querySelector('.wb-unread')).toBeNull()
-  expect(chatWindow().querySelectorAll('[role=separator]')).toHaveLength(1)
+  expect(chatWindow().querySelector('[role=separator]')).toBeNull()
   expect(chatWindow().querySelector('[aria-label="Move window with arrow keys"]')).toBeNull()
   const max = chatWindow().querySelector<HTMLButtonElement>('header button')!
   max.click()
@@ -1164,38 +1164,40 @@ test('joins a quoted long reply once, even when the bot strips the routing prefi
   } finally { clock.mockRestore() }
 })
 
-test('resizes the task panel with arrow keys, persists valid sizes, resets, collapses and docks', async () => {
+test('moves, resizes, closes and restores panels, and remembers the layout', async () => {
   const frame = frameFor(workbenchDemoEvents(now), workbenchDemoView)
-  const key = 'tc-livetail.panel.tree'
-  localStorage.setItem(key, '{"width":9999999,"height":"bad"}')
+  const key = 'tc-livetail.panel.layout'
+  const saved = () => JSON.parse(localStorage.getItem(key) ?? 'null')
+  localStorage.setItem(key, 'broken')
+  const pane = (id: string) => document.querySelector<HTMLElement>(`[data-pane=${id}]`)!
+  const x = (id: string) => Number(pane(id).style.getPropertyValue('--x'))
+  const press = (element: Element, name: string) => element.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
   mountWorkbench(frame)
-  const board = () => document.querySelector<HTMLElement>('.workbench[data-screen=progress]')!
-  const tree = () => board().querySelector<HTMLElement>('.wb-tree')!
-  const grip = () => tree().querySelector<HTMLElement>('[role=separator]')!
-  expect(board().style.getPropertyValue('--tree-width')).toBe('')
-  vi.spyOn(tree(), 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 86, 300, 720))
-  grip().focus()
-  grip().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem(key) ?? '{}').width).toBe(316))
+  await vi.waitFor(() => expect(localStorage.getItem(key)).toBeNull())
+  expect(x('tasks')).toBeLessThan(x('main'))
+  press(pane('tasks').querySelector('.wb-pane-grip')!, 'ArrowRight')
+  await vi.waitFor(() => expect(x('tasks')).toBeGreaterThan(x('main')))
+  const ratio = saved().tree.a.a.ratio
+  press(document.querySelector('.wb-sash[data-dir=row]')!, 'ArrowRight')
+  await vi.waitFor(() => expect(saved().tree.a.a.ratio).toBeCloseTo(ratio + .02))
+  pane('host').querySelector<HTMLButtonElement>('[aria-label^="Close"]')!.click()
+  await vi.waitFor(() => expect(pane('host').hasAttribute('data-closed')).toBe(true))
   render(null, document.body)
   mountWorkbench(frame)
-  expect(board().style.getPropertyValue('--tree-width')).toBe('316px')
-  grip().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-  await vi.waitFor(() => expect(localStorage.getItem(key)).toBeNull())
-  expect(board().style.getPropertyValue('--tree-width')).toBe('')
-  tree().querySelector<HTMLButtonElement>('.wb-dock')!.click()
-  await vi.waitFor(() => expect(grip().dataset.edge).toBe('w'))
-  expect(board().hasAttribute('data-right')).toBe(true)
-  const collapse = tree().querySelector<HTMLButtonElement>('.wb-collapse')!
-  collapse.click()
-  await vi.waitFor(() => expect(collapse.getAttribute('aria-expanded')).toBe('false'))
-  expect(grip()).toBeNull()
-  collapse.click()
-  await vi.waitFor(() => expect(grip().dataset.edge).toBe('w'))
-  const status = board().querySelector<HTMLElement>('.wb-telemetry > [role=separator][aria-orientation=horizontal]')!
-  vi.spyOn(status.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 600, 900, 132))
-  status.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
-  await vi.waitFor(() => expect(status.parentElement!.style.getPropertyValue('--telemetry-height')).toBe('148px'))
+  expect(x('tasks')).toBeGreaterThan(x('main'))
+  expect(pane('host').hasAttribute('data-closed')).toBe(true)
+  pane('main').querySelector<HTMLButtonElement>('[aria-label=Maximize]')!.click()
+  await vi.waitFor(() => expect(pane('main').hasAttribute('data-max')).toBe(true))
+  expect(document.querySelector('.wb-sash')).toBeNull()
+  document.querySelector<HTMLButtonElement>('.wb-task-node')!.click()
+  await vi.waitFor(() => expect(pane('detail')).not.toBeNull())
+  expect(pane('main').hasAttribute('data-max')).toBe(false)
+  document.querySelector<HTMLButtonElement>('#layout-button')!.click()
+  await vi.waitFor(() => expect(document.querySelector<HTMLElement>('#layout-panel')!.hidden).toBe(false))
+  document.querySelector<HTMLButtonElement>('#layout-panel button')!.click()
+  await vi.waitFor(() => expect(saved()).toBeNull())
+  expect(x('tasks')).toBeLessThan(x('main'))
+  expect(pane('host').hasAttribute('data-closed')).toBe(false)
 })
 
 test('details and chat share one side panel, and only one shows where the screen is narrow', async () => {
@@ -1213,7 +1215,6 @@ test('details and chat share one side panel, and only one shows where the screen
     await vi.waitFor(() => expect(detail()).not.toBeNull())
     expect(board.hasAttribute('data-side')).toBe(true)
     await toggleChat()
-    expect(detail()!.querySelectorAll('[role=separator]')).toHaveLength(2)
     show(true)
     chatToggle().click()
     await vi.waitFor(() => expect(detail()).toBeNull())

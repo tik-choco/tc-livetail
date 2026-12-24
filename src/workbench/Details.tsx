@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { Pane } from './Panels'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { TimedEvent } from '../entities'
 import { useT } from '../lib/i18n'
@@ -23,7 +23,7 @@ import { HistoryNotice } from './HistoryNotice'
 const roleIcons = { user: 'discord', ai: 'intake', tool: 'working', out: 'out', sys: 'queue' } as const
 
 export function Details({ task, worker, report, system, settings, now, close, showTask, showChat, logs, steps, showSteps, workerCount, messages,
-  data, metrics, quota, providerActivity, epics, actions, logHistory, stepHistory, grips }: {
+  data, metrics, quota, providerActivity, epics, actions, logHistory, stepHistory, pane }: {
   task?: Task
   worker?: Worker
   report?: { reply?: Message }
@@ -33,7 +33,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   close: () => void
   showTask: () => void
   showChat?: () => void
-  grips?: ComponentChildren
+  pane: Pane
   logHistory?: HistoryStatus
   stepHistory?: HistoryStatus
   logs?: readonly WorkLog[]
@@ -50,7 +50,8 @@ export function Details({ task, worker, report, system, settings, now, close, sh
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
-  const { windowRef, handle, maximized, toggleMax } = useFloatingWindow(close)
+  const { windowRef } = useFloatingWindow(close)
+  const { maximized, toggleMax } = pane
   const closeButton = useRef<HTMLButtonElement>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const canLink = task && !worker && !report && epics.some(({ canLink }) => canLink) && runId(task.runId)
@@ -103,9 +104,9 @@ export function Details({ task, worker, report, system, settings, now, close, sh
     : t('workbench.eventCount', { count: format.count(system?.count) })
 
   return <section ref={windowRef} class="wb-detail wb-card" role="dialog" aria-labelledby="wb-detail-title"
-    data-max={maximized || undefined} data-system={system?.id}>
-    {!maximized && grips}
-    <header onDblClick={handle.onDblClick}>
+    data-system={system?.id} {...pane.root}>
+    {pane.grip}
+    <header {...pane.header}>
       <span class="wb-detail-icon" data-tone={tone}><Icon name={icon} size={16} /></span>
       <div class="wb-detail-heading">
         <h2 class="wb-ellipsis" id="wb-detail-title" title={title}>{title}</h2>

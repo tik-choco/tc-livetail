@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact'
 import { memo } from 'preact/compat'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { preview, type AttachmentLimits, type SendRequest } from '../attachments'
@@ -8,6 +7,7 @@ import { Markdown } from '../lib/markdown'
 import { conversationEntries, conversationText, isResearchReply, replyPrefix, repoPrefix, researchFollowUps, taskConversations, type Message, type Submission } from './activity'
 import { ChatTabs, ReleaseStrip, useUnread, type ChatHistory, type ChatTarget } from './ChatTabs'
 import { excerpt, QuotedMessage, ReplyButton } from './MessageReply'
+import type { Pane } from './Panels'
 import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
 import { useStickyScroll } from './useStickyScroll'
@@ -60,7 +60,7 @@ const quick = [
 ] as const satisfies readonly [string, IconName, string][]
 
 export const Requests = memo(function Requests({ access, session, attachments, connected, replaying, send, entries,
-  messages = [], tasks, settings, inspect, chat, openChat, history, records, open = true, toggle, previewRepo, docked }: RequestProps & {
+  messages = [], tasks, settings, inspect, chat, openChat, history, records, open = true, toggle, previewRepo, pane }: RequestProps & {
   messages?: readonly Message[]
   tasks?: ReadonlyMap<string, Task>
   settings?: EntitySettings
@@ -70,7 +70,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   previewRepo?: (repo: string) => void
   open?: boolean
   toggle?: (open: boolean) => void
-  docked?: ComponentChildren
+  pane?: Pane
   chat?: ChatTarget
   openChat?: (target: ChatTarget) => void
 }) {
@@ -82,7 +82,9 @@ export const Requests = memo(function Requests({ access, session, attachments, c
     toggle?.(false)
     button.current?.focus({ preventScroll: true })
   }, [toggle])
-  const { windowRef, handle, maximized, style, toggleMax, grips } = useFloatingWindow(close, open && !!toggle)
+  const floating = useFloatingWindow(close, open && !!toggle)
+  const { windowRef, handle, style, grips } = floating
+  const { maximized, toggleMax } = pane ?? floating
   useLayoutEffect(() => {
     if (open && toggle) windowRef.current?.querySelector<HTMLElement>('#chat-tab')?.focus({ preventScroll: true })
   }, [open, toggle, windowRef])
@@ -226,11 +228,11 @@ export const Requests = memo(function Requests({ access, session, attachments, c
       {!open && count > 0 && <span id="wb-chat-count" aria-label={t('requests.unreadCount', { count })}>{format.count(count)}</span>}
     </button>
     <section class="wb-card wb-chat-window" ref={windowRef} id="wb-chat" role="dialog" aria-label={t('requests.thread')}
-      hidden={!open} data-docked={!!docked || undefined} style={docked ? undefined : style} data-max={maximized || undefined}>
-      {!maximized && open && (docked ?? <ResizeGrips {...grips} minHeight={340} />)}
-      <header {...(docked ? { onDblClick: handle.onDblClick }
-        : { ...handle, role: 'group', title: t('plan.moveWindow'), 'aria-label': t('plan.moveWindow'), tabIndex: maximized ? undefined : 0 })}>
-        {!docked && <Icon name="grip" />}<strong>{t('requests.thread')}</strong>
+      hidden={!open} {...(pane?.root ?? { style, 'data-max': maximized || undefined })}>
+      {pane ? pane.grip : !maximized && open && <ResizeGrips {...grips} minHeight={340} />}
+      <header {...(pane?.header
+        ?? { ...handle, role: 'group', title: t('plan.moveWindow'), 'aria-label': t('plan.moveWindow'), tabIndex: maximized ? undefined : 0 })}>
+        {!pane && <Icon name="grip" />}<strong>{t('requests.thread')}</strong>
         <button type="button" onClick={toggleMax} title={maxLabel} aria-label={maxLabel} aria-pressed={maximized}>
           <Icon name={maximized ? 'restore' : 'maximize'} />
         </button>
