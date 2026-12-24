@@ -1274,17 +1274,17 @@ test('details and chat share one side panel, and only one shows where the screen
   } finally { media.mockRestore() }
 })
 
-test('navigates four pages, preserving URL state, controls and the appropriate chat', async () => {
+test('navigates five pages, preserving URL state, controls and the appropriate chat', async () => {
   history.replaceState(null, '', '/tc-livetail/?demo&screen=org#saved')
   mount(<Workbench frame={frameFor([])} theme="light" changeTheme={vi.fn()} controls={<span id="shared-controls" />}
     requests={{ session: 0, access: 'demo', entries: [], send: vi.fn() }} />)
   const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.wb-workbench-nav button')]
-  expect(buttons().map((button) => button.textContent)).toEqual(['Progress', 'Plan', 'Review', 'Organization'])
+  expect(buttons().map((button) => button.textContent)).toEqual(['Progress', 'Plan', 'Review', 'Organization', 'Schedule'])
   expect(buttons()[3].getAttribute('aria-pressed')).toBe('true')
-  for (const index of [2, 1, 0, 3]) {
+  for (const index of [2, 1, 0, 4, 3]) {
     buttons()[index].click()
     await vi.waitFor(() => expect(buttons()[index].getAttribute('aria-pressed')).toBe('true'))
-    expect(new URLSearchParams(location.search).get('screen')).toBe([null, 'plan', 'review', 'org'][index])
+    expect(new URLSearchParams(location.search).get('screen')).toBe([null, 'plan', 'review', 'org', 'schedule'][index])
     expect(new URLSearchParams(location.search).has('demo')).toBe(true)
     expect(location.hash).toBe('#saved')
     expect(document.querySelectorAll('#shared-controls')).toHaveLength(1)

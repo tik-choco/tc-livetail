@@ -1,8 +1,8 @@
-# Review and organization records v1
+# Review, organization and schedule records v1
 
-These optional JSONL snapshots extend the existing [Livetail stream and inbox](protocol.md). The Go bot owns state. Keep the existing CLI inputs and add `review,org` to the comma-separated `--fields` allowlist, retaining `at,type` and all existing event, usage, quota, activity and plan fields. Emit into a tailed file or add a repeated `--file`. Keep routing fields such as `task` and `repo` inside the snapshot to avoid creating task events.
+These optional JSONL snapshots extend the existing [Livetail stream and inbox](protocol.md). The Go bot owns state. Keep the existing CLI inputs and add `review,org,schedule` to the comma-separated `--fields` allowlist, retaining `at,type` and all existing event, usage, quota, activity and plan fields. Emit into a tailed file or add a repeated `--file`. Keep routing fields such as `task` and `repo` inside the snapshot to avoid creating task events.
 
-Use RFC 3339 UTC `at`. Emit complete snapshots at startup, periodically for replay and after handling commands. Each line including its envelope fits 7,900 UTF-8 bytes. Keep the CLI string limit at 8,192. Omit optional data to fit, never split a snapshot. Use a persistent, strictly increasing positive safe integer `rev` per repository for review and globally for org. Replays of a revision must be identical. The browser uses the highest valid revision in loaded history.
+Use RFC 3339 UTC `at`. Emit complete snapshots at startup, periodically for replay and after handling commands. Each line including its envelope fits 7,900 UTF-8 bytes. Keep the CLI string limit at 8,192. Omit optional data to fit, never split a snapshot. Use a persistent, strictly increasing positive safe integer `rev` per repository for review and globally for org and schedule. Replays of a revision must be identical. The browser uses the highest valid revision in loaded history.
 
 All fields in the examples are required unless marked optional below. Reject unknown or duplicate fields, nulls, invalid types, out-of-range values and duplicate choices. String limits count UTF-16 code units unless specified. Labels are nonblank, single-line strings without control characters, at most 160 units by default. Arrays may be empty unless otherwise specified. Treat all content as untrusted. Exclude credentials, API keys, auth headers, private conversations and sensitive screenshots from every field. Only publish data safe for every viewer of the stream.
 
@@ -56,6 +56,72 @@ Include `settings`, `issues` or both. Proposals require settings. Booleans in th
 - Run parallelism and worker minutes are integers from 1 through 1,440. The bot must also enforce its operational limits.
 - Up to 32 issues in descending impact order. Each matches a recorded group by unique `key` (label up to 256). Use `task:` followed by nonempty failure class and code joined with ` · `, falling back to `lost`, `blocked` or `failed`. Use `step:<kind>` or `worker:<backend>` (fallback `worker:worker`) for failed activity. The dashboard groups `test`, `build` and `lint` steps only, and leaves out a failure when the run succeeded or a later step of the same kind in that run is `done`. A `task:` failure is also left out once the run is queued again under the same ID, unless it fails again. Titles are labels, cause up to 500, optional effect up to 80. State is `open` or `watch`. Up to eight proposals per issue with globally unique IDs matching `[A-Za-z0-9_-]{1,64}`, a label and one permitted change each.
 
+## Schedule
+
+```json
+{"at":"2026-12-24T03:30:00Z","type":"schedule","schedule":{
+  "rev":12,"commands":["save","run","accept","dismiss"],"timeZone":"Asia/Tokyo","limit":"deploy",
+  "repos":["example/site","example/app"],"custom":[1],"models":["example-large","example-small"],
+  "jobs":[{
+    "id":"bug","kind":"bug","name":"Fix bugs","on":true,"custom":false,
+    "frequency":{"every":1,"unit":"day","time":"03:00"},"goal":"develop",
+    "next":"2026-12-24T18:00:00Z","live":"test",
+    "last":{"state":"failed","text":"E2E failed"},"runs":["done","unchanged","failed"],
+    "projects":[
+      {"repo":0,"next":"2026-12-24T18:00:00Z","last":{"state":"failed","text":"E2E failed"},"runs":["failed"]},
+      {"repo":1,"on":false,"frequency":{"every":2,"unit":"week","time":"04:00","days":[1,4]},"goal":"test",
+        "details":{"model":"example-small","max":5,"floor":40,"note":"Always add tests"}}]
+  }],
+  "proposals":[
+    {"id":"e2e-fix","kind":"test","name":"Fix failing E2E","repo":0,"reason":"The same E2E failed 5 times","total":"5 failures",
+      "series":[0,0,1,0,0,0,1,0,0,1,0,0,1,1],"events":[{"at":"2026-12-23T20:10:00Z","text":"Reconnect failed"}],
+      "frequency":{"every":1,"unit":"day","time":"06:00"},"goal":"develop"},
+    {"id":"stop-bug","kind":"bug","name":"Stop bug fixes","repo":0,"reason":"14 runs without changes","total":"0 PRs",
+      "series":[1,1,1,1,1,1,1,1,1,1,1,1,1,1],"stop":"bug"}]
+}}
+```
+
+`custom`, `models`, `limit` and `proposals` are optional at the top level. In a job or project, `custom`, `next`, `live`, `last` and `runs` are optional, as are `on`, `frequency`, `goal` and `details` in a project and `events` in a proposal. All other fields are required.
+
+- List up to 64 distinct repositories as `owner/name`. `custom` and every `repo` in the record are zero-based indexes into this list. Commands use the repository name instead.
+- Up to 16 jobs have unique IDs matching `[A-Za-z0-9_-]{1,64}`, a name of up to 80 units and a kind from `pr`, `bug`, `deps`, `docs`, `test`, `refactor`, `other`.
+- A frequency is an integer `every` from 1 through 99 and a unit. `hour` has no other field, `day` requires `time` as `HH:MM`, and `week` requires `time` and 1–7 distinct `days` from 1 (Monday) through 7. Times are wall-clock times in `timeZone`, an IANA name.
+- Goals, in order, are `review`, `work`, `test`, `develop`, `main` and `deploy`. A run continues automatically through its goal. `limit` is the furthest goal the bot permits, `deploy` when omitted.
+- `projects` lists the repositories a job covers, once each. `on: false` excludes one and keeps its other values. A project's `frequency` and `goal` override those of the job.
+- `details` apply only while the repository is in the top-level `custom` list. Keep them when it leaves the list. `model` is a label of up to 80 units, `max` limits items per run (1–99, default 3), `floor` stops runs at that remaining quota percentage (0–100, default 20) and `note` holds up to 500 units. All are optional.
+- Job `custom` is true when a person changed its frequency or goal from the automatic values.
+- `next` is the next planned UTC time. Omit it while the job is off. `live` is the running stage. `last.state` and up to ten `runs`, oldest first, use `done|failed|waiting|unchanged`. `last.text` holds up to 80 units. Results in a job summarize all its projects.
+- Up to 16 proposals have unique IDs. `series` counts events on each of the last 14 days, oldest first, up to 9,999 each. `reason` and each of up to five event texts hold up to 120 units, `total` up to 40. A proposal has either `frequency` and a `goal` no further than `develop`, or `stop` naming a job to turn off for that repository.
+
+To fit the line limit, omit proposal events first, then project `runs` and `last`.
+
+### Schedule commands
+
+```jsonl
+{"tcSchedule":1,"op":"save","rev":12,"changes":[{"job":"bug","repo":"example/site","frequency":{"every":1,"unit":"hour"}}]}
+{"tcSchedule":1,"op":"save","rev":12,"changes":[{"job":"bug","goal":"main","approved":true}]}
+{"tcSchedule":1,"op":"save","rev":12,"changes":[{"repo":"example/site","mode":"custom"}]}
+{"tcSchedule":1,"op":"run","rev":12,"job":"bug","repo":"example/site"}
+{"tcSchedule":1,"op":"accept","rev":12,"id":"e2e-fix"}
+{"tcSchedule":1,"op":"dismiss","rev":12,"id":"stop-bug"}
+```
+
+- A change without `repo` sets the job's default for every project. With `repo` it applies to that project only. It has one or more of `on`, `frequency`, `goal` and, with `repo`, `details`. `details` replaces the whole object. Null returns `frequency`, `goal` or `details` to the inherited or automatic value. An automatic goal never passes `develop`.
+- `mode` moves a repository in or out of the `custom` list.
+- Turning on a job without `repo` when it covers no project covers all of them. Turning on a job that is off with `repo` starts it for that project only. Turning on an unlisted repository adds it.
+- `run` starts the job now without moving its planned times, for one project it covers or for all of them. Refuse it while the job is off there. It may carry `changes`, to apply atomically before the run.
+- `accept` adds the proposed job for its repository or stops the named one there. If a job with the proposal's ID exists, turn it on for that repository and override only its frequency. Do not suggest a dismissed proposal again on the same evidence.
+- A run or its results alone raise `rev`. Therefore, accept a command based on an older revision unless the settings or proposals it touches changed after it. Refuse it otherwise.
+- The browser asks before a change newly permits `main` or `deploy` and then sends `approved: true`. The bot must repeat this check: refuse such a change without `approved`, beyond `limit`, or from a sender or repository that is not authorized to release. This includes null values that fall back to a further goal. Check the stored goal and authorization again immediately before merging to main and before deploying.
+
+### Schedule execution
+
+- Plan the first run at the first matching time after the frequency is saved: the next full hour, or the next `time` on a permitted day. Later runs follow every `every` units. Count weeks from the Monday of the first run's week. Persist the plan.
+- After downtime, run a job at most once for all its missed times, then continue with the plan. Skip a time while the previous run of the same job and repository is active. Claim each planned time durably by job, repository and time, so that a restart cannot run it twice.
+- Run a skipped local time at a daylight saving change at the first valid time after it, and a repeated one once.
+- Stop the run when review or tests fail and never continue to a merge. Publish each run as an ordinary task with its own ID and the usual events, and end a stopped one with `failure`. It then appears among the dashboard's issues.
+- Build proposals from the bot's own task history of the last 14 days. Initial rules, to be tuned: the same E2E failed at least 3 times, suggest a daily fix; the same file was fixed at least 8 times, suggest a weekly refactor; 14 consecutive scheduled runs without changes, suggest stopping; reviews waited at least 6 hours on average, suggest a more frequent PR job. For the last case use the ID of the existing PR job.
+
 ## Commands and confirmation
 
 Each `commands` array is a distinct subset of the operations for that record, possibly empty. Advertise an operation only after deploying its inbox handler. An unaware bot could forward raw JSON to Discord. Like plan operations, each command occupies one inbox `text` string beginning with the discriminator shown, without a repo header, continuation or attachments. Limit to 4,000 Unicode code points and the existing request frame size.
@@ -68,7 +134,7 @@ Each `commands` array is a distinct subset of the operations for that record, po
 {"tcOrg":1,"op":"apply","rev":8,"ids":["extend"]}
 ```
 
-Dispatch these prefixes before ordinary chat, including malformed or unsupported commands. Reject invalid input privately. Authorize the authenticated sender and repository, deduplicate by sender and inbox ID, and require the current revision and advertised operation. Start or stop only the configured develop server for that repository. Never execute browser-provided shell text. Test only the saved guru connection.
+Dispatch these prefixes before ordinary chat, including malformed or unsupported commands. Reject invalid input privately. Authorize the authenticated sender and repository, deduplicate by sender and inbox ID, and require the current revision and advertised operation. Start or stop only the configured develop server for that repository. Never execute browser-provided shell text. Test only the saved guru connection. Schedule commands follow the revision rule in their own section.
 
 Saving and applying require user confirmation of old and new values. Validate the entire nonempty batch atomically. For apply, resolve distinct IDs against open issues in that revision. Reject repeated paths, unchanged values and invalid combinations. Treat paths as exact allowlisted strings. Use only these paths and the value types and ranges above.
 

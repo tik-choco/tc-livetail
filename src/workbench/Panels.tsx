@@ -5,7 +5,8 @@ import { Icon } from './Icon'
 import { computeLayout, defaultLayout, dropTarget, movePanel, neighbor, panelIds, parseLayout, resizeRatio, setRatio,
   type Box, type Drop, type LayoutNode, type PanelId, type PanelLayout, type Sash, type Side, type Size } from './panelLayout'
 
-const storageKey = 'tc-livetail.panel.layout'
+type LayoutSource = { key: string; ids: readonly PanelId[]; initial: () => PanelLayout }
+const progressSource: LayoutSource = { key: 'tc-livetail.panel.layout', ids: panelIds, initial: () => defaultLayout }
 const gap = 14
 const arrows: Record<string, Side | undefined> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
@@ -25,17 +26,18 @@ export function useNarrow() {
   return matches
 }
 
-export function usePanelLayout() {
+export function usePanelLayout({ key, ids, initial }: LayoutSource = progressSource) {
+  const [start] = useState(initial)
   const [state, setState] = useState<PanelLayout & { maximized?: PanelId }>(() => {
-    try { return parseLayout(localStorage.getItem(storageKey)) } catch { return defaultLayout }
+    try { return parseLayout(localStorage.getItem(key), ids, start) } catch { return start }
   })
   const { tree, closed, docked } = state
   useEffect(() => {
     try {
-      if (tree === defaultLayout.tree && !closed.length && !docked) localStorage.removeItem(storageKey)
-      else localStorage.setItem(storageKey, JSON.stringify({ tree, closed, docked }))
+      if (tree === start.tree && !closed.length && !docked) localStorage.removeItem(key)
+      else localStorage.setItem(key, JSON.stringify({ tree, closed, docked }))
     } catch { /* Storage may be unavailable. */ }
-  }, [tree, closed, docked])
+  }, [key, start, tree, closed, docked])
   const actions = useMemo(() => ({
     setTree: (change: (tree: LayoutNode) => LayoutNode) => setState((current) => ({ ...current, tree: change(current.tree) })),
     /** Opens a panel and brings it out from behind a maximized one. */
@@ -48,9 +50,9 @@ export function usePanelLayout() {
     maximize: (id?: PanelId) => setState((current) => ({ ...current, maximized: current.maximized === id ? undefined : id })),
     /** Docks the chat among the panels, in front of a maximized one, or lets it float over them. */
     dock: (docked: boolean) => setState((current) => ({ ...current, docked: docked || undefined, maximized: undefined })),
-    reset: () => setState(defaultLayout),
-  }), [])
-  return { ...state, ...actions }
+    reset: () => setState(start),
+  }), [start])
+  return { ...state, ...actions, ids }
 }
 
 export type Pane = ReturnType<typeof usePanels>['panes'][PanelId]
@@ -59,12 +61,12 @@ type Drag = { pointer: number; handle: HTMLElement; x: number; y: number; moved:
 
 const boxStyle = ({ x, y, w, h }: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
 
-export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Record<PanelId, boolean>, labels: Record<PanelId, string>) {
-  const { tree, maximized, setTree, maximize, hide, reset } = layout
+export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Partial<Record<PanelId, boolean>>, labels: Partial<Record<PanelId, string>>) {
+  const { ids, tree, maximized, setTree, maximize, hide, reset } = layout
   const t = useT()
   const [area, setArea] = useState<HTMLElement | null>(null)
   const [size, setSize] = useState<Size>()
-  const key = panelIds.filter((id) => open[id]).join()
+  const key = ids.filter((id) => open[id]).join()
   const { boxes, sashes } = useMemo(() => computeLayout(tree, new Set(key.split(',') as PanelId[]), size), [tree, key, size])
   const [preview, setPreview] = useState<{ sash: string } | { drop?: Drop }>()
   const drag = useRef<Drag>()
@@ -148,10 +150,10 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Recor
   }, [setTree])
   useEffect(() => () => handlers.finish(true), [handlers])
 
-  const names = panelIds.map((id) => labels[id]).join('\n')
+  const names = ids.map((id) => labels[id]).join('\n')
   const panes = useMemo(() => {
     const name = names.split('\n')
-    return Object.fromEntries(panelIds.map((id, index) => {
+    return Object.fromEntries(ids.map((id, index) => {
       const isMax = maximized === id
       const box = boxes[id]
       const begin = (event: JSX.TargetedPointerEvent<HTMLElement>) => { if (!latest.current.maximized) handlers.start(event, { id }) }
@@ -190,12 +192,12 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Recor
       root: Record<string, unknown>; maximized: boolean; toggleMax: () => void
       header: JSX.HTMLAttributes<HTMLElement>; grip: JSX.Element; tools: JSX.Element
     }>
-  }, [boxes, maximized, names, t, handlers, maximize, hide, setTree])
+  }, [ids, boxes, maximized, names, t, handlers, maximize, hide, setTree])
 
   const drop = preview && 'drop' in preview ? preview.drop : undefined
   const sashLabel = t('workbench.resizePanels')
   const overlay = <>
-    <div class="wb-area" ref={setArea}>
+    <div class="wb-area" ref={setArea} data-live={!!preview || undefined}>
       {!key && <p class="wb-empty">{t('workbench.allClosed')} <button type="button" onClick={reset}>{t('workbench.resetLayout')}</button></p>}
     </div>
     {!maximized && sashes.map((sash) => <div key={sash.path} class="wb-sash" data-dir={sash.dir} role="separator" tabIndex={0}

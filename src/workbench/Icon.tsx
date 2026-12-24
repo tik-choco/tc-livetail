@@ -73,6 +73,10 @@ const paths = {
   memory: 'M2.5 5 H13.5 V11 H2.5 Z M5 5 V11 M8 5 V11 M11 5 V11 M4 11 V13 M12 11 V13',
   disk: 'M3 3.5 H13 V12.5 H3 Z M3 9 H13 M11 10.8 V10.9',
   copy: 'M5.5 5.5 H13 V13 H5.5 Z M3 10.5 V3 H10.5',
+  schedule: 'M13.5 8a5.5 5.5 0 1 1-1.7-4 M13.5 2 V5 H10.5 M8 5 V8.2 L10 9.5',
+  pullRequest: 'M4 2a1.5 1.5 0 1 0 .01 0 M4 5 V11 M4 11a1.5 1.5 0 1 0 .01 0 M12 11a1.5 1.5 0 1 0 .01 0 M12 11 V6 L9.5 3.5',
+  bug: 'M5.5 6a2.5 2.5 0 0 1 5 0v4a2.5 2.5 0 0 1-5 0Z M2 8 H5.5 M10.5 8 H14 M3 4 L5.5 6 M13 4 L10.5 6 M3 13 L5.8 11 M13 13 L10.2 11',
+  refactor: 'M13 6a5 5 0 0 0-9-1 M3 2 V5 H6 M3 10a5 5 0 0 0 9 1 M13 14 V11 H10',
 } satisfies Record<string, string>
 
 export type IconName = keyof typeof paths

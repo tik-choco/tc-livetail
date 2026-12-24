@@ -1041,10 +1041,10 @@
   :lang(en) .workbench .wb-workbench-nav svg { display: none; }
 }
 
-/* The progress screen fits the viewport: panels tile it without overlapping and scroll inside when needed. */
+/* The progress and schedule screens fit the viewport: panels tile it without overlapping and scroll inside when needed. */
 .workbench :is(.wb-panels, .wb-area, .wb-sash, .wb-drop, .wb-pane-grip, .wb-pane-tools) { display: none; }
 .workbench .wb-side { display: contents; }
-.workbench[data-screen="progress"] {
+.workbench:is([data-screen="progress"], [data-screen="schedule"]) {
   position: relative; display: grid; gap: 14px; height: 100dvh; min-height: 0; overflow: hidden; padding: 16px 20px;
   grid-template: "header" auto "area" minmax(0, 1fr) / minmax(0, 1fr);
 }
@@ -1065,23 +1065,24 @@
 }
 .workbench[data-screen="progress"] .wb-chat-toggle svg { width: 20px; height: 20px; }
 .workbench[data-screen="progress"] #wb-chat-count { right: -6px; top: -6px; }
+.workbench .wb-toolbar { margin-left: auto; }
 .workbench .wb-header > .wb-menu { margin-left: auto; }
-.workbench .wb-header > .wb-menu + .wb-controls { margin-left: 0; }
+.workbench .wb-header > :is(.wb-menu, .wb-toolbar) + .wb-controls { margin-left: 0; }
 
 @media (min-width: 851px) and (min-height: 521px) {
   .workbench .wb-telemetry { display: contents; }
   /* Boxes are fractions of the area plus one gap, so every panel keeps the same gap around it. */
-  .workbench[data-screen="progress"] :is([data-pane], .wb-drop, .wb-sash) {
+  .workbench:is([data-screen="progress"], [data-screen="schedule"]) :is([data-pane], .wb-drop, .wb-sash) {
     --unit-w: (100% + 14px); --unit-h: (100% + 14px);
     position: absolute; grid-area: area; inset: auto; margin: 0;
     left: calc(var(--x) * var(--unit-w)); top: calc(var(--y) * var(--unit-h));
     width: calc(var(--w) * var(--unit-w) - 14px); height: calc(var(--h) * var(--unit-h) - 14px);
   }
-  .workbench:not([data-live]) :is([data-pane], .wb-sash) {
+  .workbench:not([data-live], :has(> .wb-area[data-live])) :is([data-pane], .wb-sash) {
     transition: left 240ms var(--wb-ease), top 240ms var(--wb-ease), width 240ms var(--wb-ease), height 240ms var(--wb-ease);
   }
   .workbench [data-pane][data-closed] { display: none; }
-  .workbench[data-screen="progress"] [data-pane][data-max] { z-index: 10; }
+  .workbench:is([data-screen="progress"], [data-screen="schedule"]) [data-pane][data-max] { z-index: 10; }
   .workbench .wb-area { display: block; grid-area: area; min-width: 0; min-height: 0; }
   .workbench .wb-area p { display: flex; align-items: center; justify-content: center; gap: 12px; height: 100%; }
   .workbench .wb-pane-grip {
@@ -1099,16 +1100,16 @@
   .workbench .wb-center > .wb-pane-tools { position: absolute; z-index: 2; top: 20px; right: 14px; }
   .workbench .wb-reading-actions .wb-pane-tools { margin-left: 6px; }
   .workbench[data-screen="progress"] [data-pane] > header { cursor: grab; touch-action: none; user-select: none; }
-  .workbench[data-screen="progress"] .wb-sash {
+  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-sash {
     z-index: 4; display: grid; place-items: center; touch-action: none; user-select: none; border-radius: 6px;
   }
-  .workbench[data-screen="progress"] .wb-sash[data-dir="row"] { left: calc(var(--x) * var(--unit-w) - 14px); width: 14px; cursor: ew-resize; }
-  .workbench[data-screen="progress"] .wb-sash[data-dir="col"] { top: calc(var(--y) * var(--unit-h) - 14px); height: 14px; cursor: ns-resize; }
+  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-sash[data-dir="row"] { left: calc(var(--x) * var(--unit-w) - 14px); width: 14px; cursor: ew-resize; }
+  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-sash[data-dir="col"] { top: calc(var(--y) * var(--unit-h) - 14px); height: 14px; cursor: ns-resize; }
   .workbench .wb-sash::after { content: ''; width: 28px; height: 3px; border-radius: 2px; background: var(--tv-fg); opacity: .25; }
   .workbench .wb-sash[data-dir="row"]::after { width: 3px; height: 28px; }
   .workbench .wb-sash:is(:hover, :focus-visible, [data-active])::after { background: var(--st-work); opacity: 1; }
   .workbench .wb-sash:focus-visible { outline-offset: -2px; }
-  .workbench[data-screen="progress"] .wb-drop {
+  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-drop {
     z-index: 9; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--wb-accent); border-radius: 12px;
     background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
   }

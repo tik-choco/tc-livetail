@@ -1,6 +1,7 @@
-// Panels tile the progress screen as a binary tree of splits, after the window layout of tc-note.
+// Panels tile the progress and schedule screens as a binary tree of splits, after the window layout of tc-note.
 export const panelIds = ['tasks', 'main', 'quota', 'host', 'detail', 'chat'] as const
-export type PanelId = typeof panelIds[number]
+export const schedulePanelIds = ['projects', 'proposals', 'jobs'] as const
+export type PanelId = typeof panelIds[number] | typeof schedulePanelIds[number]
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 type Direction = 'row' | 'col'
 export type LayoutNode = { id: PanelId } | { dir: Direction; ratio: number; a: LayoutNode; b: LayoutNode }
@@ -28,10 +29,21 @@ export const defaultLayout: PanelLayout = {
   },
   closed: [],
 }
+/** Projects and proposals start 200 and 560 pixels wide, and the jobs take the rest. */
+export function scheduleLayout(width: number): PanelLayout {
+  return {
+    tree: {
+      dir: 'row', ratio: clamp(214 / (width + 14), minRatio, 1 - minRatio), a: { id: 'projects' },
+      b: { dir: 'row', ratio: clamp(574 / Math.max(1, width - 200), minRatio, 1 - minRatio), a: { id: 'proposals' }, b: { id: 'jobs' } },
+    },
+    closed: [],
+  }
+}
 
 const minSizes: Record<PanelId, Size> = {
   tasks: { w: 244, h: 200 }, main: { w: 334, h: 234 }, quota: { w: 264, h: 146 },
   host: { w: 294, h: 160 }, detail: { w: 294, h: 174 }, chat: { w: 294, h: 274 },
+  projects: { w: 174, h: 200 }, proposals: { w: 434, h: 200 }, jobs: { w: 534, h: 200 },
 }
 const minRatio = .05
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -111,9 +123,7 @@ export function resizeRatio({ min, max }: Sash, ratio: number, tolerance = 0) {
 }
 
 export function dropTarget(boxes: Boxes, dragged: PanelId, x: number, y: number): Drop | undefined {
-  for (const at of panelIds) {
-    const box = boxes[at]
-    if (!box) continue
+  for (const [at, box] of Object.entries(boxes) as [PanelId, Box][]) {
     const u = (x - box.x) / box.w
     const v = (y - box.y) / box.h
     if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) continue
@@ -135,20 +145,19 @@ export function neighbor(boxes: Boxes, id: PanelId, side: Side): PanelId | undef
   const [axis, length, cross, breadth] = side === 'left' || side === 'right' ? ['x', 'w', 'y', 'h'] as const : ['y', 'h', 'x', 'w'] as const
   const forward = side === 'right' || side === 'bottom'
   const middle = (box: Box) => box[cross] + box[breadth] / 2
-  return panelIds.flatMap((other) => {
-    const to = boxes[other]
-    if (!to || other === id) return []
+  return (Object.entries(boxes) as [PanelId, Box][]).flatMap(([other, to]) => {
+    if (other === id) return []
     const gap = forward ? to[axis] - from[axis] - from[length] : from[axis] - to[axis] - to[length]
     const overlap = Math.min(from[cross] + from[breadth], to[cross] + to[breadth]) - Math.max(from[cross], to[cross])
     return gap < -1e-6 || overlap < 1e-6 ? [] : [{ other, gap, offset: Math.abs(middle(from) - middle(to)) }]
   }).sort((a, b) => Math.abs(a.gap - b.gap) > 1e-6 ? a.gap - b.gap : a.offset - b.offset)[0]?.other
 }
 
-export function parseLayout(raw: string | null): PanelLayout {
+export function parseLayout(raw: string | null, ids: readonly PanelId[] = panelIds, initial = defaultLayout): PanelLayout {
   const seen = new Set<PanelId>()
-  const isId = (value: unknown): value is PanelId => panelIds.some((id) => id === value)
+  const isId = (value: unknown): value is PanelId => ids.some((id) => id === value)
   function parse(value: unknown, depth = 0): LayoutNode {
-    if (!value || typeof value !== 'object' || depth > panelIds.length) throw new Error('Invalid layout')
+    if (!value || typeof value !== 'object' || depth > ids.length) throw new Error('Invalid layout')
     const node = value as Record<string, unknown>
     if ('id' in node) {
       if (!isId(node.id) || seen.has(node.id)) throw new Error('Invalid layout')
@@ -161,7 +170,7 @@ export function parseLayout(raw: string | null): PanelLayout {
   try {
     const value = JSON.parse(raw ?? '')
     const tree = parse(value.tree)
-    if (seen.size !== panelIds.length) return defaultLayout
+    if (seen.size !== ids.length) return initial
     return { tree, closed: Array.isArray(value.closed) ? value.closed.filter(isId) : [], docked: value.docked === true || undefined }
-  } catch { return defaultLayout }
+  } catch { return initial }
 }

@@ -48,14 +48,15 @@ const views = ['overview', 'task', 'record'] as const
 const pages = [
   ['progress', 'overview', 'plan.progressView'], ['plan', 'plan', 'plan.title'],
   ['review', 'eye', 'workbench.reviewView'], ['org', 'orgTree', 'workbench.orgView'],
+  ['schedule', 'schedule', 'workbench.scheduleView'],
 ] as const
 type Page = typeof pages[number][0]
-const screens = import.meta.glob<Record<string, ComponentType<ScreenProps>>>(['./review/Review.tsx', './org/Org.tsx'])
+const screens = import.meta.glob<Record<string, ComponentType<ScreenProps>>>(['./review/Review.tsx', './org/Org.tsx', './schedule/Schedule.tsx'])
 function ScreenUnavailable() {
   const t = useT()
   return <p role="alert" class="wb-empty">{t('workbench.screenUnavailable')}</p>
 }
-function loadScreen(name: 'Review' | 'Org') {
+function loadScreen(name: 'Review' | 'Org' | 'Schedule') {
   const load = screens[`./${name.toLowerCase()}/${name}.tsx`]
   return lazy<ComponentType<ScreenProps>>(async () => {
     if (!load) return ScreenUnavailable
@@ -65,6 +66,7 @@ function loadScreen(name: 'Review' | 'Org') {
 }
 const Review = loadScreen('Review')
 const Org = loadScreen('Org')
+const Schedule = loadScreen('Schedule')
 type View = typeof views[number]
 type Target = { task: Task; child?: Parameters<InspectChild>[1] } | { system: SystemNode }
 
@@ -82,7 +84,8 @@ function WorkbenchSession(props: WorkbenchProps) {
   })
   const [selectedRun, setSelectedRun] = useState<string>()
   const planning = page === 'plan'
-  const Screen = page === 'org' ? Org : page === 'review' ? Review : undefined
+  const Screen = page === 'org' ? Org : page === 'review' ? Review : page === 'schedule' ? Schedule : undefined
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
   const layout = usePanelLayout()
   const { reveal } = layout
@@ -333,18 +336,23 @@ function WorkbenchSession(props: WorkbenchProps) {
   </Menu>
   const showTask = (id: string) => changePage('progress', id)
   const header = !planning && <>
-    <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(page === 'review' ? 'workbench.reviewView' : page === 'org' ? 'workbench.orgView' : 'workbench.title')}</h1>
+    <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(Screen ? pages.find(([name]) => name === page)![2] : 'workbench.title')}</h1>
     <header class="wb-header">
-      {!Screen && <div class="wb-kpis">
+      {(!Screen || page === 'schedule') && <div class="wb-kpis">
         {tiles.map(([name, label, value]) => <div class="wb-kpi" key={name} title={label} role="group" aria-label={label} data-tone={name === 'success' ? 'end' : undefined}>
           <span><Icon name={name} size={13} />{label}</span><strong>{value}</strong>
         </div>)}
         <button type="button" class="wb-kpi" title={t('workbench.issues')} data-tone="blocked"
-          aria-label={`${t('workbench.issues')} · ${format.count(issues.length)}`} onClick={() => { showView('record'); closeSide() }}>
+          aria-label={`${t('workbench.issues')} · ${format.count(issues.length)}`} onClick={() => {
+            if (page !== 'progress') changePage('progress')
+            showView('record')
+            closeSide()
+          }}>
           <span><Icon name="issues" size={13} />{t('workbench.issues')}</span><strong>{t('workbench.issueCount', { count: format.count(issues.length) })}</strong>
         </button>
       </div>}
       {!Screen && layoutMenu}
+      {page === 'schedule' && <div class="wb-toolbar" ref={setToolbar} />}
       {navigation}
       {notice && <div class="wb-notice">{notice}</div>}
     </header>
@@ -391,7 +399,7 @@ function WorkbenchSession(props: WorkbenchProps) {
       {header}
       {Screen ? <Suspense fallback={null}>
         <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} history={history} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
-          send={send} attachments={requests.attachments} openChat={openChat} showTask={showTask} preview={!!planPreview} />
+          send={send} attachments={requests.attachments} openChat={openChat} showTask={showTask} preview={!!planPreview} toolbar={toolbar} />
       </Suspense> : progress}
       <div class="wb-side">
         {detailOpen && <Details key={detailWorker?.id ?? (report ? 'report' : detailTask?.key ?? system?.id)} task={detailTask} system={system}
