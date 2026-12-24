@@ -206,7 +206,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
                 onClick={(event) => inspect(task, event.currentTarget)}><Icon name={taskIcon(task)} size={13} />{repoName(destination) || task.title} · {taskState}</button>}
               {!task && destination && <small>{repoName(destination)}</small>}
               {!selected && <button type="button" class="wb-message-chat" title={t('workbench.taskChat')} aria-label={t('workbench.taskChat')}
-                onClick={() => select({ repo, task: message.task })}><Icon name="discord" size={13} />{t('requests.thread')}</button>}
+                onClick={() => select({ repo, task: message.task })}><Icon name="discord" size={13} /></button>}
             </div>}
           </div>
         })}
@@ -236,7 +236,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
       {pane ? pane.grip : !maximized && open && <ResizeGrips {...grips} minHeight={340} />}
       <header {...(pane?.header
         ?? { ...handle, role: 'group', title: t('plan.moveWindow'), 'aria-label': t('plan.moveWindow'), tabIndex: maximized ? undefined : 0 })}>
-        {!pane && <Icon name="grip" />}<strong>{t('requests.thread')}</strong>
+        {!pane && <Icon name="grip" />}
         {dock && <button type="button" class="wb-chat-dock" onClick={() => dock(!pane)} title={dockLabel} aria-label={dockLabel}>
           <Icon name={pane ? 'overlay' : 'dock'} />
         </button>}
