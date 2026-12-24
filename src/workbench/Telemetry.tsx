@@ -24,34 +24,37 @@ export function activeModels(activity: ProviderActivity) {
   const running = [...activity.values()].flatMap(({ models }) => [...models.keys()])
   return running.length ? running : [...activity.values()].flatMap(({ recent }) => [...recent])
 }
+type PanelGrips = ReturnType<typeof usePanelSize>['grips']
 type ShowBalancer = (element: HTMLElement) => void
 
 export function Telemetry({ host, quota, now, activity, showBalancer }: Readings & {
   now: number; activity: ProviderActivity; showBalancer: ShowBalancer
 }) {
+  const height = usePanelSize('telemetry', 0, 90)
+  const width = usePanelSize('quota', 240)
   if (!host && !quota) return null
-  return <div class="wb-telemetry">
-    {quota && <Quota data={quota} activity={activity} stale={now - quota.at >= telemetryAge} showBalancer={showBalancer} />}
+  return <div class="wb-telemetry" style={{ '--telemetry-height': height.height, '--reading-width': width.width }}>
+    <ResizeGrips {...height.grips} directions={['n']} />
+    {quota && <Quota data={quota} grips={host && width.grips} activity={activity} stale={now - quota.at >= telemetryAge} showBalancer={showBalancer} />}
     {host && <Host data={host} stale={now - host.at >= telemetryAge} />}
   </div>
 }
 
-function ReadingsCard({ kind, stale, at, summary, details, showBalancer }: {
+function ReadingsCard({ kind, stale, at, summary, details, showBalancer, grips }: {
   kind: 'quota' | 'host'
   stale: boolean
   at: number
   summary: ComponentChildren
   details: ComponentChildren
   showBalancer?: ShowBalancer
+  grips?: PanelGrips
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
   const [expanded, setExpanded] = useState(false)
-  const size = usePanelSize(kind, kind === 'quota' ? 240 : 0, 90)
   const label = t('workbench.balancer') + ' · ' + t('settings.auto')
-  return <section class={`wb-card wb-reading wb-${kind}`} data-stale={stale || undefined} aria-labelledby={`wb-${kind}-title`}
-    style={{ '--reading-width': size.width, '--reading-height': size.height }}>
-    <ResizeGrips {...size.grips} directions={kind === 'quota' ? ['s', 'e', 'se'] : ['s']} />
+  return <section class={`wb-card wb-reading wb-${kind}`} data-stale={stale || undefined} aria-labelledby={`wb-${kind}-title`}>
+    {grips && <ResizeGrips {...grips} directions={['e']} />}
     <div class="wb-reading-content">
       <h2 class="wb-sr" id={`wb-${kind}-title`}>{t(`workbench.${kind}`)}</h2>
       {stale && <time class="wb-reading-time" dateTime={new Date(at).toISOString()}>
@@ -97,12 +100,12 @@ function QuotaMeter({ name, remaining, reset, compact }: { name?: string; remain
   </div>
 }
 
-const Quota = memo(function Quota({ data, stale, activity, showBalancer }: {
-  data: NonNullable<Readings['quota']>; stale: boolean; activity: ProviderActivity; showBalancer: ShowBalancer
+const Quota = memo(function Quota({ data, stale, activity, showBalancer, grips }: {
+  data: NonNullable<Readings['quota']>; stale: boolean; activity: ProviderActivity; showBalancer: ShowBalancer; grips?: PanelGrips
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
-  return <ReadingsCard kind="quota" stale={stale} at={data.at} showBalancer={showBalancer} summary={
+  return <ReadingsCard kind="quota" grips={grips} stale={stale} at={data.at} showBalancer={showBalancer} summary={
     data.providers.length ? <ul class="wb-providers">{data.providers.map((provider, index) => {
       const window = representativeQuota(provider.windows)
       const badge = modelBadge(provider.name)

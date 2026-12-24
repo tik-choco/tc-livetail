@@ -10,7 +10,6 @@ type GripProps = {
   minWidth?: number
   minHeight?: number
   floating?: boolean
-  fixed?: boolean
   onSize: (box: Box, edge: Edge) => void
   reset: () => void
 }
@@ -19,7 +18,7 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(0, Math.round(max)), Math.max(min, Math.round(value)))
 }
 
-export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 220, floating, fixed, onSize, reset }: GripProps) {
+export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 220, floating, onSize, reset }: GripProps) {
   const t = useT()
   const first = useRef<HTMLDivElement>(null)
   const drag = useRef<{ edge: Edge; x: number; y: number; box: Box }>()
@@ -33,23 +32,20 @@ export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 22
   }, [])
   function measure(panel: HTMLElement) {
     const rect = panel.getBoundingClientRect()
-    const parent = fixed ? undefined : panel.parentElement?.getBoundingClientRect()
+    const parent = floating ? undefined : panel.parentElement?.getBoundingClientRect()
     return { x: rect.left - (parent?.left ?? 0), y: rect.top - (parent?.top ?? 0), width: rect.width, height: rect.height }
   }
   function resize(edge: Edge, box: Box, dx: number, dy: number) {
     const { x, y, width, height } = box
-    const parent = first.current?.parentElement?.parentElement
-    const right = fixed ? innerWidth : parent?.clientWidth ?? innerWidth
-    const bottom = fixed ? innerHeight - 82 : parent?.clientHeight ?? innerHeight
     const next = { ...box }
-    if (edge.includes('e')) next.width = clamp(width + dx, minWidth, floating ? right - x : 1200)
+    if (edge.includes('e')) next.width = clamp(width + dx, minWidth, floating ? innerWidth - x : 1200)
     if (edge.includes('w')) {
       next.width = clamp(width - dx, minWidth, floating ? x + width : 1200)
       next.x += width - next.width
     }
-    if (edge.includes('s')) next.height = clamp(height + dy, minHeight, floating ? bottom - y : 2000)
+    if (edge.includes('s')) next.height = clamp(height + dy, minHeight, floating ? innerHeight - 82 - y : 2000)
     if (edge.includes('n')) {
-      next.height = clamp(height - dy, minHeight, y + height)
+      next.height = clamp(height - dy, minHeight, floating ? y + height : 2000)
       next.y += height - next.height
     }
     onSize(next, edge)
@@ -87,7 +83,7 @@ export function ResizeGrips({ directions = edges, minWidth = 280, minHeight = 22
   })}</>
 }
 
-export function usePanelSize(name: 'tree' | 'graph' | 'quota' | 'host', minWidth = 0, minHeight = 0) {
+export function usePanelSize(name: 'tree' | 'side' | 'detail' | 'quota' | 'telemetry', minWidth = 0, minHeight = 0) {
   const key = 'tc-livetail.panel.' + name
   const [size, setSize] = useState<Size>(() => {
     try {
@@ -108,8 +104,8 @@ export function usePanelSize(name: 'tree' | 'graph' | 'quota' | 'host', minWidth
     width: size.width && size.width + 'px', height: size.height && size.height + 'px',
     grips: { minWidth, minHeight, reset: () => setSize({}), onSize: ({ width, height }: Box, edge: Edge) => {
       setSize((previous) => ({
-        width: edge === 's' ? previous.width : Math.round(width),
-        height: edge.includes('s') ? Math.round(height) : previous.height,
+        width: edge === 's' || edge === 'n' ? previous.width : Math.round(width),
+        height: /[ns]/.test(edge) ? Math.round(height) : previous.height,
       }))
     } },
   }

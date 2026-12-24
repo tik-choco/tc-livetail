@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 
-export function useFloatingWindow(close: () => void, active = true, fixed = false) {
+export function useFloatingWindow(close: () => void, active = true) {
   const windowRef = useRef<HTMLElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number; width?: number; height?: number }>()
   const [maximized, setMaximized] = useState(false)
@@ -21,13 +21,11 @@ export function useFloatingWindow(close: () => void, active = true, fixed = fals
 
   function place(left: number, top: number, relative = false) {
     const rect = windowRef.current?.getBoundingClientRect()
-    const outer = fixed ? { left: 0, top: 0, width: innerWidth, height: innerHeight }
-      : windowRef.current?.parentElement?.getBoundingClientRect()
-    if (!rect || !outer) return
-    const x = (relative ? rect.left : 0) + left - outer.left
-    const y = (relative ? rect.top : 0) + top - outer.top
-    setPosition({ ...position, x: Math.max(0, Math.min(outer.width - rect.width, x)),
-      y: Math.max(0, Math.min(outer.height - rect.height, y)) })
+    if (!rect) return
+    const x = (relative ? rect.left : 0) + left
+    const y = (relative ? rect.top : 0) + top
+    setPosition({ ...position, x: Math.max(0, Math.min(innerWidth - rect.width, x)),
+      y: Math.max(0, Math.min(innerHeight - rect.height, y)) })
   }
 
   const handle: Pick<JSX.HTMLAttributes<HTMLElement>, 'onPointerDown' | 'onPointerMove' | 'onLostPointerCapture' | 'onDblClick' | 'onKeyDown'> = {
@@ -56,7 +54,7 @@ export function useFloatingWindow(close: () => void, active = true, fixed = fals
     },
   }
   return { windowRef, handle, maximized, toggleMax: () => setMaximized(!maximized),
-    grips: { floating: true, fixed, onSize: setPosition, reset: () => {
+    grips: { floating: true, onSize: setPosition, reset: () => {
       if (position) setPosition({ x: position.x, y: position.y })
     } },
     style: position && !maximized ? {

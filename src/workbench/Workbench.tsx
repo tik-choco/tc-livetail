@@ -42,6 +42,9 @@ type WorkbenchProps = {
   planSession?: number
   planPreview?: boolean
 }
+const panels = [['tree', 'tasksTitle'], ['center', 'mainPanel'], ['telemetry', 'statusPanel']] as const
+// Matches the media query that shows one panel at a time in workbench.css.
+const narrow = () => matchMedia('(max-width: 850px), (max-height: 520px)').matches
 const views = ['overview', 'task', 'record'] as const
 const pages = [
   ['progress', 'overview', 'plan.progressView'], ['plan', 'plan', 'plan.title'],
@@ -83,7 +86,9 @@ function WorkbenchSession(props: WorkbenchProps) {
   const Screen = page === 'org' ? Org : page === 'review' ? Review : undefined
   const [chatOpen, setChatOpen] = useState(false)
   const tree = usePanelSize('tree', 220)
-  const graph = usePanelSize('graph', 0, 320)
+  const side = usePanelSize('side', 280)
+  const detailSize = usePanelSize('detail', 0, 160)
+  const [panel, setPanel] = useState<typeof panels[number][0]>('center')
   const dock = useTaskDock()
   const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: requests.send })
   const [reviewRepo, setReviewRepo] = useState<string>()
@@ -104,7 +109,7 @@ function WorkbenchSession(props: WorkbenchProps) {
     if (run) {
       setSelected(undefined)
       setSelectedRun(run)
-      setView('task')
+      showView('task')
     }
     setPage(name)
   }
@@ -200,6 +205,10 @@ function WorkbenchSession(props: WorkbenchProps) {
   const issues = useMemo(() => taskIssues(data.tasks, data.finished, clock, settings.entity.staleAfterMinutes), [data, clock, settings.entity.staleAfterMinutes])
   const metrics = useMemo(() => workbenchMetrics(data.tasks, data.total, data.finished), [data])
   const [view, setView] = useState<View>('overview')
+  function showView(name: View) {
+    setView(name)
+    setPanel('center')
+  }
   const [selected, setSelected] = useState<Task>()
   const [target, setTarget] = useState<Target>()
   const [chat, setChat] = useState<ChatTarget>({})
@@ -280,6 +289,24 @@ function WorkbenchSession(props: WorkbenchProps) {
     ['perSuccess', t('workbench.perSuccess'), format.money(metrics.perSuccess)],
   ]
 
+  const telemetryShown = !!(telemetry.host || telemetry.quota)
+  const shownPanel = panel === 'telemetry' && !telemetryShown ? 'center' : panel
+  const detailOpen = page === 'progress' && !!(detailTask || system)
+  const sideOpen = detailOpen || (page === 'progress' && chatOpen)
+  function closeSide() {
+    if (!narrow()) return
+    setTarget(undefined)
+    setChatOpen(false)
+  }
+  const detailShown = useRef(detailOpen)
+  useLayoutEffect(() => { detailShown.current = detailOpen })
+  const toggleChat = useCallback((open: boolean) => {
+    // Details cover the chat when only one panel fits, so bring the chat forward first.
+    const covered = detailShown.current && narrow()
+    if (covered) setTarget(undefined)
+    setChatOpen(open || covered)
+  }, [])
+  const widthGrip = <ResizeGrips {...side.grips} directions={[dock.right ? 'e' : 'w']} />
   const showTask = (id: string) => changePage('progress', id)
   const header = !planning && <>
     <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(page === 'review' ? 'workbench.reviewView' : page === 'org' ? 'workbench.orgView' : 'workbench.title')}</h1>
@@ -289,7 +316,7 @@ function WorkbenchSession(props: WorkbenchProps) {
           <span><Icon name={name} size={13} />{label}</span><strong>{value}</strong>
         </div>)}
         <button type="button" class="wb-kpi" title={t('workbench.issues')} data-tone="blocked"
-          aria-label={`${t('workbench.issues')} · ${format.count(issues.length)}`} onClick={() => setView('record')}>
+          aria-label={`${t('workbench.issues')} · ${format.count(issues.length)}`} onClick={() => { showView('record'); closeSide() }}>
           <span><Icon name="issues" size={13} />{t('workbench.issues')}</span><strong>{t('workbench.issueCount', { count: format.count(issues.length) })}</strong>
         </button>
       </div>}
@@ -305,13 +332,12 @@ function WorkbenchSession(props: WorkbenchProps) {
         openTaskChat(task)
         setSelected(task)
         setTarget(undefined)
-        setView('task')
+        showView('task')
       }} selectWorker={(task, worker, element) => {
         openTaskChat(task, worker)
         inspectChild(task, { worker }, element)
       }} />
     <section class="wb-card wb-center" data-view={view} aria-label={t(`workbench.${view}`)}>
-      <ResizeGrips directions={['s']} {...graph.grips} />
       <nav class="wb-views" aria-label={t('workbench.title')}>{views.map((name) =>
         <button key={name} type="button" aria-pressed={view === name} title={t(`workbench.${name}`)}
           aria-label={t(`workbench.${name}`)} onClick={() => setView(name)}><Icon name={name} size={14} />{t(`workbench.${name}`)}</button>)}</nav>
@@ -325,34 +351,42 @@ function WorkbenchSession(props: WorkbenchProps) {
       {!connect && view === 'task' && <TaskView task={shownTask} settings={settings} now={clock}
         workers={shownTask && workers.get(shownTask.runId)} steps={shownTask && activity.stepsFor(shownTask.runId)} inspectChild={inspectChild} />}
       {!connect && view === 'record' && <Records data={data} issues={issues} start={start} end={end} settings={settings} inspect={inspect} />}
-      {(detailTask || system) && <Details key={detailWorker?.id ?? (report ? 'report' : detailTask?.key ?? system?.id)} task={detailTask} system={system}
-        worker={detailWorker} report={report} settings={settings}
-        logHistory={logHistory} stepHistory={detailRun ? history?.status(detailRun, 'step') : undefined}
-        steps={detailTask && activity.stepsFor(detailTask.runId)} showSteps={child && 'steps' in child}
-        logs={detailTask && activity.logsFor(detailTask.runId)} workerCount={detailTask && activity.workersFor(detailTask.runId).length}
-        messages={systemId === 'discord' ? conversations.entries.filter((entry) => entry.message) : []}
-        data={data} quota={telemetry.quota} providerActivity={providerActivity} metrics={metrics}
-        epics={plan.epics} actions={actions} now={clock} close={close} showTask={() => { setView('task'); close() }}
-        showChat={detailTask && (() => {
-          openChat({ repo: detailTask.repo, task: detailTask.repo ? undefined : detailTask.runId })
-          close()
-        })} />}
     </section>
+    <nav class="wb-panels" aria-label={t('workbench.panels')}>{panels.map(([name, label]) => (name !== 'telemetry' || telemetryShown) &&
+      <button key={name} type="button" aria-pressed={!sideOpen && shownPanel === name}
+        onClick={() => { setPanel(name); closeSide() }}>{t(`workbench.${label}`)}</button>)}</nav>
     <Telemetry {...telemetry} now={end} activity={providerActivity} showBalancer={(el) => inspectSystem('balancer', el)} />
   </>
   return <>
     <div class="workbench" data-theme={theme} hidden={planning} data-screen={page}
+      data-panel={shownPanel} data-side={sideOpen || undefined}
       data-right={dock.right || undefined} data-collapsed={dock.collapsed || undefined}
-      style={{ '--tree-width': tree.width, '--graph-height': graph.height }}>
+      style={{ '--tree-width': tree.width, '--side-width': side.width, '--detail-height': detailSize.height }}>
       {header}
       {Screen ? <Suspense fallback={null}>
         <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} history={history} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
           send={send} attachments={requests.attachments} openChat={openChat} showTask={showTask} preview={!!planPreview} />
       </Suspense> : progress}
-      <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}
-        inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={setChatOpen}
-        chat={chat} openChat={selectChat} history={conversations} records={records}
-        previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
+      <div class="wb-side">
+        {detailOpen && <Details key={detailWorker?.id ?? (report ? 'report' : detailTask?.key ?? system?.id)} task={detailTask} system={system}
+          worker={detailWorker} report={report} settings={settings}
+          logHistory={logHistory} stepHistory={detailRun ? history?.status(detailRun, 'step') : undefined}
+          steps={detailTask && activity.stepsFor(detailTask.runId)} showSteps={child && 'steps' in child}
+          logs={detailTask && activity.logsFor(detailTask.runId)} workerCount={detailTask && activity.workersFor(detailTask.runId).length}
+          messages={systemId === 'discord' ? conversations.entries.filter((entry) => entry.message) : []}
+          data={data} quota={telemetry.quota} providerActivity={providerActivity} metrics={metrics}
+          epics={plan.epics} actions={actions} now={clock} close={close}
+          grips={<>{widthGrip}{chatOpen && <ResizeGrips {...detailSize.grips} directions={['s']} />}</>}
+          showTask={() => { showView('task'); closeSide(); close() }}
+          showChat={detailTask && (() => {
+            openChat({ repo: detailTask.repo, task: detailTask.repo ? undefined : detailTask.runId })
+            close()
+          })} />}
+        <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}
+          inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={toggleChat} docked={page === 'progress' && widthGrip}
+          chat={chat} openChat={selectChat} history={conversations} records={records}
+          previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
+      </div>
     </div>
     <Roadmap active={planning} theme={theme} controls={planning ? navigation : null}
       notice={planning ? notice : undefined} plan={plan} actions={actions} preview={planPreview}

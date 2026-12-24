@@ -1072,7 +1072,8 @@ test('counts new bot messages by ID across tabs and restores focus when Escape c
   await toggleChat()
   expect(document.activeElement).toBe(tab('All'))
   expect(document.querySelector('.wb-unread')).toBeNull()
-  expect(chatWindow().querySelectorAll('[role=separator]')).toHaveLength(4)
+  expect(chatWindow().querySelectorAll('[role=separator]')).toHaveLength(1)
+  expect(chatWindow().querySelector('[aria-label="Move window with arrow keys"]')).toBeNull()
   const max = chatWindow().querySelector<HTMLButtonElement>('header button')!
   max.click()
   await vi.waitFor(() => expect(chatWindow().hasAttribute('data-max')).toBe(true))
@@ -1191,9 +1192,43 @@ test('resizes the task panel with arrow keys, persists valid sizes, resets, coll
   expect(grip()).toBeNull()
   collapse.click()
   await vi.waitFor(() => expect(grip().dataset.edge).toBe('w'))
-  for (const panel of ['.wb-center', '.wb-quota', '.wb-host']) {
-    expect(board().querySelector(panel + ' > [role=separator][aria-orientation=horizontal]')?.getAttribute('tabindex')).toBe('0')
-  }
+  const status = board().querySelector<HTMLElement>('.wb-telemetry > [role=separator][aria-orientation=horizontal]')!
+  vi.spyOn(status.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(32, 600, 900, 132))
+  status.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+  await vi.waitFor(() => expect(status.parentElement!.style.getPropertyValue('--telemetry-height')).toBe('148px'))
+})
+
+test('details and chat share one side panel, and only one shows where the screen is narrow', async () => {
+  const media = vi.spyOn(window, 'matchMedia')
+  const show = (matches: boolean) => media.mockImplementation(() => Object.assign(new EventTarget(), { matches }) as MediaQueryList)
+  show(false)
+  mountWorkbench(frameFor(workbenchDemoEvents(now), workbenchDemoView))
+  const board = document.querySelector<HTMLElement>('.workbench[data-screen=progress]')!
+  const detail = () => board.querySelector('.wb-side > .wb-detail')
+  const panels = () => [...board.querySelectorAll<HTMLButtonElement>('.wb-panels button')]
+  const inspect = () => board.querySelector<HTMLButtonElement>('.wb-task-node')!.click()
+  try {
+    expect(board.hasAttribute('data-side')).toBe(false)
+    inspect()
+    await vi.waitFor(() => expect(detail()).not.toBeNull())
+    expect(board.hasAttribute('data-side')).toBe(true)
+    await toggleChat()
+    expect(detail()!.querySelectorAll('[role=separator]')).toHaveLength(2)
+    show(true)
+    chatToggle().click()
+    await vi.waitFor(() => expect(detail()).toBeNull())
+    expect(chatWindow().hidden).toBe(false)
+    inspect()
+    await vi.waitFor(() => expect(detail()).not.toBeNull())
+    panels()[0].click()
+    await vi.waitFor(() => expect(board.dataset.panel).toBe('tree'))
+    expect(board.hasAttribute('data-side')).toBe(false)
+    expect(chatWindow().hidden).toBe(true)
+    expect(panels().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    board.querySelector<HTMLButtonElement>('button.wb-kpi')!.click()
+    await vi.waitFor(() => expect(board.dataset.panel).toBe('center'))
+    expect(board.querySelector('.wb-records')).not.toBeNull()
+  } finally { media.mockRestore() }
 })
 
 test('navigates four pages, preserving URL state, controls and the appropriate chat', async () => {

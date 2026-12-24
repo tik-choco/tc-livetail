@@ -592,7 +592,7 @@ async function demo() {
     await page.locator('html[data-theme="dark"]').waitFor()
     await settings.getByLabel('Language').selectOption('ja')
     await page.locator('html[lang="ja"]').waitFor()
-    await page.getByRole('button', { name: '閉じる' }).click()
+    await page.locator('#settings-dialog').getByRole('button', { name: '閉じる' }).click()
     await page.getByRole('heading', { name: '進行', exact: true }).waitFor()
     assert.deepEqual(errors, [], 'Browser console errors')
     console.log(`Screenshot saved to ${screenshot}`)

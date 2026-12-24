@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { TimedEvent } from '../entities'
 import { useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
@@ -13,7 +14,6 @@ import { outcomeName, phaseLabel, taskElapsed, taskIcon, useWorkbenchFormats, wo
 import { StepList } from './StepList'
 import { Allocation, type ProviderActivity } from './Telemetry'
 import { EventList } from './TaskView'
-import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
 import { rowKey, useStickyScroll } from './useStickyScroll'
 
@@ -23,7 +23,7 @@ import { HistoryNotice } from './HistoryNotice'
 const roleIcons = { user: 'discord', ai: 'intake', tool: 'working', out: 'out', sys: 'queue' } as const
 
 export function Details({ task, worker, report, system, settings, now, close, showTask, showChat, logs, steps, showSteps, workerCount, messages,
-  data, metrics, quota, providerActivity, epics, actions, logHistory, stepHistory }: {
+  data, metrics, quota, providerActivity, epics, actions, logHistory, stepHistory, grips }: {
   task?: Task
   worker?: Worker
   report?: { reply?: Message }
@@ -33,6 +33,7 @@ export function Details({ task, worker, report, system, settings, now, close, sh
   close: () => void
   showTask: () => void
   showChat?: () => void
+  grips?: ComponentChildren
   logHistory?: HistoryStatus
   stepHistory?: HistoryStatus
   logs?: readonly WorkLog[]
@@ -49,12 +50,12 @@ export function Details({ task, worker, report, system, settings, now, close, sh
 }) {
   const t = useT()
   const format = useWorkbenchFormats()
-  const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close)
+  const { windowRef, handle, maximized, toggleMax } = useFloatingWindow(close)
   const closeButton = useRef<HTMLButtonElement>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const canLink = task && !worker && !report && epics.some(({ canLink }) => canLink) && runId(task.runId)
   const hasSteps = !!(task && !worker && !report && steps?.length)
-  useEffect(() => { closeButton.current?.focus({ preventScroll: true }) }, [])
+  useLayoutEffect(() => { closeButton.current?.focus({ preventScroll: true }) }, [])
   const scroll = useStickyScroll<HTMLDivElement>({ view: '', stick: !!logs?.length && !worker && !report && task?.status === 'run' })
 
   const id = system?.id ?? 'queue'
@@ -102,9 +103,9 @@ export function Details({ task, worker, report, system, settings, now, close, sh
     : t('workbench.eventCount', { count: format.count(system?.count) })
 
   return <section ref={windowRef} class="wb-detail wb-card" role="dialog" aria-labelledby="wb-detail-title"
-    data-max={maximized || undefined} data-system={system?.id} style={style}>
-    {!maximized && <ResizeGrips {...grips} />}
-    <header role="group" {...handle} tabIndex={maximized ? undefined : 0} aria-label={t('plan.moveWindow')}>
+    data-max={maximized || undefined} data-system={system?.id}>
+    {!maximized && grips}
+    <header onDblClick={handle.onDblClick}>
       <span class="wb-detail-icon" data-tone={tone}><Icon name={icon} size={16} /></span>
       <div class="wb-detail-heading">
         <h2 class="wb-ellipsis" id="wb-detail-title" title={title}>{title}</h2>

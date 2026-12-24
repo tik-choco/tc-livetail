@@ -81,7 +81,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
 }) {
   const t = useT()
   const { time, number } = useFormats()
-  const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active, true)
+  const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active)
   const [firstThread] = useState(planId)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({})

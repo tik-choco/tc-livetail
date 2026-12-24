@@ -99,9 +99,8 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
   const drag = useRef<{ id: number; start: Point; origin: Pan }>()
   const widthZoom = Math.min(1, Math.max(.03, (size.x - 22) / sceneWidth))
   const gutter = compact ? 118 : 50
-  const entireZoom = Math.min(widthZoom, Math.max(.03, (size.y - gutter - 24) / sceneHeight))
-  const fitZoom = active.length > 6 || sceneHeight > 1200 ? Math.max(entireZoom, Math.min(widthZoom, .65)) : entireZoom
-  const fit = { zoom: Math.max(.03, fitZoom), x: Math.max(8, (size.x - sceneWidth * fitZoom) / 2),
+  const fitZoom = Math.min(widthZoom, Math.max(.03, (size.y - gutter - 24) / sceneHeight))
+  const fit = { zoom: fitZoom, x: Math.max(8, (size.x - sceneWidth * fitZoom) / 2),
     y: Math.max(gutter, (size.y - sceneHeight * fitZoom + gutter - 24) / 2) }
   const frame = pan ?? fit
   const frameRef = useRef(frame)
@@ -189,11 +188,6 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
     return () => { observer.disconnect(); el.removeEventListener('wheel', wheel) }
   }, [])
 
-  function fitAll(): Pan {
-    return entireZoom === fit.zoom ? fit
-      : { zoom: entireZoom, x: Math.max(8, (size.x - sceneWidth * entireZoom) / 2), y: gutter }
-  }
-
   function zoom(factor: number) {
     setSmooth(true)
     setPan((current) => zoomAt(current ?? frame, factor, center))
@@ -246,7 +240,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
       if (event.target !== event.currentTarget) return
       if (event.key === '+' || event.key === '=') zoom(1.25)
       else if (event.key === '-') zoom(.8)
-      else if (event.key === 'Home') { setSmooth(true); setPan(fitAll()) }
+      else if (event.key === 'Home') { setSmooth(true); setPan(undefined) }
       else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
         setSmooth(false)
         const dx = event.key === 'ArrowLeft' ? -48 : event.key === 'ArrowRight' ? 48 : 0
@@ -335,7 +329,7 @@ export const Overview = memo(function Overview({ active, data, metrics, settings
     <div class="wb-zoom">
       <button type="button" title={t('workbench.zoomIn')} aria-label={t('workbench.zoomIn')} onClick={() => zoom(1.25)}><Icon name="plus" /></button>
       <button type="button" title={t('workbench.zoomOut')} aria-label={t('workbench.zoomOut')} onClick={() => zoom(.8)}><Icon name="minus" /></button>
-      <button type="button" title={t('workbench.fit')} aria-label={t('workbench.fit')} onClick={() => { setSmooth(true); setPan(fitAll()) }}><Icon name="fit" /></button>
+      <button type="button" title={t('workbench.fit')} aria-label={t('workbench.fit')} onClick={() => { setSmooth(true); setPan(undefined) }}><Icon name="fit" /></button>
       <output>{Number.isFinite(frame.zoom) ? format.percent.format(frame.zoom) : dash}</output>
     </div>
   </div>
