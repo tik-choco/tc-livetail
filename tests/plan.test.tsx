@@ -736,7 +736,7 @@ test('hides modern operations on old Bots and renders modern shared and demo dat
   expect(findButton('Start a discussion')).toBeNull()
   expect(document.querySelector('.plan-task-section')).toBeNull()
   expect(discussion().querySelector('textarea')).toBeNull()
-  expect(document.querySelector('.plan-floating-actions button[aria-controls="plan-discussion"]')).toBeTruthy()
+  expect(document.querySelector('.plan-chat-actions button[aria-controls="plan-discussion"]')).toBeTruthy()
   const plan = planOf(modernIndex(['draft'], ['task']), latestTask(), event({ ...chatFields, id: 'draft', draft: true, ops }))
   for (const access of ['demo', 'shared'] as const) {
     mount(<View plan={plan} access={access} send={send} />)
@@ -895,6 +895,23 @@ test('opens the same chat from the floating button on narrow screens and restore
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   await vi.waitFor(() => expect(discussion().hidden).toBe(true))
   expect(document.activeElement).toBe(toggle)
+})
+
+test('the plan chat starts as a panel, can float, and remembers it', async () => {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => Object.assign(new EventTarget(), { matches: query.startsWith('(min-width') })))
+  const show = () => mount(<View plan={planOf(modernIndex())} access="available" send={vi.fn()} />)
+  const dock = () => discussion().querySelector<HTMLButtonElement>('.talk-dock')!
+  show()
+  expect(discussion().dataset.pane).toBe('discussion')
+  dock().click()
+  await vi.waitFor(() => expect(discussion().dataset.pane).toBeUndefined())
+  await vi.waitFor(() => expect(localStorage.getItem('tc-livetail.plan.layout')).not.toBeNull())
+  render(null, document.body)
+  show()
+  expect(discussion().dataset.pane).toBeUndefined()
+  dock().click()
+  await vi.waitFor(() => expect(discussion().dataset.pane).toBe('discussion'))
+  await vi.waitFor(() => expect(JSON.parse(localStorage.getItem('tc-livetail.plan.layout')!).docked).toBe(true))
 })
 
 test('opens context from Discuss this and sends without the objective after removing the chip', async () => {

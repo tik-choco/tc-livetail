@@ -412,6 +412,8 @@ export default {
     repoChat: "リポジトリのチャット",
   },
   requests: {
+    searchProjects: "プロジェクトを検索",
+    noProjects: "一致するプロジェクトがありません",
     previewApp: "プレビュー",
     openChat: "チャットを開く",
     closeChat: "チャットを閉じる",
@@ -606,6 +608,7 @@ export default {
     fixRequest: "次の点を修正してください。",
   },
   org: {
+    overview: "概要",
     apiKey: "API キー",
     apiKeyHost: "PC で設定",
     llmCheck: "LLM 確認",

@@ -11,8 +11,7 @@ import { ActivityStore, activityType, conversationEntries, isResearchReply, task
 import { dash, eventKind, eventType, isUsage, latestTelemetry, milestoneOf, modelBadge, repositoryRecords, taskById, taskIssues, workbenchData, workbenchMetrics, type Task, type WorkbenchFrame } from './data'
 import type { ChatTarget } from './ChatTabs'
 import type { ScreenProps } from './screens'
-import { Menu } from './Menu'
-import { narrow, useNarrow, usePanelLayout, usePanels } from './Panels'
+import { LayoutMenu, narrow, useNarrow, usePanelLayout, usePanels } from './Panels'
 import { Details } from './Details'
 import { Icon, type IconName } from './Icon'
 import { Overview, type InspectChild, type SystemNode } from './Overview'
@@ -23,7 +22,7 @@ import { Requests, type RequestProps } from './Requests'
 import { TaskTree } from './TaskTree'
 import { TaskView } from './TaskView'
 import { activeModels, Telemetry } from './Telemetry'
-import { Roadmap } from './Roadmap'
+import { planSource, Roadmap } from './Roadmap'
 import { emptyPlan, type Plan } from './plan'
 import { usePlanActions, type PlanTransport } from './usePlanActions'
 import './workbench.css'
@@ -88,6 +87,7 @@ function WorkbenchSession(props: WorkbenchProps) {
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
   const [chatOpen, setChatOpen] = useState(false)
   const layout = usePanelLayout()
+  const planPanels = usePanelLayout(planSource)
   const { reveal } = layout
   // A narrow screen shows one panel at a time, so the chat always takes that place there.
   const single = useNarrow()
@@ -105,7 +105,6 @@ function WorkbenchSession(props: WorkbenchProps) {
       focusAsks.current = false
       const list = document.getElementById('plan-asks')
       list?.focus({ preventScroll: true })
-      list?.scrollIntoView?.({ block: 'start' })
     } else if (changedPage.current) activeButton.current?.focus({ preventScroll: true })
   }, [page])
   const askCount = plan.tasks.filter(({ ask }) => ask).length
@@ -347,12 +346,8 @@ function WorkbenchSession(props: WorkbenchProps) {
   }, names)
   // Until it is moved, a floating chat opens beside details on the right instead of over them.
   const besideDetail = page === 'progress' && !chatDocked && !layout.maximized && boxes.detail && boxes.detail.x > .4 ? 1 - boxes.detail.x : undefined
-  const layoutMenu = <Menu id="layout" icon="dock" label={t('workbench.layout')} compact stay>
-    {(['tasks', 'main', 'quota', 'host'] as const).map((id) => (id === 'quota' || id === 'host' ? telemetry[id] : true) &&
-      <label key={id}><input type="checkbox" checked={!layout.closed.includes(id)}
-        onChange={({ currentTarget }) => currentTarget.checked ? reveal(id) : layout.hide(id)} />{names[id]}</label>)}
-    <button type="button" onClick={layout.reset}><Icon name="history" />{t('workbench.resetLayout')}</button>
-  </Menu>
+  const layoutMenu = <LayoutMenu layout={layout} names={names}
+    items={(['tasks', 'main', 'quota', 'host'] as const).filter((id) => id === 'quota' || id === 'host' ? telemetry[id] : true)} />
   const showTask = (id: string) => changePage('progress', id)
   const header = !planning && <>
     <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(Screen ? pages.find(([name]) => name === page)![2] : 'workbench.title')}</h1>
@@ -371,12 +366,12 @@ function WorkbenchSession(props: WorkbenchProps) {
         </button>
         {!!askCount && <button type="button" class="wb-kpi wb-ask-kpi" data-tone="blocked"
           title={t('plan.askCount', { count: format.count(askCount) })} aria-label={t('plan.askCount', { count: format.count(askCount) })}
-          onClick={() => { focusAsks.current = true; changePage('plan') }}>
+          onClick={() => { focusAsks.current = true; planPanels.reveal('asks'); changePage('plan') }}>
           <span><Icon name="plan" size={13} />{t('plan.askShort')}</span><strong>{t('workbench.issueCount', { count: format.count(askCount) })}</strong>
         </button>}
       </div>}
       {!Screen && layoutMenu}
-      {page === 'schedule' && <div class="wb-toolbar" ref={setToolbar} />}
+      {Screen && <div class="wb-toolbar" ref={setToolbar} />}
       {navigation}
       {notice && <div class="wb-notice">{notice}</div>}
     </header>
@@ -442,13 +437,13 @@ function WorkbenchSession(props: WorkbenchProps) {
           })} />}
         <Requests key={requests.session} {...requests} messages={messages} tasks={tasksByRun} settings={settings.entity}
           inspect={Screen ? (task) => showTask(task.runId) : inspect} open={chatOpen} toggle={toggleChat} pane={chatDocked ? panes.chat : undefined}
-          dock={page === 'progress' && !single ? layout.dock : undefined} clearance={page === 'progress' ? 8 : undefined}
+          dock={page === 'progress' && !single ? layout.dock : undefined} clearance={8}
           chat={chat} openChat={selectChat} history={conversations} records={records}
           previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
       </div>
     </div>
     <Roadmap active={planning} theme={theme} controls={planning ? navigation : null}
-      notice={planning ? notice : undefined} plan={plan} actions={actions} preview={planPreview}
+      notice={planning ? notice : undefined} layout={planPanels} plan={plan} actions={actions} preview={planPreview}
       runFor={runFor} showRun={showTask} />
   </>
 }

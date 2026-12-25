@@ -1,9 +1,7 @@
 import { createPortal } from 'preact/compat'
 import { useMemo, useRef, useState } from 'preact/hooks'
 import { useT } from '../../lib/i18n'
-import { Icon } from '../Icon'
-import { Menu } from '../Menu'
-import { usePanelLayout, usePanels } from '../Panels'
+import { usePanelLayout, useScreenPanels, type LayoutSource } from '../Panels'
 import { scheduleLayout, schedulePanelIds } from '../panelLayout'
 import { useSubmission } from '../review/submission'
 import type { ScreenProps } from '../screens'
@@ -18,7 +16,9 @@ import { Sheet } from './Sheet'
 import './schedule.css'
 
 // The header and the panels share the width, less the padding of the screen.
-const layoutSource = { key: 'tc-livetail.schedule.layout', ids: schedulePanelIds, initial: () => scheduleLayout(innerWidth - 40) }
+const layoutSource: LayoutSource = {
+  key: 'tc-livetail.schedule.layout', ids: schedulePanelIds, front: 'jobs', initial: () => scheduleLayout(innerWidth - 40),
+}
 const none: ScheduleRecord = { rev: 0, commands: [], timeZone: 'UTC', repos: [], jobs: [] }
 
 export function Schedule(screen: ScreenProps) {
@@ -79,9 +79,7 @@ export function Schedule(screen: ScreenProps) {
 
   const labels = { projects: t('schedule.projects'), proposals: t('schedule.proposals'), jobs: t('schedule.jobs') }
   const layout = usePanelLayout(layoutSource)
-  const { panes, overlay } = usePanels(layout, {
-    projects: !layout.closed.includes('projects'), proposals: !layout.closed.includes('proposals'), jobs: !layout.closed.includes('jobs'),
-  }, labels)
+  const { panes, overlay, menu } = useScreenPanels(layout, labels)
   const short = (name: string) => {
     const base = name.slice(name.indexOf('/') + 1)
     return shown.repos.filter((other) => other.endsWith(`/${base}`)).length > 1 ? name : base
@@ -102,18 +100,14 @@ export function Schedule(screen: ScreenProps) {
     save([{ job: job.id, repo: target, frequency: null, goal: null, ...target !== undefined && { details: null } }], anchor)
   }
   return <>
-    {toolbar && createPortal(<Menu id="layout" icon="dock" label={t('workbench.layout')} compact stay>
-      {schedulePanelIds.map((id) => <label key={id}><input type="checkbox" checked={!layout.closed.includes(id)}
-        onChange={({ currentTarget }) => currentTarget.checked ? layout.reveal(id) : layout.hide(id)} />{labels[id]}</label>)}
-      <button type="button" onClick={layout.reset}><Icon name="history" />{t('workbench.resetLayout')}</button>
-    </Menu>, toolbar)}
+    {toolbar && createPortal(menu, toolbar)}
     <section class="wb-card sc-panel" aria-label={labels.projects} {...panes.projects.root}>
       {panes.projects.grip}{panes.projects.tools}
       <div class="sc-scroll sc-projects">{[undefined, ...shown.repos].map((name, position) => {
         const of = name === undefined ? undefined : position - 1
         const count = shown.proposals?.filter((proposal) => of === undefined || proposal.repo === of).length
         const running = shown.jobs.filter((job) => effective(shown, job, of).on).length
-        return <button key={name ?? ''} type="button" aria-pressed={repo === of} title={name} onClick={() => setProject(name)}>
+        return <button key={name ?? ''} type="button" aria-pressed={repo === of} title={name} onClick={() => { setProject(name); layout.show('jobs') }}>
           <span class="wb-ellipsis">{name === undefined ? t('schedule.all') : short(name)}</span>
           {hasOwn(shown, of) && <i class="sc-own" role="img" title={t('schedule.custom')} aria-label={t('schedule.custom')} />}
           {!!count && <b title={labels.proposals} aria-label={`${labels.proposals} ${count}`}>{count}</b>}

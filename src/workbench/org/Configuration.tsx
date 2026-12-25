@@ -1,7 +1,9 @@
-import type { ComponentChildren } from 'preact'
+import { createPortal } from 'preact/compat'
 import { useT } from '../../lib/i18n'
 import { dash, modelLabel, type latestTelemetry } from '../data'
-import { Icon, type IconName } from '../Icon'
+import { Icon } from '../Icon'
+import { PanelCard, usePanelLayout, useScreenPanels, type LayoutSource } from '../Panels'
+import { orgLayout, orgPanelIds } from '../panelLayout'
 import { useWorkbenchFormats } from '../presentation'
 import { representativeQuota } from '../quota'
 import { roles, type Observed } from './history'
@@ -15,13 +17,7 @@ type Editor = {
 type Translate = ReturnType<typeof useT>
 const icons = ['discord', 'intake', 'worker', 'verifying', 'develop'] as const
 
-export function Panel({ icon, title, children, name = '' }: {
-  icon: IconName; title: string; children: ComponentChildren; name?: string
-}) {
-  return <section class={`wb-card org-panel ${name}`} aria-label={title}>
-    <h2><Icon name={icon} size={15} />{title}</h2>{children}
-  </section>
-}
+const layoutSource: LayoutSource = { key: 'tc-livetail.org.layout', ids: orgPanelIds, initial: () => orgLayout }
 
 export function fieldName(path: string, settings: Settings, t: Translate) {
   const [prefix, part, suffix] = path.split('.')
@@ -64,7 +60,8 @@ function Usage({ provider }: { provider?: NonNullable<Quota>['providers'][number
   </div>
 }
 
-export function Configuration({ settings: s, editor, observed, quota }: {
+export function Configuration({ settings: s, editor, observed, quota, toolbar }: {
+  toolbar?: HTMLElement | null
   settings?: Settings; editor: Editor; observed: Observed; quota?: Quota
 }) {
   const t = useT()
@@ -91,8 +88,11 @@ export function Configuration({ settings: s, editor, observed, quota }: {
   const outdated = s?.tools.filter(tool => tool.version !== tool.latest) ?? []
   const known = new Set(s?.tools.flatMap(tool => tool.models.map(m => m.name)))
   const activeTiers = tiers.filter(tier => s?.tools.some(tool => tool.routes.some(r => r.tier === tier)))
+  const labels = { roles: t('org.roles'), tools: t('org.tools'), models: t('org.models'), guru: 'guru', run: t('org.run') }
+  const { panes, overlay, menu } = useScreenPanels(usePanelLayout(layoutSource), labels, { guru: !!s, run: !!s })
   return <div class="org-config">
-    <Panel name="org-roles" icon="orgTree" title={t('org.roles')}>
+    {toolbar && createPortal(menu, toolbar)}
+    <PanelCard pane={panes.roles} className="org-panel org-roles" icon="orgTree" title={labels.roles}>
       <Flow observed={observed} />
       {s && <>
         <div class="org-matrix" style={{ '--providers': s.tools.length }}>
@@ -107,8 +107,8 @@ export function Configuration({ settings: s, editor, observed, quota }: {
         </div>
         <div class="org-bot">{botRoles.map(role => <label key={role}>{t(`org.${role}`)}{pick('roles.' + role)}</label>)}</div>
       </>}
-    </Panel>
-    <Panel icon="terminal" title={t('org.tools')} name="org-tools">
+    </PanelCard>
+    <PanelCard pane={panes.tools} className="org-panel org-tools" icon="terminal" title={labels.tools}>
       {s && <div class="org-row"><span>{t('org.autoUpdate')}</span>{toggle('autoUpdate')}
         {outdated.length > 0 && <button disabled={disabled} onClick={() =>
           outdated.forEach(tool => edit(tool.name + '.version', tool.latest))}>{t('org.updateAll')}</button>}</div>}
@@ -140,8 +140,8 @@ export function Configuration({ settings: s, editor, observed, quota }: {
       </div>)}
       {!s && !remaining.length && <small>{t('org.missing')}</small>}
       {quota && <small>{format.dateTime.short(quota.at)}</small>}
-    </Panel>
-    <Panel icon="intake" title={t('org.models')} name="org-models">
+    </PanelCard>
+    <PanelCard pane={panes.models} className="org-panel org-models" icon="intake" title={labels.models}>
       {s?.tools.map(tool => <div key={tool.name}>
         <small>{tool.name}</small>
         {tool.models.map((m, i) => <div class="org-row" key={m.name}>
@@ -155,9 +155,9 @@ export function Configuration({ settings: s, editor, observed, quota }: {
         <span class="wb-mono wb-ellipsis" title={name}>{modelLabel(name)}</span><small>{count(runs.size)}</small>
       </div>)}
       {!s && !observed.runs.size && <small>{t('org.missing')}</small>}
-    </Panel>
-    {s && <div class="org-bottom">
-      <Panel icon="verifying" title="guru">
+    </PanelCard>
+    {s && <>
+      <PanelCard pane={panes.guru} className="org-panel" icon="verifying" title={labels.guru}>
         {guru ? <>
           <div class="org-fields">
             <span>{t('org.endpoint')}</span>{pick('guru.endpoint')}
@@ -181,8 +181,8 @@ export function Configuration({ settings: s, editor, observed, quota }: {
             {guru.connected !== undefined && <small>{t(guru.connected ? 'org.connected' : 'org.disconnected')}</small>}
           </div>
         </> : <small>{t('org.missing')}</small>}
-      </Panel>
-      <Panel icon="balancer" title={t('org.run')}>
+      </PanelCard>
+      <PanelCard pane={panes.run} className="org-panel org-run" icon="balancer" title={labels.run}>
         <div class="org-fields">
           {(['parallel', 'minutes', 'adaptive', 'sync'] as const).map(key => {
             const path = 'run.' + key
@@ -193,7 +193,8 @@ export function Configuration({ settings: s, editor, observed, quota }: {
             </div>
           })}
         </div>
-      </Panel>
-    </div>}
+      </PanelCard>
+    </>}
+    {overlay}
   </div>
 }

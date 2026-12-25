@@ -4,6 +4,8 @@ import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
 import type { Theme } from '../hooks/useTheme'
 import { Icon } from './Icon'
+import { PanelCard, useNarrow, useScreenPanels, type LayoutSource, type PanelLayoutState } from './Panels'
+import { planLayout, planPanelIds } from './panelLayout'
 import { PlanAsks } from './PlanAsks'
 import { PlanDiscussion, type DiscussionContext, type DiscussionEntry } from './PlanDiscussion'
 import { EpicEditor, ObjectiveCard, PlanButton, planId } from './PlanEditors'
@@ -15,8 +17,10 @@ import './roadmap.css'
 
 const colors = [1, 2, 3, 2, 1, 3]
 
-export function Roadmap({ active, theme, controls, notice, plan, actions, preview, runFor, showRun }: {
-  active: boolean; theme: Theme; controls: ComponentChildren; notice?: ComponentChildren
+export const planSource: LayoutSource = { key: 'tc-livetail.plan.layout', ids: planPanelIds, initial: () => planLayout }
+
+export function Roadmap({ active, theme, controls, notice, layout, plan, actions, preview, runFor, showRun }: {
+  active: boolean; theme: Theme; controls: ComponentChildren; notice?: ComponentChildren; layout: PanelLayoutState
   plan: Plan; actions: PlanActions; preview?: boolean
   runFor: (id: string) => Task | undefined; showRun: (id: string) => void
 }) {
@@ -64,10 +68,19 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
   const canViewDiscussions = !actions.reason || demo || plan.chats.length > 0
   const chatVisible = chatOpen && canViewDiscussions
   const discussionLabel = t(canDiscuss && !demo ? 'plan.beginDiscussion' : 'plan.viewDiscussions')
+  // A narrow screen shows one panel at a time, so the chat always takes that place there.
+  const single = useNarrow()
+  const docked = single || !!layout.docked
+  const labels = { asks: t('plan.asks'), roadmap: t('plan.roadmap'), objectives: t('plan.objectives'),
+    definitions: t('plan.unassignedTasks'), discussion: t('plan.discussion') }
+  const { panes, overlay, menu } = useScreenPanels(layout, labels, {
+    asks: plan.tasks.some(({ ask }) => ask), definitions: definitionsSupported, discussion: chatVisible && docked,
+  })
   function showChat(next: DiscussionEntry) {
     chatTrigger.current = document.activeElement as HTMLElement
     setEntry(next)
     setChatOpen(true)
+    if (docked) layout.reveal('discussion')
   }
   function newDiscussion() {
     showChat({ id: planId(), focus: 'composer' })
@@ -95,7 +108,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
     byEpic.set(parent, list)
   }
 
-  return <div class="workbench roadmap" data-theme={theme} hidden={!active}>
+  return <div class="workbench roadmap" data-screen="plan" data-theme={theme} hidden={!active}>
     <h1 class="wb-sr">{t('plan.title')}</h1>
     <header class="plan-header">
       <div class="plan-header-status">
@@ -103,11 +116,24 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
         {status && <p class="plan-muted" role="status">{status}</p>}
         {!plan.index && actions.reason === 'plan.readOnly' && <p class="plan-muted">{t('plan.unsupported')}</p>}
       </div>
+      {active && menu}
       {controls}
+      <div class="plan-chat-actions">
+        <PlanButton icon="plus" label={t('plan.addObjective')}
+          aria-describedby={actions.reason ? 'plan-action-reason' : undefined}
+          disabled={!!actions.reason || (!definitionsSupported && objectiveFull)} aria-controls="plan-discussion" onClick={newDiscussion} />
+        {canViewDiscussions && <button ref={chatToggle} type="button" class="plan-primary" aria-expanded={chatVisible}
+          aria-controls="plan-discussion"
+          aria-label={t(chatVisible ? 'plan.closeChat' : 'plan.discussion')}
+          title={t(chatVisible ? 'plan.closeChat' : 'plan.discussion')}
+          onClick={() => chatVisible ? closeChat() : showChat({ ...entry, focus: 'heading' })}>
+          <Icon name={chatVisible ? 'close' : 'discord'} size={20} />
+        </button>}
+      </div>
+      {notice && <div class="plan-notices">{notice}</div>}
     </header>
-    {notice && <div class="plan-notices">{notice}</div>}
-    <PlanAsks active={active} plan={plan} actions={actions} demo={demo} />
-    <section class="wb-card plan-roadmap" aria-label={t('plan.roadmap')}>
+    <PlanAsks pane={panes.asks} active={active} plan={plan} actions={actions} demo={demo} />
+    <PanelCard pane={panes.roadmap} icon="calendar" title={labels.roadmap} className="plan-roadmap">
       <div class="plan-timeline">
         <div class="plan-quarter-nav" aria-label={t('plan.quarters')}>
           <PlanButton class="plan-back" icon="left" label={t('plan.previousQuarter')} disabled={start === 0} onClick={() => setStart(start - 1)} />
@@ -154,8 +180,8 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
         {definitionsSupported && <PlanTasks key={currentEpic.id} {...taskProps} epic={currentEpic} tasks={byEpic.get(currentEpic.id) ?? []} />}
       </div>}
       <EpicEditor objectives={plan.objectives} start={start} full={epicFull} actions={actions} />
-    </section>
-    <section class="plan-objectives" aria-label={t('plan.objectives')}>
+    </PanelCard>
+    <PanelCard pane={panes.objectives} icon="plan" title={labels.objectives} className="plan-objectives">
       <div class="plan-filters">
         {canViewDiscussions && <button type="button" class="plan-discussion-entry" title={discussionLabel} aria-label={discussionLabel}
           aria-expanded={chatVisible} aria-controls="plan-discussion" onClick={() => showChat({ ...entry, focus: 'heading' })}>
@@ -183,30 +209,19 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
           discuss={canDiscuss ? () => openDiscussion(objective.title, t('plan.contextObjective', { title: objective.title, id: objective.id }), objective.id) : undefined}
           updated={updated.get(objective.id)} actions={actions} remove={remove} />)}
       </div>
-    </section>
-    {definitionsSupported && <details class="plan-unassigned">
-      <summary>{t('plan.unassignedTasks')} · {number.format(byEpic.get('')?.length ?? 0)}</summary>
+    </PanelCard>
+    {definitionsSupported && <PanelCard pane={panes.definitions} icon="task" title={labels.definitions} className="plan-unassigned"
+      extra={<small class="wb-mono">{number.format(byEpic.get('')?.length ?? 0)}</small>}>
       <PlanTasks {...taskProps} tasks={byEpic.get('') ?? []} />
-    </details>}
-    <PlanDiscussion active={active} open={chatVisible} close={closeChat} plan={plan} actions={actions}
+    </PanelCard>}
+    {active && overlay}
+    <PlanDiscussion pane={docked ? panes.discussion : undefined} dock={single ? undefined : layout.dock} active={active} open={chatVisible} close={closeChat} plan={plan} actions={actions}
       entry={entry} select={setEntry} context={entry?.id ? contexts.get(entry.id) : undefined}
       clearContext={(id) => setContexts((current) => {
         const next = new Map(current)
         next.delete(id)
         return next
       })} feedback={feedback} demo={demo} objectiveFull={objectiveFull} />
-    <div class="plan-floating-actions">
-      <PlanButton icon="plus" label={t('plan.addObjective')}
-        aria-describedby={actions.reason ? 'plan-action-reason' : undefined}
-        disabled={!!actions.reason || (!definitionsSupported && objectiveFull)} aria-controls="plan-discussion" onClick={newDiscussion} />
-      {canViewDiscussions && <button ref={chatToggle} type="button" class="plan-primary" aria-expanded={chatVisible}
-        aria-controls="plan-discussion"
-        aria-label={t(chatVisible ? 'plan.closeChat' : 'plan.discussion')}
-        title={t(chatVisible ? 'plan.closeChat' : 'plan.discussion')}
-        onClick={() => chatVisible ? closeChat() : showChat({ ...entry, focus: 'heading' })}>
-        <Icon name={chatVisible ? 'close' : 'discord'} size={22} />
-      </button>}
-    </div>
     <Dialog id="plan-remove" className="plan-confirm" open={!!deletion && active} title={t('plan.confirmRemove')} close={() => setDeletion(undefined)}>
       {deletion && <>
         <p>{t('plan.removePrompt', { title: deletion.label })}</p>

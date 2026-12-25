@@ -134,7 +134,7 @@ function Workspace({ screen, record, improve, switchTab, requested, markRequeste
       markRequested={markRequested}
       disabled={(disabled && !screen.preview) || !!edits.size}
       apply={canApply ? proposals => setConfirm({ action: { op: 'apply', ids: proposals.map(p => p.id) }, diff: proposals }) : undefined} />
-      : <Configuration settings={record?.settings} observed={facts} quota={quota}
+      : <Configuration toolbar={screen.toolbar} settings={record?.settings} observed={facts} quota={quota}
         editor={{ fields, edits, edit, disabled: readOnly, testDisabled: disabled,
           test: supports('testGuru') ? () => void send({ op: 'testGuru' }) : undefined }} />}
     {confirm && record?.settings && <Dialog id="org-confirm" open title={title} close={() => setConfirm(undefined)}>

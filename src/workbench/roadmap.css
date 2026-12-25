@@ -14,12 +14,6 @@
   --plan-green: #3fbf9a;
   --plan-green-ink: #8fcfb3;
   --plan-amber-ink: #f4c77a;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 20px;
-  padding-bottom: 88px;
-  padding-inline: max(32px, (100% - 1376px) / 2);
 }
 .workbench.roadmap[hidden] { display: none; }
 .workbench.roadmap[data-theme="light"] {
@@ -44,9 +38,10 @@
 .roadmap .plan-header, .roadmap .plan-row-actions, .roadmap .plan-title-form {
   display: flex; gap: 8px; align-items: center;
 }
-.roadmap .plan-header { flex-wrap: wrap; justify-content: flex-end; min-height: 38px; }
+.workbench .plan-header { grid-area: header; flex-wrap: wrap; justify-content: flex-end; min-height: 42px; }
+.workbench .plan-header > .wb-menu + .wb-controls { margin-left: 0; }
 .roadmap .plan-header-status { margin-right: auto; min-width: 0; }
-.roadmap .plan-notices { color: var(--tv-mu); font-size: 12px; margin: -12px 0 -8px; }
+.roadmap .plan-notices { color: var(--tv-mu); font-size: 12px; flex-basis: 100%; }
 .roadmap .plan-muted { color: var(--tv-mu); font-size: 12px; }
 .roadmap .plan-error { color: var(--st-blocked); font-size: 12px; overflow-wrap: anywhere; }
 .roadmap :is(input:not([type="checkbox"]), select) {
@@ -55,7 +50,6 @@
 .roadmap fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .workbench.roadmap .plan-primary { background: var(--wb-accent); color: var(--wb-accent-ink); border-color: transparent; }
 .workbench.roadmap .plan-primary:enabled:hover { background: color-mix(in srgb, var(--wb-accent) 82%, var(--tv-fg)); }
-.roadmap .plan-roadmap { width: 100%; padding: 18px 20px; }
 .roadmap .plan-timeline {
   --track-offset: 0;
   display: grid; grid-template-columns: min(260px, 22%) repeat(4, minmax(0, 1fr)); gap: 6px 8px; align-items: center;
@@ -74,7 +68,7 @@
 .workbench.roadmap .plan-epic-bar:enabled:hover,
 .workbench.roadmap .plan-epic-bar[aria-expanded="true"] { background: color-mix(in srgb, var(--plan-color) 28%, var(--plan-panel)); }
 .roadmap .plan-epic-form { display: flex; align-items: start; flex-wrap: wrap; gap: 6px; }
-.roadmap .plan-roadmap > .plan-epic-form { border-top: 1px solid var(--plan-border); margin-top: 12px; padding-top: 8px; }
+.roadmap .plan-roadmap .wb-panel-body > .plan-epic-form { border-top: 1px solid var(--plan-border); margin-top: 12px; padding-top: 8px; }
 .roadmap .plan-epic-form fieldset { flex: 1; }
 .roadmap .plan-epic-title { flex: 1 1 160px; }
 .roadmap .plan-epic-form select { max-width: min(220px, 100%); }
@@ -84,16 +78,14 @@
 }
 .roadmap .plan-epic-form button { min-height: 36px; font-weight: 600; }
 .roadmap .plan-proposal button { border-radius: 6px; min-height: 30px; }
-.roadmap .plan-unassigned { color: var(--tv-mu); font-size: 12px; }
-.roadmap .plan-unassigned summary { min-height: 44px; align-content: center; width: fit-content; cursor: pointer; padding: 6px 0; }
-.roadmap .plan-unassigned .plan-task-section { color: var(--tv-fg); }
+.roadmap .plan-unassigned { font-size: 12px; }
 .roadmap .plan-objective:not([data-expanded]) h3 {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .roadmap .plan-epic-detail { margin-top: 12px; padding: 8px; background: var(--plan-input); border-radius: 8px; overflow-wrap: anywhere; }
 .roadmap .plan-epic-edit-row { margin-top: 6px; display: flex; align-items: start; gap: 6px; }
 .roadmap .plan-epic-edit-row form { flex: 1; }
-.roadmap .plan-objectives { display: grid; width: 100%; gap: 12px; }
+.roadmap .plan-objectives .wb-panel-body { display: grid; align-content: start; gap: 12px; }
 .roadmap .plan-filters { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .roadmap .plan-filters input { width: min(220px, 100%); }
 .roadmap .plan-filters label { color: var(--tv-mu); font-size: 12px; }
@@ -134,24 +126,21 @@
 .roadmap .plan-empty h2, .roadmap .talk-starters h3 { font-size: 19px; }
 .roadmap .plan-title-form { min-width: 0; }
 .roadmap .plan-title-form input { flex: 1; }
-.roadmap .plan-floating-actions { position: fixed; z-index: 21; bottom: 24px; right: 24px; display: flex; gap: 10px; align-items: center; }
-.roadmap .plan-floating-actions button {
-  width: 44px; height: 44px; padding: 0; border-radius: 50%; background: var(--plan-panel);
-  color: var(--plan-amber-ink); box-shadow: 0 6px 18px #0003;
-}
-.roadmap .plan-floating-actions button:first-child svg { width: 20px; height: 20px; }
-.roadmap .plan-floating-actions button:last-child { width: 56px; height: 56px; }
-.workbench.roadmap .plan-discussion {
+.roadmap .plan-chat-actions { display: flex; gap: 8px; align-items: center; }
+.roadmap .plan-chat-actions button { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--plan-panel); color: var(--plan-amber-ink); }
+/* Docked among the panels, the chat takes the box of its tile instead. */
+.workbench.roadmap .plan-discussion:not([data-pane]) {
   background: var(--plan-panel);
   --chat-width: min(var(--wb-width, 680px), calc(100% - 16px));
   --chat-height: min(var(--wb-height, 650px), calc(100dvh - 100px));
-  position: fixed; z-index: 20; width: var(--chat-width); height: var(--chat-height);
+  position: fixed; z-index: 20; container-type: inline-size; width: var(--chat-width); height: var(--chat-height);
   left: clamp(0px, var(--wb-x, calc(100% - var(--chat-width) - 24px)), calc(100% - var(--chat-width)));
-  top: clamp(0px, var(--wb-y, calc(100dvh - var(--chat-height) - 92px)), calc(100dvh - var(--chat-height) - 82px));
+  top: clamp(0px, var(--wb-y, calc(100dvh - var(--chat-height) - 16px)), calc(100dvh - var(--chat-height) - 8px));
   border: 1px solid var(--c28); border-radius: 14px; display: flex; flex-direction: column;
   box-shadow: 0 16px 40px #00000047; overflow: hidden; animation: wb-pop 280ms var(--wb-ease) both;
 }
-.workbench.roadmap .plan-discussion[data-max] { inset: 16px 16px 92px; width: auto; height: auto; }
+.workbench.roadmap .plan-discussion:not([data-pane])[data-max] { inset: 16px; width: auto; height: auto; }
+.roadmap .plan-discussion[data-pane] { container-type: inline-size; background: var(--plan-panel); display: flex; flex-direction: column; overflow: hidden; animation: wb-in 280ms var(--wb-ease) both; }
 .roadmap .talk-header { touch-action: none; cursor: grab; user-select: none; }
 .roadmap .plan-grip { cursor: grab; touch-action: none; align-self: stretch; align-content: center; color: var(--tv-mu); }
 .roadmap .plan-chat-log { overflow-anchor: none; flex: 1; overflow: auto; padding: 14px 16px; }
@@ -176,12 +165,10 @@
 .roadmap .plan-proposal .plan-row-actions { margin-top: 6px; }
 .roadmap .plan-proposal h3 { margin-bottom: 4px; font-size: 13px; }
 .roadmap .plan-confirm p { overflow-wrap: anywhere; margin: 8px 0; }
-@media (max-width: 700px) {
-  .workbench.roadmap { padding: 16px 12px 88px; gap: 14px; }
-  .roadmap .plan-roadmap { padding: 12px; }
+@container (max-width: 560px) {
   .roadmap .plan-timeline { --track-offset: 1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
   .roadmap .plan-epic-form select[name="objective"] { max-width: 100%; flex-basis: 100%; }
-  .roadmap .plan-epic-form :is(input[name="from"], input[name="to"]) { width: min(20vw, 90px); }
+  .roadmap .plan-epic-form :is(input[name="from"], input[name="to"]) { width: min(30%, 90px); }
   .roadmap .plan-epic-form select[name="status"] { flex: 1; }
   .roadmap .plan-filters { justify-content: flex-start; }
   .roadmap .plan-filters input { width: 100%; }
@@ -189,9 +176,6 @@
   .workbench.roadmap .plan-epic-bar { padding: 0 5px; }
   .roadmap .plan-quarter-nav, .roadmap .plan-epic-label { grid-column: 1 / -1; }
   .roadmap .plan-quarter { padding: 4px 1px; font-size: 10px; }
-  .workbench.roadmap .plan-discussion[data-max] { inset: 8px 8px 82px; width: auto; }
-  .roadmap .plan-floating-actions { bottom: 14px; right: 12px; }
-  .roadmap .plan-notices { margin: -6px 0 0; }
 }
 
 .roadmap .plan-epic-bar { justify-content: space-between; gap: 5px; }
@@ -205,7 +189,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
 .roadmap .plan-epic-mobile-status { display: none; }
-.roadmap .plan-task-section { min-width: 0; padding: 14px; }
+.roadmap .plan-task-section { min-width: 0; }
 .roadmap .plan-task-in-epic { padding: 14px 0 0; }
 .roadmap .plan-task-section h3, .roadmap .plan-task h4 { font-size: 13px; overflow-wrap: anywhere; }
 .roadmap .plan-task h4 { margin: 0; }
@@ -315,13 +299,16 @@
 .roadmap .plan-proposal-choice strong { color: var(--plan-amber-ink); font-weight: 600; }
 .roadmap .plan-proposal-tree .plan-task-facts { margin: 6px 0 0 22px; }
 
-@media (max-width: 700px) {
+@container (max-width: 560px) {
   .roadmap .plan-epic-mobile-status { display: inline; flex: none; }
   .roadmap .talk-body { display: flex; flex-direction: column; }
   .roadmap .talk-sidebar { border-right: 0; border-bottom: 1px solid var(--plan-border); flex: none; padding: 5px 8px; gap: 4px; }
   .roadmap .talk-sidebar nav { display: flex; overflow-x: auto; }
   .roadmap .talk-sidebar nav button { flex: 0 0 auto; max-width: 170px; width: auto; }
   .roadmap .talk-main { flex: 1; }
+  .roadmap .talk-sidebar { flex-direction: row; align-items: center; }
+  .roadmap .talk-sidebar-heading h3 { display: none; }
+  .roadmap .talk-sidebar nav { min-width: 0; flex: 1; }
   .roadmap .talk-header, .roadmap .talk-current, .roadmap .talk-compose, .roadmap .plan-chat-log { padding-inline: 10px; }
   .roadmap .talk-current { min-height: 36px; }
   .roadmap .plan-discussion .plan-chat-log { padding-block: 8px; }
@@ -331,14 +318,15 @@
   .roadmap .plan-task-facts > div { grid-template-columns: 6em minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .workbench.roadmap .plan-discussion {
-    inset: 8px 8px 82px; width: auto; height: auto;
-  }
-  .roadmap .plan-discussion :is(.plan-grip, .talk-maximize, .wb-resize) { display: none; }
-  .roadmap .talk-sidebar { flex-direction: row; align-items: center; }
-  .roadmap .talk-sidebar-heading h3 { display: none; }
-  .roadmap .talk-sidebar nav { min-width: 0; flex: 1; }
   .roadmap .talk-input textarea { font-size: 16px; }
+}
+@media (max-width: 850px), (max-height: 520px) {
+  .roadmap .plan-discussion .talk-maximize { display: none; }
+  .workbench.roadmap .wb-panels { padding-right: 0; }
+  .workbench .plan-header > .wb-menu { display: none; }
+  /* The left end of the first row is free here, so the buttons need no row of their own. */
+  .roadmap .plan-chat-actions { position: absolute; top: 8px; left: 12px; }
+  .roadmap .plan-header-status:not(:empty) { padding-left: 96px; }
 }
 @media (max-height: 520px) {
   .roadmap .talk-compose { max-height: 62%; overflow: auto; }
@@ -347,8 +335,8 @@
 .roadmap .talk-proposal-group h4 { margin: 0 0 4px; font-size: 12px; color: var(--tv-mu); overflow-wrap: anywhere; }
 .workbench .wb-badge { min-width: 16px; padding: 0 4px; border-radius: 999px; font-size: 11px; line-height: 16px; text-align: center;
   background: var(--st-blocked); color: var(--tv-bg); }
-.workbench.roadmap .plan-asks { display: grid; gap: 8px; width: 100%; padding: 14px; border-color: var(--st-blocked); scroll-margin-top: 8px; }
-.roadmap .plan-asks h2 { font-size: 15px; }
+.workbench.roadmap .plan-asks { border-color: var(--st-blocked); }
+.roadmap .plan-asks .wb-panel-body { display: grid; align-content: start; gap: 8px; }
 .roadmap .plan-ask-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
 .roadmap .plan-ask { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--plan-border); border-radius: 8px; overflow-wrap: anywhere; }
 .roadmap .plan-ask h3 { font-size: 13px; }

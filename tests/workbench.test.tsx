@@ -845,6 +845,49 @@ test('orders repository tabs by activity, filters replies by root and marks only
   expect(threadTexts()).toHaveLength(6)
 })
 
+test('finds a project by name above the chat, by keyboard or pointer', async () => {
+  const events = [
+    event(20, { type: 'working', task: 'web', repo: 'owner/web' }),
+    event(18, { type: 'working', task: 'tools', repo: 'owner/tools' }),
+    event(16, { type: 'working', task: 'notes', repo: 'org/web-notes' }),
+  ]
+  mount(<Workbench frame={frameFor(events)} theme="light" changeTheme={vi.fn()} controls={null}
+    requests={{ access: 'available', session: 1, entries: [], send: vi.fn() }} />)
+  await toggleChat()
+  const input = chatWindow().querySelector<HTMLInputElement>('header [role=combobox]')!
+  const list = () => chatWindow().querySelector<HTMLElement>('.wb-project-list')!
+  const options = () => [...list().querySelectorAll<HTMLButtonElement>('[role=option]')]
+  const names = () => options().map(({ textContent }) => textContent)
+  const press = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  const search = (value: string) => {
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  expect(list().hidden).toBe(true)
+  input.focus()
+  await vi.waitFor(() => expect(list().hidden).toBe(false))
+  expect(names()).toEqual(['All', 'org/web-notes', 'owner/tools', 'owner/web'])
+  search('WEB')
+  await vi.waitFor(() => expect(names()).toEqual(['org/web-notes', 'owner/web']))
+  press('ArrowDown')
+  await vi.waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(options()[1].id))
+  press('Enter')
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/web'))
+  expect(list().hidden).toBe(true)
+  expect(input.value).toBe('')
+  expect(document.activeElement?.id).toBe('request-text')
+  input.focus()
+  search('missing')
+  await vi.waitFor(() => expect(list().textContent).toBe('No matching projects'))
+  press('Escape')
+  await vi.waitFor(() => expect(list().hidden).toBe(true))
+  expect(chatWindow().hidden).toBe(false)
+  search('own too')
+  await vi.waitFor(() => expect(names()).toEqual(['owner/tools']))
+  options()[0].click()
+  await vi.waitFor(() => expect(activeTab()).toBe('owner/tools'))
+})
+
 test('counts the repository and reply headers in the limit, hides them in chat and matches the echo', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   const events = [chatMessage(10, 'm', 'user', 'Fix login', 'run.1')]
@@ -1290,6 +1333,30 @@ test('navigates five pages, preserving URL state, controls and the appropriate c
     expect(document.querySelectorAll('#shared-controls')).toHaveLength(1)
     expect(chatToggle().closest('.workbench')?.hasAttribute('hidden')).toBe(index === 1)
     expect(document.querySelector('.roadmap')?.hasAttribute('hidden')).toBe(index !== 1)
+  }
+})
+
+test('every screen is made of panels, which a narrow screen shows one at a time', async () => {
+  const frame = frameFor(workbenchDemoEvents(now), workbenchDemoView)
+  const screens = {
+    plan: ['roadmap', 'objectives'], review: ['apps', 'preview', 'tests', 'feedback'],
+    org: ['roles', 'tools', 'models', 'guru', 'run'], schedule: ['projects', 'proposals', 'jobs'],
+  }
+  for (const [screen, ids] of Object.entries(screens)) {
+    history.replaceState(null, '', `/tc-livetail/?demo&screen=${screen}`)
+    mount(<Workbench frame={frame} theme="dark" changeTheme={vi.fn()} controls={null} planPreview
+      requests={{ session: 0, access: 'demo', send: vi.fn(), entries: [] }} />)
+    const board = () => document.querySelector<HTMLElement>(`.workbench[data-screen=${screen}]:not([hidden])`)!
+    const front = () => [...board().querySelectorAll<HTMLElement>('[data-front]')].map(({ dataset }) => dataset.pane)
+    const tabs = () => [...board().querySelectorAll<HTMLButtonElement>('.wb-panels button')]
+    await vi.waitFor(() => expect([...board().querySelectorAll<HTMLElement>('[data-pane]:not([data-closed])')].map(({ dataset }) => dataset.pane))
+      .toEqual(expect.arrayContaining(ids)))
+    expect(front()).toHaveLength(1)
+    tabs().at(-1)!.click()
+    await vi.waitFor(() => expect(front()).toEqual([ids.at(-1)]))
+    expect(tabs().map((button) => button.getAttribute('aria-pressed')).filter((pressed) => pressed === 'true')).toHaveLength(1)
+    expect(document.querySelectorAll('#layout-button')).toHaveLength(1)
+    render(null, document.body)
   }
 })
 

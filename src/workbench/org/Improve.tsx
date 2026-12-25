@@ -1,17 +1,21 @@
-import { useState } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useT } from '../../lib/i18n'
 import { repoPrefix } from '../activity'
 import { dash } from '../data'
 import { Icon } from '../Icon'
+import { PanelCard, usePanelLayout, useScreenPanels, type LayoutSource, type Pane } from '../Panels'
+import { improveLayout, improvePanelIds } from '../panelLayout'
 import { failureName, useWorkbenchFormats } from '../presentation'
 import { useSubmission } from '../review/submission'
 import type { ScreenProps } from '../screens'
 import { BulkRequest } from './BulkRequest'
-import { display, Panel } from './Configuration'
+import { display } from './Configuration'
 import { issueDays, roles, type History, type Observed, type Problem } from './history'
 import type { Analysis, Field, Proposal } from './record'
 
 export type Item = Problem & { analysis?: Analysis; requested?: boolean }
+const layoutSource: LayoutSource = { key: 'tc-livetail.improve.layout', ids: improvePanelIds, initial: () => improveLayout }
 type Props = {
   screen: ScreenProps; history: History; problems: Item[]; observed: Observed; fields: Map<string, Field>
   dismiss: (key: string) => void; markRequested: (keys: string[]) => void; apply?: (proposals: Proposal[]) => void; disabled: boolean
@@ -64,7 +68,7 @@ export function issueTitle({ key, name, analysis }: Item, t: ReturnType<typeof u
   return name === 'failed' || name === 'lost' ? t(`outcome.${name}`) : name === 'blocked' ? t('workbench.blocked') : failureName(name, t)
 }
 
-function Consult({ issue, screen }: { issue: Item; screen: ScreenProps }) {
+function Consult({ issue, screen, pane }: { issue: Item; screen: ScreenProps; pane: Pane }) {
   const t = useT()
   const [draft, setDraft] = useState('')
   const { submit, busy, reason, status } = useSubmission(screen)
@@ -79,7 +83,7 @@ function Consult({ issue, screen }: { issue: Item; screen: ScreenProps }) {
       screen.openChat({ repo })
     }
   }
-  return <Panel name="org-consult" icon="discord" title={t('org.consult')}>
+  return <PanelCard pane={pane} className="org-panel org-consult" icon="discord" title={t('org.consult')}>
     <div>{title}</div>
     <form onSubmit={e => { e.preventDefault(); void ask() }}>
       <input aria-label={t('org.question')} placeholder={t('org.question')} value={draft} maxLength={1500}
@@ -88,7 +92,7 @@ function Consult({ issue, screen }: { issue: Item; screen: ScreenProps }) {
         <Icon name="send" size={16} /></button>
     </form>
     <small role="status">{status ?? reason}</small>
-  </Panel>
+  </PanelCard>
 }
 
 export function Improve({ screen, history, problems, observed, fields, dismiss, markRequested, apply, disabled }: Props) {
@@ -106,8 +110,24 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
   const ranked = problems.filter(p => p.analysis)
   const count = (n: number) => t('org.runs', { count: format.count(n) })
   const [limit, setLimit] = useState(6)
+  const layout = usePanelLayout(layoutSource)
+  const labels = { overview: t('org.overview'), problems: t('org.recent'), issue: t('org.detail'), consult: t('org.consult') }
+  const { panes, overlay, menu } = useScreenPanels(layout, labels, { issue: !!issue, consult: !!issue })
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusIssue = useRef(false)
+  useLayoutEffect(() => {
+    // The panel has to be on the screen before its heading can take the focus.
+    if (focusIssue.current) heading.current?.focus()
+    focusIssue.current = false
+  })
+  function open(key: string) {
+    select(key)
+    setLimit(6)
+    layout.reveal('issue')
+  }
   return <div class="org-improve">
-    <section class="wb-card org-panel org-overview">
+    {screen.toolbar && createPortal(menu, screen.toolbar)}
+    <PanelCard pane={panes.overview} className="org-panel org-overview" icon="perSuccess" title={labels.overview}>
       <Metrics history={history} />
       <div class="org-insights">
         <div class="org-map">
@@ -122,8 +142,8 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
             </>
             return <div key={role}>{issues.length ? <button title={issues.map(title).join(' · ')}
               onClick={() => {
-                select(issues[(issues.findIndex(p => p === issue) + 1) % issues.length].key)
-                document.querySelector<HTMLElement>('.org-detail h3')?.focus()
+                focusIssue.current = true
+                open(issues[(issues.findIndex(p => p === issue) + 1) % issues.length].key)
               }}>{info}</button> : <div>{info}</div>}</div>
           })}
         </div>
@@ -131,27 +151,27 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
           <div class="org-row"><small>{t('org.proposals')}</small>
             <button disabled={disabled} onClick={() => apply(all)}>{t('org.applyAll')}</button>
           </div>
-          {ranked.map((p, index) => <button key={p.key} aria-pressed={p === issue} onClick={() => select(p.key)}>
+          {ranked.map((p, index) => <button key={p.key} aria-pressed={p === issue} onClick={() => open(p.key)}>
             <span>{index + 1} · {title(p)}</span><small>{p.analysis?.effect}</small>
           </button>)}
         </div> : !!problems.length &&
           <BulkRequest screen={screen} problems={problems} markRequested={markRequested} />}
       </div>
-    </section>
-    <Panel icon="issues" title={t('org.recent')} name="org-problems">
+    </PanelCard>
+    <PanelCard pane={panes.problems} className="org-panel org-problems" icon="issues" title={labels.problems}>
       {!issue && <small>{t('org.none')}</small>}
       {problems.map(p => <button key={p.key} aria-pressed={p === issue}
-        onClick={() => { select(p.key); setLimit(6) }}>
+        onClick={() => open(p.key)}>
         <strong>{title(p)}</strong>
         <small>{p.events[0].task.repo} · {count(p.events.length)}</small>
         <small class={p.requested || p.analysis?.state === 'watch' ? 'org-good' : 'org-bad'}>
           {t(p.requested ? 'org.requested' : p.analysis?.state === 'watch' ? 'org.watch' : 'org.unresolved')}
         </small>
       </button>)}
-    </Panel>
+    </PanelCard>
     {issue && <>
-      <Panel icon="end" title={t('org.detail')} name="org-detail">
-        <h3 tabIndex={-1}>{title(issue)}</h3>
+      <PanelCard pane={panes.issue} className="org-panel org-detail" icon="end" title={labels.issue}>
+        <h3 ref={heading} tabIndex={-1}>{title(issue)}</h3>
         <div class="org-event-info">
           <div>
             <small>{t('org.happened')}</small>
@@ -185,8 +205,9 @@ export function Improve({ screen, history, problems, observed, fields, dismiss, 
               <Icon name="end" />{t('org.apply')}</button>}
           <button onClick={() => dismiss(issue.key)}>{t('org.dismiss')}</button>
         </div>
-      </Panel>
-      <Consult key={issue.key} issue={issue} screen={screen} />
+      </PanelCard>
+      <Consult key={issue.key} pane={panes.consult} issue={issue} screen={screen} />
     </>}
+    {overlay}
   </div>
 }

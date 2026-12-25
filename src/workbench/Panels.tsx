@@ -1,11 +1,17 @@
-import type { JSX } from 'preact'
+import type { ComponentChildren, JSX } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
+import { Menu } from './Menu'
 import { computeLayout, defaultLayout, dropTarget, movePanel, neighbor, panelIds, parseLayout, resizeRatio, setRatio,
   type Box, type Drop, type LayoutNode, type PanelId, type PanelLayout, type Sash, type Side, type Size } from './panelLayout'
 
-type LayoutSource = { key: string; ids: readonly PanelId[]; initial: () => PanelLayout }
+export type LayoutSource = {
+  key: string; ids: readonly PanelId[]; initial: () => PanelLayout
+  /** The panel a narrow screen shows first. Otherwise it is the first one there is. */
+  front?: PanelId
+}
+export type PanelLayoutState = ReturnType<typeof usePanelLayout>
 const progressSource: LayoutSource = { key: 'tc-livetail.panel.layout', ids: panelIds, initial: () => defaultLayout }
 const gap = 14
 const arrows: Record<string, Side | undefined> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
@@ -26,15 +32,18 @@ export function useNarrow() {
   return matches
 }
 
-export function usePanelLayout({ key, ids, initial }: LayoutSource = progressSource) {
+const before = (id: PanelId, ids: readonly PanelId[]) => ids[0] === id ? ids : [id, ...ids.filter((other) => other !== id)]
+
+export function usePanelLayout({ key, ids, initial, front }: LayoutSource = progressSource) {
   const [start] = useState(initial)
-  const [state, setState] = useState<PanelLayout & { maximized?: PanelId }>(() => {
-    try { return parseLayout(localStorage.getItem(key), ids, start) } catch { return start }
+  const [state, setState] = useState<PanelLayout & { maximized?: PanelId; recent: readonly PanelId[] }>(() => {
+    const recent = front ? [front] : []
+    try { return { ...parseLayout(localStorage.getItem(key), ids, start), recent } } catch { return { ...start, recent } }
   })
   const { tree, closed, docked } = state
   useEffect(() => {
     try {
-      if (tree === start.tree && !closed.length && !docked) localStorage.removeItem(key)
+      if (tree === start.tree && !closed.length && docked === start.docked) localStorage.removeItem(key)
       else localStorage.setItem(key, JSON.stringify({ tree, closed, docked }))
     } catch { /* Storage may be unavailable. */ }
   }, [key, start, tree, closed, docked])
@@ -43,14 +52,21 @@ export function usePanelLayout({ key, ids, initial }: LayoutSource = progressSou
     /** Opens a panel and brings it out from behind a maximized one. */
     reveal: (id: PanelId) => setState((current) => {
       const covered = current.maximized && current.maximized !== id
-      if (!covered && !current.closed.includes(id)) return current
-      return { ...current, closed: current.closed.filter((other) => other !== id), maximized: covered ? undefined : current.maximized }
+      const recent = before(id, current.recent)
+      if (!covered && !current.closed.includes(id) && recent === current.recent) return current
+      return { ...current, recent, closed: current.closed.filter((other) => other !== id), maximized: covered ? undefined : current.maximized }
+    }),
+    /** Turns to a panel like `reveal`, but leaves it closed if the reader closed it. */
+    show: (id: PanelId) => setState((current) => {
+      const recent = before(id, current.recent)
+      const covered = current.maximized && current.maximized !== id && !current.closed.includes(id)
+      return !covered && recent === current.recent ? current : { ...current, recent, maximized: covered ? undefined : current.maximized }
     }),
     hide: (id: PanelId) => setState((current) => ({ ...current, closed: [...current.closed.filter((other) => other !== id), id] })),
     maximize: (id?: PanelId) => setState((current) => ({ ...current, maximized: current.maximized === id ? undefined : id })),
     /** Docks the chat among the panels, in front of a maximized one, or lets it float over them. */
     dock: (docked: boolean) => setState((current) => ({ ...current, docked: docked || undefined, maximized: undefined })),
-    reset: () => setState(start),
+    reset: () => setState((current) => ({ ...start, recent: current.recent })),
   }), [start])
   return { ...state, ...actions, ids }
 }
@@ -61,8 +77,9 @@ type Drag = { pointer: number; handle: HTMLElement; x: number; y: number; moved:
 
 const boxStyle = ({ x, y, w, h }: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
 
-export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Partial<Record<PanelId, boolean>>, labels: Partial<Record<PanelId, string>>) {
-  const { ids, tree, maximized, setTree, maximize, hide, reset } = layout
+/** Lays out the panels. `open` leaves out those the screen does not have now, and is false for closed ones. */
+export function usePanels(layout: PanelLayoutState, open: Partial<Record<PanelId, boolean>>, labels: Partial<Record<PanelId, string>>) {
+  const { ids, tree, maximized, recent, setTree, maximize, hide, reset } = layout
   const t = useT()
   const [area, setArea] = useState<HTMLElement | null>(null)
   const [size, setSize] = useState<Size>()
@@ -150,6 +167,8 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Parti
   }, [setTree])
   useEffect(() => () => handlers.finish(true), [handlers])
 
+  // Closing applies to the tiles only. A narrow screen can turn to every panel the screen has.
+  const front = recent.find((id) => open[id] !== undefined) ?? ids.find((id) => open[id] !== undefined)
   const names = ids.map((id) => labels[id]).join('\n')
   const panes = useMemo(() => {
     const name = names.split('\n')
@@ -162,7 +181,7 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Parti
       const closeLabel = t('workbench.closePanel', { name: name[index] })
       const toggleMax = () => maximize(id)
       return [id, {
-        root: { 'data-pane': id, 'data-closed': !box || undefined, 'data-max': isMax || undefined,
+        root: { 'data-pane': id, 'data-closed': !box || undefined, 'data-max': isMax || undefined, 'data-front': front === id || undefined,
           style: box && boxStyle(isMax ? { x: 0, y: 0, w: 1, h: 1 } : box) },
         maximized: isMax, toggleMax,
         header: {
@@ -192,7 +211,7 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Parti
       root: Record<string, unknown>; maximized: boolean; toggleMax: () => void
       header: JSX.HTMLAttributes<HTMLElement>; grip: JSX.Element; tools: JSX.Element
     }>
-  }, [ids, boxes, maximized, names, t, handlers, maximize, hide, setTree])
+  }, [ids, boxes, maximized, front, names, t, handlers, maximize, hide, setTree])
 
   const drop = preview && 'drop' in preview ? preview.drop : undefined
   const sashLabel = t('workbench.resizePanels')
@@ -221,5 +240,43 @@ export function usePanels(layout: ReturnType<typeof usePanelLayout>, open: Parti
     {drop && <div class="wb-drop" style={boxStyle(drop.box)} aria-hidden="true">
       <span>{t(drop.action === 'swap' ? 'workbench.dropSwap' : 'workbench.dropHere')}</span></div>}
   </>
-  return { panes, boxes, overlay, live: !!preview }
+  return { panes, boxes, overlay, front, live: !!preview }
+}
+
+/** Panels for a screen that has nothing but tiles: the tiles, the menu to arrange them, and the switch a narrow screen shows instead. */
+export function useScreenPanels(layout: PanelLayoutState, labels: Partial<Record<PanelId, string>>, open: Partial<Record<PanelId, boolean>> = {}) {
+  const t = useT()
+  const { ids, closed, show } = layout
+  const present = ids.filter((id) => !(id in open) || open[id])
+  const { overlay, ...panels } = usePanels(layout, Object.fromEntries(present.map((id) => [id, !closed.includes(id)])), labels)
+  return { ...panels,
+    menu: <LayoutMenu layout={layout} items={present.filter((id) => id !== 'discussion')} names={labels} />,
+    overlay: <>
+      <nav class="wb-panels" aria-label={t('workbench.panels')}>{present.map((id) =>
+        <button key={id} type="button" aria-pressed={panels.front === id} onClick={() => show(id)}>{labels[id]}</button>)}</nav>
+      {overlay}
+    </> }
+}
+
+export function LayoutMenu({ layout, items, names }: {
+  layout: PanelLayoutState; items: readonly PanelId[]; names: Partial<Record<PanelId, string>>
+}) {
+  const t = useT()
+  return <Menu id="layout" icon="dock" label={t('workbench.layout')} compact stay>
+    {items.map((id) => <label key={id}><input type="checkbox" checked={!layout.closed.includes(id)}
+      onChange={({ currentTarget }) => currentTarget.checked ? layout.reveal(id) : layout.hide(id)} />{names[id]}</label>)}
+    <button type="button" onClick={layout.reset}><Icon name="history" />{t('workbench.resetLayout')}</button>
+  </Menu>
+}
+
+export function PanelCard({ pane, icon, title, extra, id, className = '', children }: {
+  pane: Pane; icon: IconName; title: string; extra?: ComponentChildren; id?: string; className?: string; children: ComponentChildren
+}) {
+  return <section id={id} tabIndex={id ? -1 : undefined} class={`wb-card wb-panel ${className}`} aria-label={title} {...pane.root}>
+    {pane.grip}
+    <header {...pane.header}>
+      <h2><Icon name={icon} size={15} /><span class="wb-ellipsis" title={title}>{title}</span></h2>{extra}{pane.tools}
+    </header>
+    <div class="wb-panel-body">{children}</div>
+  </section>
 }

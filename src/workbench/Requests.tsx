@@ -5,9 +5,10 @@ import { AttachmentChips, RequestForm } from '../components/RequestForm'
 import { useFormats, useT } from '../lib/i18n'
 import { Markdown } from '../lib/markdown'
 import { conversationEntries, conversationText, isResearchReply, replyPrefix, repoPrefix, researchFollowUps, taskConversations, type Message, type Submission } from './activity'
-import { ChatTabs, ReleaseStrip, useUnread, type ChatHistory, type ChatTarget } from './ChatTabs'
+import { ChatTabs, ReleaseStrip, useProjects, useUnread, type ChatHistory, type ChatTarget } from './ChatTabs'
 import { excerpt, QuotedMessage, ReplyButton } from './MessageReply'
 import type { Pane } from './Panels'
+import { ProjectSearch } from './ProjectSearch'
 import { ResizeGrips } from './ResizeGrips'
 import { useFloatingWindow } from './useFloatingWindow'
 import { useStickyScroll } from './useStickyScroll'
@@ -105,6 +106,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
     [history, messages, entries, tasks])
   const { threads, rootOf, repoOf } = conversations
   const { task, repo } = chat ?? localTarget
+  const projects = useProjects(conversations, records, tasks, repo)
   const root = task && rootOf(task)
   const selected = root && (threads.has(root) || tasks?.has(root)) ? root : undefined
   const chatTitle = (id: string) => threads.get(id)?.title ?? tasks?.get(id)?.title ?? id
@@ -145,7 +147,7 @@ export const Requests = memo(function Requests({ access, session, attachments, c
   const back = t('workbench.recentChat')
   const renderThread = (reply: (quote: string, prefix: string) => void, busy: boolean) => <>
     <div class="wb-chat-bar">
-      <ChatTabs history={conversations} records={records} tasks={tasks} repo={repo} select={select}
+      <ChatTabs tabs={projects} repo={repo} select={select}
         unread={unread} open={open} />
       {(!!chats.length || selected) && <label class="wb-history" title={choose}>
         <Icon name="history" />
@@ -237,6 +239,11 @@ export const Requests = memo(function Requests({ access, session, attachments, c
       <header {...(pane?.header
         ?? { ...handle, role: 'group', title: t('plan.moveWindow'), 'aria-label': t('plan.moveWindow'), tabIndex: maximized ? undefined : 0 })}>
         {!pane && <Icon name="grip" />}
+        <ProjectSearch projects={projects} repo={repo} unread={unread} select={(repo) => {
+          select({ repo })
+          const next = windowRef.current?.querySelector<HTMLElement>('#request-text:not([disabled])')
+          ;(next ?? windowRef.current?.querySelector<HTMLElement>('#chat-tab'))?.focus({ preventScroll: true })
+        }} />
         {dock && <button type="button" class="wb-chat-dock" onClick={() => dock(!pane)} title={dockLabel} aria-label={dockLabel}>
           <Icon name={pane ? 'overlay' : 'dock'} />
         </button>}

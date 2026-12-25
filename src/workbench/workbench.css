@@ -96,11 +96,6 @@
   --wb-worker-urgent: var(--wb-accent);
   --wb-ease: cubic-bezier(.22, 1, .36, 1);
   --wb-mono: 'JetBrains Mono', 'Noto Sans JP', ui-monospace, monospace;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 24px 32px 40px;
   color: var(--tv-fg);
   background: var(--c0);
   font: 13px/1.45 Inter, 'Noto Sans JP', system-ui, sans-serif;
@@ -651,12 +646,10 @@
 .workbench .wb-reading-details ul { margin-bottom: 6px; color: var(--tv-mu); }
 
 @media (max-width: 1280px) {
-  .workbench { gap: 14px; padding: 20px 22px 32px; }
   .workbench .wb-kpi { padding: 0 10px; }
   .workbench .wb-view { padding-left: 16px; padding-right: 16px; }
 }
 @media (max-width: 620px) {
-  .workbench { padding: 12px; }
   .workbench .wb-kpi { padding: 0 7px; min-height: 32px; }
   .workbench .wb-kpis { gap: 8px 0; }
   .workbench .wb-controls { position: relative; gap: 6px; font-size: 12px; }
@@ -1041,30 +1034,31 @@
   :lang(en) .workbench .wb-workbench-nav svg { display: none; }
 }
 
-/* The progress and schedule screens fit the viewport: panels tile it without overlapping and scroll inside when needed. */
+/* Every screen fits the viewport: panels tile it without overlapping and scroll inside when needed. */
 .workbench :is(.wb-panels, .wb-area, .wb-sash, .wb-drop, .wb-pane-grip, .wb-pane-tools) { display: none; }
 .workbench .wb-side { display: contents; }
-.workbench:is([data-screen="progress"], [data-screen="schedule"]) {
+.workbench[data-screen] {
   position: relative; display: grid; gap: 14px; height: 100dvh; min-height: 0; overflow: hidden; padding: 16px 20px;
   grid-template: "header" auto "area" minmax(0, 1fr) / minmax(0, 1fr);
 }
-.workbench[data-screen="progress"] .wb-header { padding-right: 50px; }
-/* The chat button is in the header here. 26px is the padding of the screen less one gap. */
-.workbench[data-screen="progress"] .wb-chat-window:not([data-pane]) { --chat-clearance: 8px; }
+.workbench[data-screen] .wb-header { padding-right: 50px; }
+/* The chat button is in the header. 26px is the padding of the screen less one gap. */
+.workbench[data-screen] .wb-chat-window:not([data-pane]) { --chat-clearance: 8px; }
 .workbench[data-screen="progress"][style*="--beside"] .wb-chat-window:not([data-pane]) {
   --chat-right: calc(var(--beside) * (100% - 26px) + 20px);
 }
-.workbench[data-screen="progress"] .wb-chat-window[data-max]:not([data-pane]) { inset: 16px; }
+.workbench[data-screen] .wb-chat-window[data-max]:not([data-pane]) { inset: 16px; }
 /* :where() lets the box of a docked chat, set with the other panels below, win. */
 .workbench[data-screen="progress"] .wb-chat-window:where([data-pane]) {
   position: relative; inset: auto; z-index: auto; flex: 1 1 0; width: auto; height: auto; min-width: 0; min-height: 0;
   border-radius: 12px; box-shadow: none; animation-name: wb-in;
 }
-.workbench[data-screen="progress"] .wb-chat-toggle {
+.workbench[data-screen] .wb-chat-toggle {
   position: absolute; grid-area: header; inset: 0 0 auto auto; z-index: 11; width: 40px; height: 40px; box-shadow: none;
 }
-.workbench[data-screen="progress"] .wb-chat-toggle svg { width: 20px; height: 20px; }
-.workbench[data-screen="progress"] #wb-chat-count { right: -6px; top: -6px; }
+.workbench[data-screen] .wb-chat-toggle svg { width: 20px; height: 20px; }
+.workbench[data-screen] #wb-chat-count { right: -6px; top: -6px; }
+.workbench > .wb-empty { grid-area: area; }
 .workbench .wb-toolbar { margin-left: auto; }
 .workbench .wb-header > .wb-menu { margin-left: auto; }
 .workbench .wb-header > :is(.wb-menu, .wb-toolbar) + .wb-controls { margin-left: 0; }
@@ -1072,20 +1066,22 @@
 @media (min-width: 851px) and (min-height: 521px) {
   .workbench .wb-telemetry { display: contents; }
   /* Boxes are fractions of the area plus one gap, so every panel keeps the same gap around it. */
-  .workbench:is([data-screen="progress"], [data-screen="schedule"]) :is([data-pane], .wb-drop, .wb-sash) {
+  .workbench[data-screen] :is([data-pane], .wb-drop, .wb-sash) {
     --unit-w: (100% + 14px); --unit-h: (100% + 14px);
     position: absolute; grid-area: area; inset: auto; margin: 0;
     left: calc(var(--x) * var(--unit-w)); top: calc(var(--y) * var(--unit-h));
     width: calc(var(--w) * var(--unit-w) - 14px); height: calc(var(--h) * var(--unit-h) - 14px);
   }
-  .workbench:not([data-live], :has(> .wb-area[data-live])) :is([data-pane], .wb-sash) {
+  .workbench:not([data-live], :has(.wb-area[data-live])) :is([data-pane], .wb-sash) {
     transition: left 240ms var(--wb-ease), top 240ms var(--wb-ease), width 240ms var(--wb-ease), height 240ms var(--wb-ease);
   }
   .workbench [data-pane][data-closed] { display: none; }
-  .workbench:is([data-screen="progress"], [data-screen="schedule"]) [data-pane][data-max] { z-index: 10; }
+  .workbench[data-screen] [data-pane][data-max] { z-index: 10; }
   .workbench .wb-area { display: block; grid-area: area; min-width: 0; min-height: 0; }
   .workbench .wb-area p { display: flex; align-items: center; justify-content: center; gap: 12px; height: 100%; }
-  .workbench .wb-pane-grip {
+  /* A frame would take the pointer from a drag that passes over it. */
+  .workbench:has(.wb-area[data-live]) iframe { pointer-events: none; }
+  .workbench [data-pane] > .wb-pane-grip {
     position: absolute; inset: 0 0 auto; z-index: 3; display: grid; place-items: center;
     width: 100%; min-width: 0; height: 14px; min-height: 0; padding: 0; border: 0;
     cursor: grab; touch-action: none; user-select: none;
@@ -1096,20 +1092,20 @@
   .workbench .wb-pane-grip:is(:hover, :focus-visible)::before { background: var(--st-work); opacity: 1; }
   .workbench [data-pane][data-max] :is(.wb-pane-grip, header) { cursor: default; }
   .workbench .wb-pane-tools { display: flex; gap: 6px; }
-  .workbench .wb-pane-tools button { width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--tv-mu); background: var(--c8); }
+  .workbench [data-pane] .wb-pane-tools button { width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--tv-mu); background: var(--c8); }
   .workbench .wb-center > .wb-pane-tools { position: absolute; z-index: 2; top: 20px; right: 14px; }
   .workbench .wb-reading-actions .wb-pane-tools { margin-left: 6px; }
-  .workbench[data-screen="progress"] [data-pane] > header { cursor: grab; touch-action: none; user-select: none; }
-  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-sash {
+  .workbench [data-pane] > header { cursor: grab; touch-action: none; user-select: none; }
+  .workbench[data-screen] .wb-sash {
     z-index: 4; display: grid; place-items: center; touch-action: none; user-select: none; border-radius: 6px;
   }
-  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-sash[data-dir="row"] { left: calc(var(--x) * var(--unit-w) - 14px); width: 14px; cursor: ew-resize; }
-  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-sash[data-dir="col"] { top: calc(var(--y) * var(--unit-h) - 14px); height: 14px; cursor: ns-resize; }
+  .workbench[data-screen] .wb-sash[data-dir="row"] { left: calc(var(--x) * var(--unit-w) - 14px); width: 14px; cursor: ew-resize; }
+  .workbench[data-screen] .wb-sash[data-dir="col"] { top: calc(var(--y) * var(--unit-h) - 14px); height: 14px; cursor: ns-resize; }
   .workbench .wb-sash::after { content: ''; width: 28px; height: 3px; border-radius: 2px; background: var(--tv-fg); opacity: .25; }
   .workbench .wb-sash[data-dir="row"]::after { width: 3px; height: 28px; }
   .workbench .wb-sash:is(:hover, :focus-visible, [data-active])::after { background: var(--st-work); opacity: 1; }
   .workbench .wb-sash:focus-visible { outline-offset: -2px; }
-  .workbench:is([data-screen="progress"], [data-screen="schedule"]) .wb-drop {
+  .workbench[data-screen] .wb-drop {
     z-index: 9; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--wb-accent); border-radius: 12px;
     background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
   }
@@ -1118,14 +1114,18 @@
 
 /* One panel at a time where they cannot sit side by side. Keep in step with narrow() in Panels.tsx. */
 @media (max-width: 850px), (max-height: 520px) {
-  .workbench[data-screen="progress"] {
+  .workbench[data-screen] {
     grid-template: "header" auto "panels" auto "panel" minmax(0, 1fr) / minmax(0, 1fr); gap: 8px; padding: 8px 12px 12px;
   }
-  .workbench[data-screen="progress"] .wb-header { padding-right: 0; }
-  .workbench[data-screen="progress"] .wb-panels { grid-area: panels; display: flex; gap: 4px; min-height: 40px; padding-right: 50px; }
-  .workbench .wb-panels button { flex: 1; color: var(--tv-mu); }
+  .workbench[data-screen] .wb-header { padding-right: 0; }
+  .workbench > .wb-empty { grid-area: panel; }
+  .workbench .wb-panels { grid-area: panels; display: flex; gap: 4px; min-width: 0; min-height: 40px; padding-right: 50px; overflow-x: auto; }
+  .workbench .wb-panels button { flex: 1 0 auto; color: var(--tv-mu); }
   .workbench .wb-panels button[aria-pressed="true"] { color: var(--seg-onfg); background: var(--seg-on); font-weight: 600; }
   .workbench[data-screen="progress"] > :is(.wb-tree, .wb-center, .wb-telemetry) { grid-area: panel; }
+  .workbench:not([data-screen="progress"]) [data-pane] { grid-area: panel; min-width: 0; min-height: 0; }
+  .workbench:not([data-screen="progress"]) [data-pane]:not([data-front]) { display: none; }
+  .workbench .wb-toolbar { display: none; }
   .workbench[data-panel="tree"] > :is(.wb-center, .wb-telemetry),
   .workbench[data-panel="center"] > :is(.wb-tree, .wb-telemetry),
   .workbench[data-panel="telemetry"] > :is(.wb-tree, .wb-center) { display: none; }
@@ -1136,7 +1136,7 @@
     grid-area: panel; z-index: 10; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--c0);
   }
   .workbench .wb-side:has(> .wb-detail) > .wb-chat-window[data-pane] { display: none; }
-  .workbench[data-screen="progress"] .wb-chat-toggle { grid-area: panels; }
+  .workbench[data-screen] .wb-chat-toggle { grid-area: panels; }
   .workbench[data-screen="progress"] .wb-side > .wb-card > header button[aria-pressed] { display: none; }
 }
 @media (max-height: 520px) {
@@ -1144,4 +1144,32 @@
   .workbench[data-screen="progress"][data-side] .wb-chat-toggle { opacity: 0; pointer-events: none; }
   .workbench .wb-chat-window[data-pane] > header { padding-block: 4px; }
   .workbench .wb-chat-window[data-pane] .wb-compose { padding-block: 6px; }
+}
+
+/* A tile with a heading and a body that scrolls. Contents size themselves by the tile, not the window. */
+.workbench .wb-panel { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.workbench .wb-panel:focus { outline: none; }
+.workbench .wb-panel > header { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding: 12px 12px 6px 16px; }
+.workbench .wb-panel > header h2 { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.workbench .wb-panel > header .wb-pane-tools { margin-left: auto; }
+.workbench .wb-panel-body { flex: 1 1 0; min-height: 0; overflow: auto; padding: 4px 16px 16px; container-type: inline-size; }
+
+.workbench .wb-project-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.workbench .wb-project-search > svg { position: absolute; left: 9px; color: var(--tv-mu); pointer-events: none; }
+.workbench .wb-project-search > input { width: 100%; min-width: 0; min-height: 30px; padding: 0 8px 0 29px; font-size: 12px; background: var(--c0); border-color: var(--c28); cursor: text; }
+.workbench .wb-project-list {
+  position: absolute; z-index: 5; inset: calc(100% + 4px) 0 auto; padding: 4px;
+  background: var(--tv-bg); border: 1px solid var(--tv-bd); border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--tv-fg) 14%, transparent); animation: wb-menu-open 180ms var(--wb-ease);
+}
+.workbench .wb-project-list > div { max-height: min(280px, 45dvh); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.workbench .wb-chat-window > header .wb-project-list button {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 32px; margin: 0; padding: 0 10px;
+  border: 0; border-radius: 6px; color: var(--tv-fg); font-size: 12px; text-align: start;
+}
+.workbench .wb-project-list button > :first-child { flex: 1; }
+.workbench .wb-chat-window > header .wb-project-list button[aria-selected="true"] { font-weight: 600; color: var(--st-work); }
+.workbench .wb-chat-window > header .wb-project-list button[data-active] { background: var(--seg-on); }
+@media (max-width: 850px) {
+  .workbench .wb-project-search > input { font-size: 16px; }
 }

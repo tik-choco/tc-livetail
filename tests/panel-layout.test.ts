@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { computeLayout, defaultLayout, dropTarget, movePanel, neighbor, panelIds, parseLayout, resizeRatio, setRatio, type LayoutNode, type PanelId } from '../src/workbench/panelLayout'
+import { computeLayout, defaultLayout, dropTarget, improveLayout, improvePanelIds, movePanel, neighbor, orgLayout, orgPanelIds, panelIds, parseLayout, planLayout, planPanelIds, resizeRatio, reviewLayout, reviewPanelIds, setRatio, type LayoutNode, type PanelId } from '../src/workbench/panelLayout'
 
 const { tree } = defaultLayout
 const boxes = (node: LayoutNode, ids: readonly PanelId[] = panelIds, area?: { w: number; h: number }) => computeLayout(node, new Set(ids), area).boxes
@@ -63,4 +63,11 @@ test('restores a saved layout and falls back when it is damaged', () => {
   expect(parseLayout(JSON.stringify(saved))).toEqual(saved)
   for (const raw of [null, '{', '{"tree":{"id":"main"}}', JSON.stringify({ tree: { dir: 'row', ratio: .5, a: tree, b: tree } }),
     JSON.stringify({ tree: { ...tree, ratio: 4 } })]) expect(parseLayout(raw)).toBe(defaultLayout)
+})
+
+test('the layout of every screen holds each of its panels once', () => {
+  for (const [start, ids] of [[planLayout, planPanelIds], [reviewLayout, reviewPanelIds], [orgLayout, orgPanelIds], [improveLayout, improvePanelIds]] as const) {
+    expect(Object.keys(boxes(start.tree, ids)).sort()).toEqual([...ids].sort())
+    expect(parseLayout(JSON.stringify(start), ids, defaultLayout)).toEqual(start)
+  }
 })

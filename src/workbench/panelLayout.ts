@@ -1,7 +1,12 @@
-// Panels tile the progress and schedule screens as a binary tree of splits, after the window layout of tc-note.
+// Panels tile every screen as a binary tree of splits, after the window layout of tc-note.
 export const panelIds = ['tasks', 'main', 'quota', 'host', 'detail', 'chat'] as const
 export const schedulePanelIds = ['projects', 'proposals', 'jobs'] as const
-export type PanelId = typeof panelIds[number] | typeof schedulePanelIds[number]
+export const planPanelIds = ['asks', 'roadmap', 'objectives', 'definitions', 'discussion'] as const
+export const reviewPanelIds = ['apps', 'preview', 'tests', 'feedback'] as const
+export const orgPanelIds = ['roles', 'tools', 'models', 'guru', 'run'] as const
+export const improvePanelIds = ['overview', 'problems', 'issue', 'consult'] as const
+export type PanelId = typeof panelIds[number] | typeof schedulePanelIds[number] | typeof planPanelIds[number]
+  | typeof reviewPanelIds[number] | typeof orgPanelIds[number] | typeof improvePanelIds[number]
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 type Direction = 'row' | 'col'
 export type LayoutNode = { id: PanelId } | { dir: Direction; ratio: number; a: LayoutNode; b: LayoutNode }
@@ -29,6 +34,27 @@ export const defaultLayout: PanelLayout = {
   },
   closed: [],
 }
+const row = (ratio: number, a: LayoutNode, b: LayoutNode): LayoutNode => ({ dir: 'row', ratio, a, b })
+const col = (ratio: number, a: LayoutNode, b: LayoutNode): LayoutNode => ({ dir: 'col', ratio, a, b })
+/** The plan docks its chat from the start, beside everything else. */
+export const planLayout: PanelLayout = {
+  tree: row(.66,
+    col(.32, { id: 'asks' }, col(.45, { id: 'roadmap' }, row(.62, { id: 'objectives' }, { id: 'definitions' }))),
+    { id: 'discussion' }),
+  closed: [], docked: true,
+}
+export const reviewLayout: PanelLayout = {
+  tree: row(.2, { id: 'apps' }, row(.68, col(.64, { id: 'preview' }, { id: 'tests' }), { id: 'feedback' })),
+  closed: [],
+}
+export const orgLayout: PanelLayout = {
+  tree: col(.6, row(.52, { id: 'roles' }, row(.55, { id: 'tools' }, { id: 'models' })), row(.52, { id: 'guru' }, { id: 'run' })),
+  closed: [],
+}
+export const improveLayout: PanelLayout = {
+  tree: col(.45, { id: 'overview' }, row(.24, { id: 'problems' }, row(.66, { id: 'issue' }, { id: 'consult' }))),
+  closed: [],
+}
 /** Projects and proposals start 200 and 560 pixels wide, and the jobs take the rest. */
 export function scheduleLayout(width: number): PanelLayout {
   return {
@@ -44,6 +70,10 @@ const minSizes: Record<PanelId, Size> = {
   tasks: { w: 244, h: 200 }, main: { w: 334, h: 234 }, quota: { w: 264, h: 146 },
   host: { w: 294, h: 160 }, detail: { w: 294, h: 174 }, chat: { w: 294, h: 274 },
   projects: { w: 174, h: 200 }, proposals: { w: 434, h: 200 }, jobs: { w: 534, h: 200 },
+  asks: { w: 294, h: 174 }, roadmap: { w: 414, h: 174 }, objectives: { w: 254, h: 174 }, definitions: { w: 234, h: 134 }, discussion: { w: 314, h: 334 },
+  apps: { w: 194, h: 174 }, preview: { w: 314, h: 234 }, tests: { w: 294, h: 114 }, feedback: { w: 294, h: 234 },
+  roles: { w: 314, h: 174 }, tools: { w: 254, h: 174 }, models: { w: 214, h: 174 }, guru: { w: 254, h: 134 }, run: { w: 234, h: 134 },
+  overview: { w: 334, h: 174 }, problems: { w: 214, h: 174 }, issue: { w: 314, h: 174 }, consult: { w: 234, h: 174 },
 }
 const minRatio = .05
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))

@@ -19,6 +19,6 @@ export type ScreenProps = {
   showTask: (runId: string) => void
   preview: boolean
   repo?: string
-  /** Place for the screen's own menu in the header. */
+  /** Place in the header for the menu that arranges the panels. */
   toolbar?: HTMLElement | null
 }

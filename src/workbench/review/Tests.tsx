@@ -21,9 +21,8 @@ export function Tests({ steps, flows, repo, request, sample, history }: {
   const toggle = t(open ? 'workbench.hideDetails' : 'workbench.showDetails')
   const disabled = !!request.reason || request.busy
   const send = (text: string) => request.submit(repoPrefix(repo) + text)
-  return <section class="rv-tests">
+  return <>
     <div class="rv-totals">
-      <strong>{t('review.tests')}</strong>
       {!!flows?.length && <span>E2E <b data-fail={!!failures.length}>{flows.filter(f => f.steps.every(s => s.state === 'done')).length} / {flows.length}</b></span>}
       {(['test', 'build', 'lint'] as const).map(kind => {
         const group = steps.filter(s => s.kind === kind)
@@ -70,5 +69,5 @@ export function Tests({ steps, flows, repo, request, sample, history }: {
           failure.step.actual && t('review.actual') + ' · ' + failure.step.actual].filter(Boolean).join('\n'))}>{t('review.fixFailure')}</button>
       </div>}
     </div>}
-  </section>
+  </>
 }

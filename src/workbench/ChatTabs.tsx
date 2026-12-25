@@ -38,18 +38,9 @@ export function useUnread(history: ChatHistory, shown: ChatHistory['entries'], s
   return { count, unread }
 }
 
-export function ChatTabs({ history, records, tasks, repo, select, unread, open }: {
-  history: ChatHistory
-  records?: ReadonlyMap<string, RepositoryRecord>
-  tasks?: ReadonlyMap<string, Task>
-  repo?: string
-  select: (chat: ChatTarget) => void
-  unread: ReadonlySet<string>
-  open: boolean
-}) {
-  const t = useT()
-  const list = useRef<HTMLDivElement>(null)
-  const tabs = useMemo(() => {
+/** Every project with any activity, latest first, after '' for all of them. */
+export function useProjects(history: ChatHistory, records?: ReadonlyMap<string, RepositoryRecord>, tasks?: ReadonlyMap<string, Task>, repo?: string) {
+  return useMemo(() => {
     const activity = new Map<string, number>()
     function track(name: string | undefined, at: number) {
       if (name) activity.set(name, Math.max(at, activity.get(name) ?? -Infinity))
@@ -60,6 +51,17 @@ export function ChatTabs({ history, records, tasks, repo, select, unread, open }
     if (repo && !activity.has(repo)) activity.set(repo, 0)
     return ['', ...[...activity.keys()].sort((a, b) => activity.get(b)! - activity.get(a)!)]
   }, [history, records, tasks, repo])
+}
+
+export function ChatTabs({ tabs, repo, select, unread, open }: {
+  tabs: readonly string[]
+  repo?: string
+  select: (chat: ChatTarget) => void
+  unread: ReadonlySet<string>
+  open: boolean
+}) {
+  const t = useT()
+  const list = useRef<HTMLDivElement>(null)
   const active = repo ?? ''
   const revealed = useRef<string>()
   const inView = useRef(true)

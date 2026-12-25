@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import { useT } from '../lib/i18n'
 import { Dialog } from '../components/Dialog'
 import { answerTextLimit, askTitle, planText, type Plan, type PlanCommand, type TaskAsk, type TaskDefinition } from './plan'
+import { PanelCard, type Pane } from './Panels'
 import type { PlanActions } from './PlanEditors'
 
 type Asking = TaskDefinition & { ask: TaskAsk }
@@ -65,7 +66,8 @@ function AskCard({ task, answerable, disabled, waiting, choose }: {
   </article>
 }
 
-export function PlanAsks({ active, plan, actions, demo }: {
+export function PlanAsks({ active, plan, actions, demo, pane }: {
+  pane: Pane
   active: boolean; plan: Plan; actions: PlanActions; demo: boolean
 }) {
   const t = useT()
@@ -77,8 +79,7 @@ export function PlanAsks({ active, plan, actions, demo }: {
   const locked = (id: string) => (!!actions.reason && !demo) || actions.sending || waiting(id)
   // A confirmation only stands while the question it was opened for is unchanged.
   const target = tasks.find(({ id, ask }) => id === pending?.command.id && JSON.stringify(ask) === pending?.asked)
-  return <section id="plan-asks" class="wb-card plan-asks" tabIndex={-1} aria-labelledby="plan-asks-title">
-    <h2 id="plan-asks-title">{t('plan.asks')}</h2>
+  return <PanelCard pane={pane} id="plan-asks" icon="issues" title={t('plan.asks')} className="plan-asks">
     {answerable && actions.reason && <p class="plan-muted">{t(actions.reason)}</p>}
     {actions.error && <p class="plan-error" role="status">{t(actions.error)}</p>}
     <div class="plan-ask-list">
@@ -106,5 +107,5 @@ export function PlanAsks({ active, plan, actions, demo }: {
         </div>
       </>}
     </Dialog>
-  </section>
+  </PanelCard>
 }

@@ -412,6 +412,8 @@ export default {
     repoChat: "Repository chat",
   },
   requests: {
+    searchProjects: "Search projects",
+    noProjects: "No matching projects",
     previewApp: "Preview",
     openChat: "Open chat",
     closeChat: "Close chat",
@@ -606,6 +608,7 @@ export default {
     fixRequest: "Please address the following feedback.",
   },
   org: {
+    overview: "Overview",
     apiKey: "API key",
     apiKeyHost: "Set on the host",
     llmCheck: "LLM check",

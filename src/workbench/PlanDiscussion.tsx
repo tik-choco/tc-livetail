@@ -5,6 +5,7 @@ import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
 import { Icon } from './Icon'
 import { excerpt, QuoteBar, quotedText } from './MessageReply'
+import type { Pane } from './Panels'
 import { PlanMessage, PlanReferences, ProposalSummary } from './PlanMessages'
 import { ObjectiveEditor, PlanButton, planId, type PlanActions } from './PlanEditors'
 import { TaskFacts } from './PlanTasks'
@@ -74,14 +75,18 @@ function ProposalReview({ chat, plan, actions }: { chat: Chat; plan: Plan; actio
   </section>
 }
 
-export function PlanDiscussion({ plan, actions, open, active, entry, select, context, clearContext, close, feedback, demo, objectiveFull }: {
+export function PlanDiscussion({ plan, actions, open, active, entry, select, context, clearContext, close, feedback, demo, objectiveFull, pane, dock }: {
   plan: Plan; actions: PlanActions; open: boolean; active: boolean; entry?: DiscussionEntry
   select: (entry: DiscussionEntry) => void; context?: DiscussionContext; clearContext: (id: string) => void
   close: () => void; feedback?: string; demo: boolean; objectiveFull: boolean
+  /** Set while the chat is docked among the panels. Without it the chat floats. */
+  pane?: Pane; dock?: (docked: boolean) => void
 }) {
   const t = useT()
   const { time, number } = useFormats()
-  const { windowRef, grips, handle, maximized, style, toggleMax } = useFloatingWindow(close, open && active)
+  const floating = useFloatingWindow(close, open && active, 8)
+  const { windowRef, grips, handle, style } = floating
+  const { maximized, toggleMax } = pane ?? floating
   const [firstThread] = useState(planId)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({})
@@ -228,13 +233,15 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
       event.preventDefault()
       addFiles([...event.dataTransfer.files])
     }}
-    aria-labelledby="plan-discussion-title" hidden={!open} style={style} data-max={maximized || undefined}>
-    {open && !maximized && <ResizeGrips {...grips} minWidth={560} minHeight={440} />}
-    <header class="talk-header" {...handle}>
+    aria-labelledby="plan-discussion-title" hidden={!open} {...(pane?.root ?? { style, 'data-max': maximized || undefined })}>
+    {pane ? pane.grip : open && !maximized && <ResizeGrips {...grips} minWidth={560} minHeight={440} />}
+    <header class="talk-header" {...(pane?.header ?? handle)}>
       <div class="talk-heading">
-        <div class="plan-grip" role="group" onKeyDown={handle.onKeyDown} tabIndex={maximized ? undefined : 0}
-          title={t('plan.moveWindow')} aria-label={t('plan.moveWindow')}><Icon name="grip" /></div>
+        {!pane && <div class="plan-grip" role="group" onKeyDown={handle.onKeyDown} tabIndex={maximized ? undefined : 0}
+          title={t('plan.moveWindow')} aria-label={t('plan.moveWindow')}><Icon name="grip" /></div>}
         <h2 id="plan-discussion-title" ref={heading} tabIndex={-1}>{t('plan.discussion')}</h2>
+        {dock && <PlanButton class="talk-dock" icon={pane ? 'overlay' : 'dock'} label={t(pane ? 'workbench.floatChat' : 'workbench.dockChat')}
+          onClick={() => dock(!pane)} />}
         <PlanButton class="talk-maximize" icon={maximized ? 'restore' : 'maximize'} label={t(maximized ? 'workbench.restore' : 'workbench.maximize')}
           aria-pressed={maximized} onClick={toggleMax} />
         <PlanButton icon="close" label={t('plan.closeChat')} onClick={close} />

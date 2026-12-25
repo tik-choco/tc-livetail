@@ -412,6 +412,8 @@ export default {
     repoChat: "仓库聊天",
   },
   requests: {
+    searchProjects: "搜索项目",
+    noProjects: "没有匹配的项目",
     previewApp: "预览",
     openChat: "打开聊天",
     closeChat: "关闭聊天",
@@ -606,6 +608,7 @@ export default {
     fixRequest: "请修改以下问题。",
   },
   org: {
+    overview: "概览",
     apiKey: "API 密钥",
     apiKeyHost: "在主机上设置",
     llmCheck: "LLM 检查",

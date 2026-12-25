@@ -103,7 +103,7 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
       </div>
     </article>
   }
-  return <section class={`plan-task-section ${epic ? 'plan-task-in-epic' : 'wb-card'}`} aria-label={t(epic ? 'plan.taskDefinitions' : 'plan.unassignedTasks')}>
+  return <section class={`plan-task-section ${epic ? 'plan-task-in-epic' : ''}`} aria-label={t(epic ? 'plan.taskDefinitions' : 'plan.unassignedTasks')}>
     <header>
       {epic && <h3>{t('plan.taskDefinitions')}</h3>}
       {writable && <button type="button" disabled={actions.sending || editing !== undefined}
