@@ -345,3 +345,22 @@
 }
 .roadmap .talk-proposal-group { margin-top: 8px; }
 .roadmap .talk-proposal-group h4 { margin: 0 0 4px; font-size: 12px; color: var(--tv-mu); overflow-wrap: anywhere; }
+.workbench .wb-badge { min-width: 16px; padding: 0 4px; border-radius: 999px; font-size: 11px; line-height: 16px; text-align: center;
+  background: var(--st-blocked); color: var(--tv-bg); }
+.workbench.roadmap .plan-asks { display: grid; gap: 8px; width: 100%; padding: 14px; border-color: var(--st-blocked); scroll-margin-top: 8px; }
+.roadmap .plan-asks h2 { font-size: 15px; }
+.roadmap .plan-ask-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
+.roadmap .plan-ask { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--plan-border); border-radius: 8px; overflow-wrap: anywhere; }
+.roadmap .plan-ask h3 { font-size: 13px; }
+.roadmap .plan-ask .plan-row-actions { flex-wrap: wrap; }
+.roadmap .plan-ask button:not(.plan-fold-toggle) { min-height: 36px; max-width: 100%; }
+.roadmap .plan-ask-note { display: grid; gap: 4px; font-size: 11px; color: var(--tv-mu); }
+.roadmap .plan-fold { display: block; white-space: pre-wrap; }
+.roadmap .plan-fold[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.roadmap .plan-fold-toggle { border: 0; padding: 2px 0; background: transparent; color: var(--tv-mu); text-decoration: underline; font-size: 11px; }
+.roadmap .plan-ask-answer, .roadmap .plan-evidence p { white-space: pre-wrap; }
+.roadmap :is(.plan-task-done, .plan-evidence) summary { cursor: pointer; font-size: 12px; color: var(--tv-mu); }
+.roadmap .plan-task-done { margin-top: 8px; }
+.roadmap .plan-task-done summary { min-height: 36px; align-content: center; }
+.roadmap .plan-task-state[data-state="review"] { color: var(--plan-amber-ink); }
+.roadmap .plan-task-state[data-state="done"] { color: var(--plan-green-ink); }

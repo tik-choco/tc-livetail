@@ -4,6 +4,7 @@ import { Dialog } from '../components/Dialog'
 import { useFormats, useT } from '../lib/i18n'
 import type { Theme } from '../hooks/useTheme'
 import { Icon } from './Icon'
+import { PlanAsks } from './PlanAsks'
 import { PlanDiscussion, type DiscussionContext, type DiscussionEntry } from './PlanDiscussion'
 import { EpicEditor, ObjectiveCard, PlanButton, planId } from './PlanEditors'
 import { PlanTasks } from './PlanTasks'
@@ -105,6 +106,7 @@ export function Roadmap({ active, theme, controls, notice, plan, actions, previe
       {controls}
     </header>
     {notice && <div class="plan-notices">{notice}</div>}
+    <PlanAsks active={active} plan={plan} actions={actions} demo={demo} />
     <section class="wb-card plan-roadmap" aria-label={t('plan.roadmap')}>
       <div class="plan-timeline">
         <div class="plan-quarter-nav" aria-label={t('plan.quarters')}>

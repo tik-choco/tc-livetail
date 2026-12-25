@@ -270,6 +270,122 @@ const ops = [
 const buttonText = (label: string, root: ParentNode = document) => [...root.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!
 const discussion = () => document.querySelector<HTMLElement>('#plan-discussion')!
 
+const askIndex = (tasks: string[], rev = 2, answers = true) =>
+  event({ kind: 'index', rev, objectives: [], epics: [], chats: [], tasks, ...(answers ? { answers: true } : {}) })
+const askTask = (id: string, category = 'access', fields = {}) => latestTask({
+  id, title: `判断待ち: ${id}`, ask: { category, reason: `Reason for ${id}` }, ...fields,
+})
+const askCard = (title: string) => document.querySelector<HTMLElement>(`.plan-ask[aria-label="${title}"]`)!
+const confirmation = () => document.querySelector<HTMLDialogElement>('#plan-answer')!
+const settle = () => new Promise((resolve) => setTimeout(resolve))
+
+test('reads done and review tasks and drops an ask outside todo and review', () => {
+  const ask = { category: 'owner', reason: 'Choose' }
+  const ids = ['done', 'merged', 'review', 'silent', 'norun']
+  const plan = planOf(askIndex(ids),
+    latestTask({ id: 'done', state: 'done', ask }), latestTask({ id: 'merged', state: 'done', run: 'run1' }),
+    latestTask({ id: 'review', state: 'review', run: 'run2', error: 'Check failed', ask }),
+    latestTask({ id: 'silent', state: 'review', run: 'run3' }),
+    latestTask({ id: 'norun', state: 'review', error: 'Check failed' }))
+  expect(plan.tasks.map(({ id, state, ask }) => [id, state, !!ask])).toEqual([
+    ['done', 'done', false], ['merged', 'done', false], ['review', 'review', true],
+  ])
+})
+
+test('attaches an evaluation sent in a part of its own and ignores a broken one', () => {
+  const evaluation = { evidence: 'Tests passed', met: true, remaining: [{ title: 'a', goal: 'b', done: 'c' }], run: 'run1' }
+  const split = (value: unknown) => planOf(askIndex(['task']),
+    event({ kind: 'task', id: 'task', rev: 3, part: 2, parts: 2, evaluation: value }),
+    latestTask({ rev: 3, state: 'done', part: 1, parts: 2 }))
+  expect(split(evaluation).tasks[0].evaluation).toEqual(evaluation)
+  expect(split({ ...evaluation, met: 'yes' }).tasks[0]).toMatchObject({ id: 'task', state: 'done' })
+  expect(split({ ...evaluation, met: 'yes' }).tasks[0].evaluation).toBeUndefined()
+  expect(planOf(askIndex(['task']), event({ kind: 'task', id: 'task', rev: 3, evaluation })).tasks).toEqual([])
+})
+
+test('ignores an invalid ask while keeping its task', () => {
+  const option = { label: 'A', text: 'Do A' }
+  const asks = [
+    { category: 'other', reason: 'Choose' }, { category: 'owner', reason: '' }, { category: 'owner', reason: 'x'.repeat(301) },
+    { category: 'owner', reason: 'Choose', options: [option] }, { category: 'owner', reason: 'Choose', options: 'A' }, null,
+  ]
+  const ids = asks.map((_, index) => `task${index}`)
+  const plan = planOf(askIndex(ids), ...asks.map((ask, index) => latestTask({ id: ids[index], ask })))
+  expect(plan.tasks.map(({ id }) => id)).toEqual(ids)
+  expect(plan.tasks.every(({ ask }) => !ask)).toBe(true)
+})
+
+test('lists decisions without buttons until the Bot accepts answers', () => {
+  mount(<View plan={planOf(askIndex(['deploy'], 2, false), askTask('deploy'))} access="available" send={vi.fn()} />)
+  expect(askCard('deploy').textContent).toContain('Reason for deploy')
+  expect(askCard('deploy').textContent).not.toContain('判断待ち')
+  expect(askCard('deploy').querySelector('textarea')).toBeNull()
+  expect(buttonText('Approve and proceed', askCard('deploy'))).toBeUndefined()
+  expect(buttonText('Decline', askCard('deploy'))).toBeUndefined()
+})
+
+test('sends approvals, chosen options and declines with the written note', async () => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  const options = [{ label: 'First', text: 'Use the first' }, { label: 'Second', text: 'Use the second' }]
+  const plan = planOf(askIndex(['plain', 'choice', 'skip']), askTask('plain'),
+    askTask('choice', 'owner', { ask: { category: 'owner', reason: 'Choose', options } }), askTask('skip'))
+  mount(<View plan={plan} access="available" send={send} />)
+  const write = async (title: string, value: string) => {
+    const input = askCard(title).querySelector('textarea')!
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+  }
+  const answer = async (title: string, label: string) => {
+    await vi.waitFor(() => expect(buttonText(label, askCard(title)).disabled).toBe(false))
+    buttonText(label, askCard(title)).click()
+  }
+  await answer('plain', 'Approve and proceed')
+  await write('choice', 'x'.repeat(490))
+  expect(buttonText('Second', askCard('choice')).disabled).toBe(true)
+  expect(askCard('choice').textContent).toContain('Too long to send')
+  await write('choice', 'Keep it small')
+  await answer('choice', 'Second')
+  await write('skip', 'Not now')
+  await answer('skip', 'Decline')
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+  expect(send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
+    { tcPlan: 1, op: 'answerTask', id: 'plain', choice: 'approve' },
+    { tcPlan: 1, op: 'answerTask', id: 'choice', choice: 'approve', text: 'Use the second\nKeep it small' },
+    { tcPlan: 1, op: 'answerTask', id: 'skip', choice: 'decline', text: 'Not now' },
+  ])
+  await vi.waitFor(() => expect(buttonText('Decline', askCard('skip')).disabled).toBe(true))
+})
+
+test.each(['publish', 'release', 'cost', 'destructive'])('confirms once before approving %s', async (category) => {
+  const send = vi.fn().mockResolvedValue(undefined)
+  mount(<View plan={planOf(askIndex(['risky']), askTask('risky', category))} access="available" send={send} />)
+  buttonText('Approve and proceed', askCard('risky')).click()
+  await vi.waitFor(() => expect(confirmation().open).toBe(true))
+  expect(confirmation().textContent).toContain('risky')
+  expect(confirmation().textContent).toContain(taskFields.repo)
+  expect(send).not.toHaveBeenCalled()
+  buttonText('Approve', confirmation()).click()
+  expect(send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ tcPlan: 1, op: 'answerTask', id: 'risky', choice: 'approve' }))
+})
+
+test('counts decisions in the navigation, the overview button and the tab title', async () => {
+  history.replaceState(null, '', '/tc-livetail/')
+  document.title = 'Livetail'
+  const show = (plan: Plan) => mount(<View plan={plan} access="available" send={vi.fn()} />)
+  show(planOf(askIndex(['one', 'two']), askTask('one'), askTask('two')))
+  expect(findButton('Plan · 2 decisions waiting')).toBeTruthy()
+  await vi.waitFor(() => expect(document.title).toBe('(2) Livetail'))
+  findButton('2 decisions waiting').click()
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe('plan-asks'))
+  show(planOf(askIndex(['one'], 3), latestTask({ id: 'one', title: '判断待ち: one' })))
+  await vi.waitFor(() => expect(document.title).toBe('Livetail'))
+  expect(document.querySelector('#plan-asks')).toBeNull()
+  expect(document.querySelector('.wb-badge')).toBeNull()
+  expect(findButton('Plan')).toBeTruthy()
+  expect(document.querySelector('.plan-task-state')?.textContent).toBe('AI is checking')
+})
+
 test('shows threaded KR proposals with either null or missing current values', async () => {
   const { cur: _cur, ...missing } = kr
   const proposals = [

@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks'
-import { useT } from '../lib/i18n'
+import { useFormats, useT } from '../lib/i18n'
 import { Dialog } from '../components/Dialog'
 import { changedFields, PlanForm, planId, type PlanActions } from './PlanEditors'
-import { planLimits, taskKinds, type Epic, type PlanCommand, type TaskDefinition, type TaskFields } from './plan'
+import { isWaitingTitle, planLimits, taskKinds, type Epic, type PlanCommand, type TaskDefinition, type TaskFields } from './plan'
 import type { Task } from './data'
 
 export function TaskFacts({ repo, goal, done, taskKind }: Pick<TaskDefinition, 'repo' | 'goal' | 'done' | 'taskKind'>) {
@@ -59,6 +59,7 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
   runFor: (id: string) => Task | undefined; showRun: (id: string) => void
 }) {
   const t = useT()
+  const { number } = useFormats()
   const [editing, setEditing] = useState<string>()
   const [previewing, setPreviewing] = useState<string>()
   const taskToPreview = tasks.find(({ id }) => id === previewing)
@@ -66,6 +67,42 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
   const writable = !actions.reason
   const waiting = (id: string) => actions.waiting.some(({ key }) => key === `tasks:${id}`)
   const canStart = (task: TaskDefinition) => writable && !actions.sending && !waiting(task.id) && task.state === 'todo'
+  const done = tasks.filter(({ state }) => state === 'done')
+  function card(task: TaskDefinition) {
+    const run = task.run ? runFor(task.run) : undefined
+    const runState = run ? run.failed ? 'failed' : run.status === 'end' ? 'done' : run.status === 'wait' ? 'wait' : 'run' : 'missing'
+    const disabled = actions.sending || waiting(task.id) || task.state === 'starting'
+    const checking = task.state === 'todo' && !task.ask && isWaitingTitle(task.title)
+    return <article class="plan-task" key={task.id} aria-label={task.title}>
+      <div class="plan-task-heading">
+        <h4>{task.title}</h4>
+        <span class="plan-task-state" data-state={task.error && task.state === 'todo' ? 'error' : task.state}>
+          {t(checking ? 'plan.task_checking' : `plan.task_${task.state}`)}</span>
+      </div>
+      <TaskFacts {...task} />
+      {task.error && <p class="plan-error">{task.error}</p>}
+      {task.evaluation?.evidence && <details class="plan-evidence">
+        <summary>{t('plan.evidence')}</summary>
+        <p>{task.evaluation.evidence}</p>
+      </details>}
+      {task.state === 'started' && <p class="plan-run-state">{t('plan.runState')} · {t(`plan.run_${runState}`)}</p>}
+      <div class="plan-row-actions">
+        {(writable || demo) && <button type="button" onClick={() => discuss(task)}>{t('plan.discussThis')}</button>}
+        {writable && <>
+          <button type="button" disabled={disabled} onClick={() => setEditing(task.id)}>{t('plan.editTask')}</button>
+          <button type="button" disabled={disabled} onClick={() => remove({ op: 'removeTask', id: task.id }, task.title)}>{t('plan.remove')}</button>
+        </>}
+        {task.state !== 'todo' && task.state !== 'starting' && task.run &&
+          <button type="button" onClick={() => showRun(task.run)}>{t('plan.openRun')}</button>}
+        {demo && task.state === 'todo' &&
+          <button type="button" onClick={() => setPreviewing(task.id)}>{t('plan.previewStart')}</button>}
+        {!demo && writable && !task.ask && (task.state === 'todo' || task.state === 'starting') &&
+          <button type="button" disabled={!canStart(task)} onClick={() => {
+            if (canStart(task)) void actions.submit({ op: 'startTask', id: task.id })
+          }}>{t(task.error ? 'plan.retryStart' : 'plan.startTask')}</button>}
+      </div>
+    </article>
+  }
   return <section class={`plan-task-section ${epic ? 'plan-task-in-epic' : 'wb-card'}`} aria-label={t(epic ? 'plan.taskDefinitions' : 'plan.unassignedTasks')}>
     <header>
       {epic && <h3>{t('plan.taskDefinitions')}</h3>}
@@ -74,36 +111,11 @@ export function PlanTasks({ tasks, epics, epic, actions, active, demo, feedback,
     </header>
     {!tasks.length && <p class="plan-muted">{t('plan.noTasks')}</p>}
     {!!tasks.length && actions.error && <p class="plan-error" role="status">{t(actions.error)}</p>}
-    <div class="plan-task-list">
-      {tasks.map((task) => {
-        const run = task.run ? runFor(task.run) : undefined
-        const runState = run ? run.failed ? 'failed' : run.status === 'end' ? 'done' : run.status === 'wait' ? 'wait' : 'run' : 'missing'
-        const disabled = actions.sending || waiting(task.id) || task.state === 'starting'
-        return <article class="plan-task" key={task.id} aria-label={task.title}>
-          <div class="plan-task-heading">
-            <h4>{task.title}</h4>
-            <span class="plan-task-state" data-state={task.error ? 'error' : task.state}>{t(`plan.task_${task.state}`)}</span>
-          </div>
-          <TaskFacts {...task} />
-          {task.error && <p class="plan-error">{task.error}</p>}
-          {task.state === 'started' && <p class="plan-run-state">{t('plan.runState')} · {t(`plan.run_${runState}`)}</p>}
-          <div class="plan-row-actions">
-            {(writable || demo) && <button type="button" onClick={() => discuss(task)}>{t('plan.discussThis')}</button>}
-            {writable && <>
-              <button type="button" disabled={disabled} onClick={() => setEditing(task.id)}>{t('plan.editTask')}</button>
-              <button type="button" disabled={disabled} onClick={() => remove({ op: 'removeTask', id: task.id }, task.title)}>{t('plan.remove')}</button>
-            </>}
-            {task.state === 'started' && task.run && <button type="button" onClick={() => showRun(task.run)}>{t('plan.openRun')}</button>}
-            {demo && task.state === 'todo' &&
-              <button type="button" onClick={() => setPreviewing(task.id)}>{t('plan.previewStart')}</button>}
-            {!demo && writable && task.state !== 'started' &&
-              <button type="button" disabled={!canStart(task)} onClick={() => {
-                if (canStart(task)) void actions.submit({ op: 'startTask', id: task.id })
-              }}>{t(task.error ? 'plan.retryStart' : 'plan.startTask')}</button>}
-          </div>
-        </article>
-      })}
-    </div>
+    <div class="plan-task-list">{tasks.filter(({ state }) => state !== 'done').map(card)}</div>
+    {!!done.length && <details class="plan-task-done">
+      <summary>{t('plan.task_done')} · {number.format(done.length)}</summary>
+      <div class="plan-task-list">{done.map(card)}</div>
+    </details>}
     <Dialog id={epic ? 'plan-edit-epic-task' : 'plan-edit-unassigned-task'} className="plan-confirm" open={active && writable && editing !== undefined}
       title={t(editing ? 'plan.editTask' : 'plan.addTask')} close={() => setEditing(undefined)}>
       {(editing === '' || taskToEdit) && <TaskEditor key={editing} task={taskToEdit} epics={epics} epic={epic?.id ?? ''}

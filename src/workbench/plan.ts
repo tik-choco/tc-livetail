@@ -7,7 +7,15 @@ export const planLimits = { title: 160, text: 160, discussion: 2000, longDiscuss
 export const discussionTimeout = 10 * 60_000
 export const epicStatuses = ['todo', 'doing', 'review', 'done'] as const
 export const taskKinds = ['investigate', 'implement'] as const
-const taskStates = ['todo', 'starting', 'started'] as const
+const taskStates = ['todo', 'starting', 'started', 'review', 'done'] as const
+export const askCategories = ['publish', 'release', 'cost', 'access', 'safety', 'privacy', 'destructive', 'external', 'owner'] as const
+export type TaskAsk = { reason: string; category: typeof askCategories[number]; options?: readonly ReplyOption[] }
+export type TaskEvaluation = { evidence: string; met: boolean; run: string
+  remaining: readonly { title: string; goal: string; done: string }[] }
+export const answerTextLimit = 500
+const waitingTitle = '判断待ち: '
+export const isWaitingTitle = (title: string) => title.startsWith(waitingTitle)
+export const askTitle = (title: string) => isWaitingTitle(title) ? title.slice(waitingTitle.length) : title
 const chatStates = ['pending', 'ready', 'applied', 'dismissed', 'failed'] as const
 export type KrFields = { text: string; base: number; cur?: number | null; target: number; unit: string; source: string }
 export type EpicFields = { title: string; objective: string; from: string; to: string; status: typeof epicStatuses[number] }
@@ -17,15 +25,17 @@ export type Objective = Revision & { kind: 'objective'; id: string; title: strin
 export type Epic = Revision & { kind: 'epic'; id: string; tasks: string[]; canLink?: true } & EpicFields
 export type TaskFields = { epic: string; repo: string; title: string; goal: string; done: string; kind: typeof taskKinds[number] }
 export type TaskDefinition = Revision & Omit<TaskFields, 'kind'> & {
-  kind: 'task'; id: string; taskKind: TaskFields['kind']; state: typeof taskStates[number]; run: string; error: string
+  kind: 'task'; id: string; taskKind: TaskFields['kind']; state: typeof taskStates[number]; run: string; error: string; ask?: TaskAsk; evaluation?: TaskEvaluation
 }
+// The other parts of a split task record may carry nothing but the evaluation.
+type TaskFragment = Revision & { kind: 'task'; id: string; fragment: true; evaluation?: TaskEvaluation }
 export type ReplyOption = { label: string; text: string }
 export type Chat = Revision & { kind: 'chat'; id: string; at: number; objective: string; text: string; reply: string
   state: typeof chatStates[number]; auto: boolean; ops: Proposal[]; thread: string; draft: boolean; refs: string[]
   options?: readonly ReplyOption[] }
-type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[]; files?: true; long?: true }
+type Index = Revision & { kind: 'index'; objectives: string[]; epics: string[]; chats: string[]; tasks?: string[]; files?: true; long?: true; answers?: true }
 type Item = Objective | Epic | Chat | TaskDefinition
-type RecordPart = Index | Exclude<Item, Chat> | (Chat & { legacy?: true })
+type RecordPart = Index | Exclude<Item, Chat> | (Chat & { legacy?: true }) | TaskFragment
 type Id = { id: string }
 
 export type PlanCommand = Id & (
@@ -41,6 +51,7 @@ export type PlanCommand = Id & (
   | { op: 'ask'; objective?: string; text: string; auto: boolean; thread?: string; draft?: boolean }
   | ({ op: 'addTask' } & TaskFields)
   | ({ op: 'editTask' } & Partial<TaskFields>)
+  | { op: 'answerTask'; choice: 'approve' | 'decline'; text?: string }
 )
 const proposalOps = ['addObjective', 'editObjective', 'addKr', 'editKr', 'addEpic', 'editEpic', 'addTask', 'editTask'] as const
 export type Proposal = Extract<PlanCommand, { op: typeof proposalOps[number] }>
@@ -154,6 +165,7 @@ const fields = {
   goal: (value: unknown) => planText(value, planLimits.goal),
   done: (value: unknown) => planText(value, planLimits.done),
   kind: (value: unknown) => taskKinds.some((kind) => kind === value),
+  choice: (value: unknown) => value === 'approve' || value === 'decline',
   only: (value: unknown) => Array.isArray(value) && value.length <= 100 && value.every(id),
 }
 type Field = keyof typeof fields
@@ -183,6 +195,7 @@ const schemas: Record<PlanCommand['op'], { required: readonly Field[]; optional?
   editTask: { required: [], optional: taskKeys },
   removeTask: { required: [] },
   startTask: { required: [] },
+  answerTask: { required: ['choice'], optional: ['text'] },
 }
 
 function validCommand(value: Record<string, unknown>, textLimit = planLimits.discussion) {
@@ -193,7 +206,8 @@ function validCommand(value: Record<string, unknown>, textLimit = planLimits.dis
   if (!required.every((key) => Object.hasOwn(value, key))
     || !Object.keys(value).every((key) => key === 'op' || key === 'id' || keys.includes(key as Field))
     || !keys.every((key) => !Object.hasOwn(value, key) || (key === 'text' && op === 'ask' && id(value.thread)
-      ? planText(value.text, textLimit) : fields[key](value[key])))) return false
+      ? planText(value.text, textLimit) : key === 'text' && op === 'answerTask'
+        ? planText(value.text, answerTextLimit) : fields[key](value[key])))) return false
   if (op.endsWith('Kr') && !id(value.objective)) return false
   if (op === 'editKr' || op === 'editEpic' || op === 'editTask') {
     if (!optional.some((key) => Object.hasOwn(value, key))) return false
@@ -252,6 +266,30 @@ export function parseReplyOptions(value: unknown, context: 'message' | 'plan') {
   return options?.length ? options : undefined
 }
 
+function parseAsk(value: unknown): TaskAsk | undefined {
+  const ask = record(value)
+  const category = askCategories.find((entry) => entry === ask?.category)
+  if (!ask || !category || !planText(ask.reason, 300)) return
+  if (!Object.hasOwn(ask, 'options')) return { reason: ask.reason, category }
+  const options = parseReplyOptions(ask.options, 'plan')
+  // Falling back to a bare approval would drop the choice the Bot asked for.
+  if (!options || options.length < 2) return
+  return { reason: ask.reason, category, options }
+}
+
+function parseEvaluation(value: unknown): TaskEvaluation | undefined {
+  const evaluation = record(value)
+  if (!evaluation) return
+  const { evidence, met, run, remaining } = evaluation
+  if (typeof evidence !== 'string' || typeof met !== 'boolean' || typeof run !== 'string' || !Array.isArray(remaining)) return
+  const rest = remaining.flatMap((value) => {
+    const item = record(value)
+    return item && typeof item.title === 'string' && typeof item.goal === 'string' && typeof item.done === 'string'
+      ? [{ title: item.title, goal: item.goal, done: item.done }] : []
+  })
+  if (rest.length === remaining.length) return { evidence, met, run, remaining: rest }
+}
+
 function unique<T>(items: T[], key: (item: T) => string) {
   const seen = new Set<string>()
   return items.filter((item) => {
@@ -273,7 +311,7 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
     const tasks = ids(p.tasks, planLimits.tasks)
     if (objectives && epics && chats && (tasks || !Object.hasOwn(p, 'tasks'))) {
       return { kind, rev, objectives, epics, chats, ...(tasks ? { tasks } : {}), ...(p.files === true ? { files: true } : {}),
-        ...(p.long === true ? { long: true } : {}) }
+        ...(p.long === true ? { long: true } : {}), ...(p.answers === true ? { answers: true } : {}) }
     }
     return
   }
@@ -293,14 +331,18 @@ function readPart(p: Record<string, unknown>): RecordPart | undefined {
       ...Array.isArray(p.tasks) ? { tasks: [...new Set(p.tasks.filter(runId))], canLink: true } : { tasks: [] } } as Epic
   }
   if (kind === 'task') {
+    const evaluation = parseEvaluation(p.evaluation)
+    const extra = evaluation ? { evaluation } : {}
+    if (p.state === undefined && p.parts !== undefined) return { ...common, kind, fragment: true, ...extra }
     const state = taskStates.find((entry) => entry === p.state)
     const taskKind = taskKinds.find((entry) => entry === p.taskKind)
     if (state && taskKind && objectiveId(p.epic) && repoName(p.repo) && planText(p.title, planLimits.title)
       && planText(p.goal, planLimits.goal) && planText(p.done, planLimits.done)
-      && (state === 'started' ? runId(p.run) : p.run === '')
-      && (p.error === '' || (state === 'todo' && planText(p.error, 2000)))) {
+      && (state === 'started' || state === 'review' ? runId(p.run) : p.run === '' || (state === 'done' && runId(p.run)))
+      && (state === 'review' ? planText(p.error, 2000) : p.error === '' || (state === 'todo' && planText(p.error, 2000)))) {
+      const ask = state === 'todo' || state === 'review' ? parseAsk(p.ask) : undefined
       return { ...common, kind, epic: p.epic, repo: p.repo, title: p.title, goal: p.goal, done: p.done,
-        taskKind, state, run: p.run as string, error: p.error }
+        taskKind, state, run: p.run as string, error: p.error as string, ...(ask ? { ask } : {}), ...extra }
     }
   }
   if (kind === 'chat') {
@@ -362,7 +404,13 @@ function assemble(parts: RecordPart[]): RecordPart | undefined {
     if (rows.some((row) => epicKeys.some((key) => row[key] !== first[key]))) return
     return { ...first, tasks: [...new Set(rows.flatMap(({ tasks }) => tasks))] }
   }
-  if (first.kind === 'task' && parts.length === 1) return first
+  if (first.kind === 'task') {
+    const rows = parts as (TaskDefinition | TaskFragment)[]
+    const full = rows.filter((row): row is TaskDefinition => !('fragment' in row))
+    if (full.length !== 1) return
+    const evaluation = rows.find((row) => row.evaluation)?.evaluation
+    return { ...full[0], ...(evaluation ? { evaluation } : {}) }
+  }
 }
 
 export type Plan = { index?: Index; objectives: readonly Objective[]; epics: readonly Epic[];

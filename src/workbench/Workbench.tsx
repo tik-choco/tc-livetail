@@ -1,6 +1,6 @@
 import type { ComponentChildren, ComponentType } from 'preact'
 import { lazy, Suspense } from 'preact/compat'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useLocale, useT } from '../lib/i18n'
 import { splitRequest } from '../requestParts'
 import type { SendRequest } from '../attachments'
@@ -99,9 +99,25 @@ function WorkbenchSession(props: WorkbenchProps) {
   const [reviewRepo, setReviewRepo] = useState<string>()
   const changedPage = useRef(false)
   const activeButton = useRef<HTMLButtonElement>(null)
+  const focusAsks = useRef(false)
   useLayoutEffect(() => {
-    if (changedPage.current) activeButton.current?.focus({ preventScroll: true })
+    if (focusAsks.current) {
+      focusAsks.current = false
+      const list = document.getElementById('plan-asks')
+      list?.focus({ preventScroll: true })
+      list?.scrollIntoView?.({ block: 'start' })
+    } else if (changedPage.current) activeButton.current?.focus({ preventScroll: true })
   }, [page])
+  const askCount = plan.tasks.filter(({ ask }) => ask).length
+  useEffect(() => {
+    if (!askCount) return
+    const prefix = `(${askCount}) `
+    document.title = prefix + document.title
+    return () => {
+      if (document.title.startsWith(prefix)) document.title = document.title.slice(prefix.length)
+    }
+  }, [askCount])
+  const format = useWorkbenchFormats()
   function changePage(name: Page, run?: string) {
     const next = new URL(location.href)
     if (name !== 'progress') next.searchParams.set('screen', name)
@@ -124,13 +140,16 @@ function WorkbenchSession(props: WorkbenchProps) {
     <button type="button" class="wb-theme" title={themeLabel}
       aria-label={themeLabel} onClick={changeTheme}><Icon name="theme" /></button>
     <nav class="wb-workbench-nav" aria-label={t('plan.switchView')}>
-      {pages.map(([name, icon, label]) => <button key={name} type="button" ref={page === name ? activeButton : undefined} aria-pressed={page === name}
-        title={t(label)} aria-label={t(label)} onClick={() => {
-          if (name !== page) changePage(name)
-        }}><Icon name={icon} size={15} />{t(label)}</button>)}
+      {pages.map(([name, icon, label]) => {
+        const count = name === 'plan' ? askCount : 0
+        const full = count ? `${t(label)} · ${t('plan.askCount', { count: format.count(count) })}` : t(label)
+        return <button key={name} type="button" ref={page === name ? activeButton : undefined} aria-pressed={page === name}
+          title={full} aria-label={full} onClick={() => {
+            if (name !== page) changePage(name)
+          }}><Icon name={icon} size={15} />{t(label)}{!!count && <span class="wb-badge" aria-hidden="true">{format.count(count)}</span>}</button>
+      })}
     </nav>
   </div>
-  const format = useWorkbenchFormats()
   const { model, settings, open, visible, series, start, end } = frame
   const closed = model.closed.between(start, end)
   const all = series.between(-Infinity, Infinity)
@@ -350,6 +369,11 @@ function WorkbenchSession(props: WorkbenchProps) {
           }}>
           <span><Icon name="issues" size={13} />{t('workbench.issues')}</span><strong>{t('workbench.issueCount', { count: format.count(issues.length) })}</strong>
         </button>
+        {!!askCount && <button type="button" class="wb-kpi wb-ask-kpi" data-tone="blocked"
+          title={t('plan.askCount', { count: format.count(askCount) })} aria-label={t('plan.askCount', { count: format.count(askCount) })}
+          onClick={() => { focusAsks.current = true; changePage('plan') }}>
+          <span><Icon name="plan" size={13} />{t('plan.askShort')}</span><strong>{t('workbench.issueCount', { count: format.count(askCount) })}</strong>
+        </button>}
       </div>}
       {!Screen && layoutMenu}
       {page === 'schedule' && <div class="wb-toolbar" ref={setToolbar} />}

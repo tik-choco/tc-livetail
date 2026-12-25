@@ -57,6 +57,25 @@ export function planDemoEvents(now: number): Event[] {
     { id: 'notes-audit', epic: '', repo: 'example/notes', title: '検索結果が空になる条件を整理する', taskKind: 'investigate',
       goal: '再現する検索語とフィルターの組み合わせを特定する。', done: '条件と再現手順を記録する。', state: 'todo', run: '', error: '' },
   ]
+  const asked = { epic: '', taskKind: 'implement', state: 'todo', run: '', error: '' }
+  const waiting = [
+    { ...asked, id: 'ask-publish', repo: 'example/screen-share', title: '判断待ち: 試用ページを公開する',
+      goal: '試用の申し込みを受け付けられるようにする。', done: '公開ページから申し込みが届くことを確認する。',
+      ask: { category: 'publish', reason: '公開すると、誰でもページを見られるようになります。' } },
+    { ...asked, id: 'ask-owner', repo: 'example/notes', title: '判断待ち: 検索の改善方法を選ぶ',
+      goal: '結果のない検索を減らす。', done: '選んだ方法で改善し、前後を比較する。',
+      ask: { category: 'owner', reason: '2 つの方法があり、手間と効果が違います。', options: [
+        { label: '表記ゆれを直す', text: '表記ゆれの吸収から進めてください。' },
+        { label: '候補を出す', text: '検索語の候補表示から進めてください。' },
+      ] } },
+    { ...asked, id: 'review-player', repo: 'example/screen-share', title: '再生画面の読み込み表示を直す',
+      goal: '読み込み中であることが分かるようにする。', done: '遅い回線で表示を確認する。', state: 'review', run: 'demo-1',
+      error: '実機での確認がまだです。',
+      evaluation: { evidence: 'テストは通りましたが、実機の記録がありません。', met: false, remaining: [], run: 'demo-1' } },
+    { ...asked, id: 'done-docs', repo: 'example/notes', title: '検索の使い方を文書にする',
+      goal: '初めての人が検索できるようにする。', done: '手順を README に書く。', state: 'done',
+      evaluation: { evidence: 'README に手順が追加されています。', met: true, remaining: [], run: '' } },
+  ]
   const discussion = { kind: 'chat', at, state: 'ready', auto: false, draft: false, ops: [] }
   return [
     ...goals.map(([id, title, krs]) => add({ kind: 'objective', id, title, krs })),
@@ -65,7 +84,7 @@ export function planDemoEvents(now: number): Event[] {
       tasks: ({ templates: ['demo-4', 'demo-9'], handoff: ['demo-6'], latency: ['demo-0', 'demo-16'],
         index: ['demo-7'], queries: ['demo-2'] } as Record<string, string[]>)[id] ?? [],
     })),
-    ...tasks.map((task) => add({ kind: 'task', ...task })),
+    ...[...tasks, ...waiting].map((task) => add({ kind: 'task', ...task })),
     add({
       ...discussion, id: 'talk-1', thread: 'mobile-talk', objective: 'mobile', text: '画面共有の再生が遅い原因を切り分けたい。\nまず、どこから測るとよさそう？',
       reply: '共有リンクを開いてから**最初のフレームが出るまで**を測ると、端末間で比較できます。\n\nまず Wi-Fi とモバイル回線でそれぞれ測り、次の 2 つを分けましょう。\n\n1. 接続が確立するまでの時間\n2. そこから映像が表示されるまでの時間\n\n計測点は `src/player/metrics.ts` にまとまっています。',
@@ -109,6 +128,6 @@ export function planDemoEvents(now: number): Event[] {
       ops: [{ op: 'editKr', id: 'start', objective: 'mobile', source: '同一回線での初回表示時間の中央値' }],
     }),
     add({ kind: 'index', objectives: goals.map(([id]) => id), epics: roadmap.map(([id]) => id),
-      chats: ['talk-1', 'talk-2', 'proposal-1', 'proposal-2', 'pending-1', 'measure'], tasks: tasks.map(({ id }) => id) }),
+      chats: ['talk-1', 'talk-2', 'proposal-1', 'proposal-2', 'pending-1', 'measure'], tasks: [...tasks, ...waiting].map(({ id }) => id), answers: true }),
   ]
 }

@@ -34,10 +34,11 @@ function receipt(plan: Plan, command: PlanCommand) {
       if (op === 'removeThread') {
         return !!current.index && current.index.rev > indexRev && threadIds.every((id) => !current.index!.chats.includes(id))
       }
+      if (op === 'answerTask' && current.index && current.index.rev > indexRev && !current.index.tasks?.includes(id)) return true
       const item = current[group].find((item) => item.id === subject && item.rev > rev)
       if (!item) return false
       switch (command.op) {
-        case 'addObjective': case 'addEpic': case 'addTask': case 'ask': return true
+        case 'addObjective': case 'addEpic': case 'addTask': case 'ask': case 'answerTask': return true
         case 'apply': return item.kind === 'chat' && item.state === 'applied'
         case 'dismiss': return item.kind === 'chat' && item.state === 'dismissed'
         case 'addKr': return item.kind === 'objective' && item.krs.some((kr) => kr.id === id)
@@ -111,6 +112,7 @@ export function usePlanActions(plan: Plan, { access, send, attachments }: PlanTr
     }
     if (op === 'startTask' && !plan.tasks.some((task) => task.id === command.id && task.state === 'todo')) return false
     if ((op === 'editTask' || op === 'removeTask') && !plan.tasks.some((task) => task.id === command.id && task.state !== 'starting')) return false
+    if (op === 'answerTask' && (!plan.index?.answers || !plan.tasks.some((task) => task.id === command.id && task.ask))) return false
     if (op === 'apply' || op === 'dismiss') {
       const chat = plan.chats.find((chat) => chat.id === command.id)
       if (!chat || chat.state !== 'ready' || (chat.thread && (!plan.index?.tasks || !chat.draft))) return false
