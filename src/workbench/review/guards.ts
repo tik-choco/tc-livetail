@@ -17,3 +17,5 @@ export function distinct(value: unknown, limit: number, valid: (item: unknown) =
   return list(value, limit, item => typeof item === 'string' && valid(item)) && new Set(value).size === value.length
 }
 export const revision = (value: unknown) => uint(value) && value > 0
+export const repository = (value: unknown): value is string => typeof value === 'string'
+  && /^[a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(value)

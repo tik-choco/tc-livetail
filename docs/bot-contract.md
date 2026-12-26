@@ -1,6 +1,6 @@
-# Review, organization and schedule records v1
+# Review, organization, schedule and attention records v1
 
-These optional JSONL snapshots extend the existing [Livetail stream and inbox](protocol.md). The Go bot owns state. Keep the existing CLI inputs and add `review,org,schedule` to the comma-separated `--fields` allowlist, retaining `at,type` and all existing event, usage, quota, activity and plan fields. Emit into a tailed file or add a repeated `--file`. Keep routing fields such as `task` and `repo` inside the snapshot to avoid creating task events.
+These optional JSONL snapshots extend the existing [Livetail stream and inbox](protocol.md). The Go bot owns state. Keep the existing CLI inputs and add `review,org,schedule,attention` to the comma-separated `--fields` allowlist when using field filtering, retaining `at,type` and all existing event, usage, quota, activity and plan fields. Emit into a tailed file or add a repeated `--file`. Keep routing fields such as `task` and `repo` inside the snapshot to avoid creating task events.
 
 Use RFC 3339 UTC `at`. Emit complete snapshots at startup, periodically for replay and after handling commands. Each line including its envelope fits 7,900 UTF-8 bytes. Keep the CLI string limit at 8,192. Omit optional data to fit, never split a snapshot. Use a persistent, strictly increasing positive safe integer `rev` per repository for review and globally for org and schedule. Replays of a revision must be identical. The browser uses the highest valid revision in loaded history.
 
@@ -123,6 +123,31 @@ To fit the line limit, omit proposal events first, then project `runs` and `last
 - Run a skipped local time at a daylight saving change at the first valid time after it, and a repeated one once.
 - Stop the run when review or tests fail and never continue to a merge. Publish each run as an ordinary task with its own ID and the usual events, and end a stopped one with `failure`. It then appears among the dashboard's issues.
 - Build proposals from the bot's own task history of the last 14 days. Initial rules, to be tuned: the same E2E failed at least 3 times, suggest a daily fix; the same file was fixed at least 8 times, suggest a weekly refactor; 14 consecutive scheduled runs without changes, suggest stopping; reviews waited at least 6 hours on average, suggest a more frequent PR job. For the last case use the ID of the existing PR job.
+
+## Attention
+
+Append one event per line to `data/attention.jsonl` and include `--file data/attention.jsonl` alongside the existing inputs. The event has `type: "attention"` with its payload under `attention`. The dashboard also reads the same records from an already tailed file. The CLI forwards them through the existing stream based on the configured files and fields.
+
+```jsonl
+{"at":"2026-12-24T03:30:00Z","type":"attention","attention":{"kind":"index","rev":12,"items":["npm-release"],"bot":{"state":"paused","reason":"Waiting for npm approval","until":"2026-12-24T04:30:00Z"},"answers":true}}
+{"at":"2026-12-24T03:30:00Z","type":"attention","attention":{"kind":"item","rev":12,"id":"npm-release","action":"npm","repo":"example/site","title":"Approve the npm release","why":"The package registry needs an account owner to approve publication.","steps":["Open the approval page and approve the pending release."],"url":"https://example.com/approvals","blocks":["Publish the package"],"since":"2026-12-24T03:00:00Z","auto":true}}
+```
+
+- `index.items` is the ordered list of distinct active item IDs. Use persistent, increasing positive safe integer revisions for the index and for each item ID independently. The browser keeps the highest valid revision of each and displays only items named by the index with a valid item record. Item and index revisions need not match. A malformed line leaves other records in effect. Without a valid index the dashboard uses its legacy view. Emit the active item records and index together at startup and periodically so bounded history can recover both.
+- `bot.state` is `running`, `idle` or `paused`. `reason` (up to 200 units) and the RFC 3339 `until` estimate are optional. The paused status displays the supplied reason as written. `answers` is a required boolean. Set it to `true` once the inbox handler accepts the commands below.
+- Item `id` matches `[A-Za-z0-9_-]{1,64}`. Use a stable ID for an outstanding action. `action` is `npm`, `login`, `setting`, `device` or `other`. `repo` follows the `owner/name` rule in Review. `title` is up to 160 units, `why` up to 300, and `steps` holds up to six strings of 200 units each. `reason`, `why` and each step may include newlines and tabs. Contents are plain text.
+- Optional `url` is an absolute HTTPS URL, up to 2,048 units before and after browser serialization, without credentials, whitespace or backslashes. Use a trusted destination. Optional `blocks` holds up to five titles of 160 units each. `since` is RFC 3339. `auto: true` means the bot will check completion on its own and remove the ID from the index once confirmed.
+
+### Attention commands
+
+```jsonl
+{"tcAttention":1,"op":"done","id":"npm-release"}
+{"tcAttention":1,"op":"dismiss","id":"npm-release"}
+```
+
+Send one plain inbox `text` string of at most 500 characters using the same transport as `tcPlan`. The body `id` is the item ID, as in `tcPlan`'s `answerTask`. The transport supplies the separate inbox entry ID. Dispatch the `tcAttention` discriminator before chat, validate the command, authorize the authenticated sender for the active item and its repository, and deduplicate by sender and inbox ID. The browser confirms `dismiss` before submitting it.
+
+An inbox acknowledgment confirms delivery. The browser keeps the item until the bot removes its ID from a newer index. If the item still needs attention after handling a command, emit it again with a higher item revision so the UI can accept another response. Keep the index authoritative for automatic completion as well.
 
 ## Commands and confirmation
 

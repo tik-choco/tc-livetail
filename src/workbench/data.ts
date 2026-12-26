@@ -226,7 +226,7 @@ export function workbenchData({ model, settings, open, visible }: Pick<Workbench
   const latest: TimedEvent[] = []
   for (const row of visible) {
     const type = eventType(row, settings)
-    if (activityType(row.event.data.type) || ['host', 'quota', 'plan'].includes(text(row.event.data.type) ?? '')) continue
+    if (activityType(row.event.data.type) || ['host', 'quota', 'plan', 'attention'].includes(text(row.event.data.type) ?? '')) continue
     latest.push(row)
     const entity = model.entityForEvent(row.event)
     const usage = isUsage(row, settings)

@@ -7,6 +7,8 @@ import type { Event } from '../protocol'
 import { eventTime, settingsFrom, timeWindows, type Settings } from '../view'
 import { planDemoEvents } from '../workbench/planDemo'
 import { emptyPlan, PlanStore } from '../workbench/plan'
+import { AttentionStore, emptyAttention } from '../workbench/attention/record'
+import { attentionDemoEvents } from '../workbench/attention/demo'
 import { ActivityStore, activityType } from '../workbench/activity'
 import { errorKey, UiError, type Key } from '../lib/i18n/errors'
 
@@ -62,6 +64,9 @@ export function useEvents(demo: boolean) {
   const [initialPlan] = useState(() => new PlanStore())
   const plan = useRef(initialPlan)
   const [planSnapshot, setPlanSnapshot] = useState(emptyPlan)
+  const [initialAttention] = useState(() => new AttentionStore())
+  const attention = useRef(initialAttention)
+  const [attentionSnapshot, setAttentionSnapshot] = useState(emptyAttention)
   const [planSession, setPlanSession] = useState(0)
   const [open, setOpen] = useState<readonly Entity[]>([])
   const [notice, setNotice] = useState<Notice>()
@@ -87,6 +92,7 @@ export function useEvents(demo: boolean) {
     buffer.current = []
     timer.current = undefined
     setPlanSnapshot(plan.current.snapshot)
+    setAttentionSnapshot(attention.current.snapshot)
     const current = log.current
     if (current.rows.length + recent.length > maxEvents) {
       // Trim a block at the cap so steady streams do not rebuild on each eviction.
@@ -111,6 +117,7 @@ export function useEvents(demo: boolean) {
 
   const append = useCallback((batch: Event[], replayDone = false) => {
     plan.current.append(batch)
+    attention.current.append(batch)
     activity.current.append(batch)
     for (const event of batch) {
       if (!activityType(event.data.type)) buffer.current.push(event)
@@ -147,8 +154,10 @@ export function useEvents(demo: boolean) {
     clearBuffer()
     log.current = new EventLog(settingsFrom({}))
     plan.current = new PlanStore()
+    attention.current = new AttentionStore()
     activity.current = new ActivityStore()
     setPlanSnapshot(emptyPlan)
+    setAttentionSnapshot(emptyAttention)
     setPlanSession((session) => session + 1)
     setOpen([...log.current.model.open])
     setNotice(undefined)
@@ -162,6 +171,7 @@ export function useEvents(demo: boolean) {
       activity.current = new ActivityStore()
       clearBuffer()
       setPlanSnapshot(plan.current.snapshot)
+      setAttentionSnapshot(attention.current.snapshot)
       setNotice({ key: 'status.historyGap' })
     }
     if (replaying) {
@@ -187,9 +197,12 @@ export function useEvents(demo: boolean) {
     // A blank or wholly invalid file must not replace the current log.
     if (!parsed.events.length) throw new UiError('demo.fileOpenFailed')
     plan.current = new PlanStore()
+    attention.current = new AttentionStore()
     activity.current = new ActivityStore()
     plan.current.append(parsed.events)
     setPlanSnapshot(plan.current.snapshot)
+    attention.current.append(parsed.events)
+    setAttentionSnapshot(attention.current.snapshot)
     setPlanSession((session) => session + 1)
     activity.current.append(parsed.events)
     const rows = parsed.events.filter(({ data }) => !activityType(data.type)).slice(-maxEvents)
@@ -206,7 +219,7 @@ export function useEvents(demo: boolean) {
   useEffect(() => {
     if (!demo) return
     const now = Date.now()
-    displayDemo({ events: [...workbenchDemoEvents(now), ...planDemoEvents(now)], skipped: 0 }, '', true, now)
+    displayDemo({ events: [...workbenchDemoEvents(now), ...planDemoEvents(now), ...attentionDemoEvents(now)], skipped: 0 }, '', true, now)
     return cancelInput
   }, [demo, displayDemo, cancelInput])
 
@@ -245,6 +258,6 @@ export function useEvents(demo: boolean) {
   }
   return {
     frame: { activity: activity.current, start, end, visible: series.between(start, end), series, model, settings, open },
-    plan: planSnapshot, planSession, windowMs, setWindowMs, hasEvents, notice, replayCount, loadFile, reset, append, appendHistory, updateView, finishReplay,
+    plan: planSnapshot, attention: attentionSnapshot, planSession, windowMs, setWindowMs, hasEvents, notice, replayCount, loadFile, reset, append, appendHistory, updateView, finishReplay,
   }
 }

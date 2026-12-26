@@ -1,5 +1,5 @@
 import { runId } from '../plan'
-import { distinct, label, list, object, revision, uint } from './guards'
+import { distinct, label, list, object, repository, revision, uint } from './guards'
 
 export function previewUrl(value: unknown) {
   if (!label(value, 2048) || !/^https?:\/\/[^/\\\s]/i.test(value) || /[\\\s]/.test(value)) return
@@ -31,9 +31,6 @@ export async function reachable(url: string, signal: AbortSignal) {
     return local || response.status !== 404
   } catch { return !local }
 }
-
-const repository = (value: unknown): value is string => typeof value === 'string'
-  && /^[a-z\d][a-z\d-]{0,38}\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(value)
 
 export function pagesUrl(repo: string) {
   if (!repository(repo)) return

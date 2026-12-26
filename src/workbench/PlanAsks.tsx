@@ -67,7 +67,7 @@ function AskCard({ task, answerable, disabled, waiting, choose }: {
 }
 
 export function PlanAsks({ active, plan, actions, demo, pane }: {
-  pane: Pane
+  pane?: Pane
   active: boolean; plan: Plan; actions: PlanActions; demo: boolean
 }) {
   const t = useT()
@@ -79,7 +79,7 @@ export function PlanAsks({ active, plan, actions, demo, pane }: {
   const locked = (id: string) => (!!actions.reason && !demo) || actions.sending || waiting(id)
   // A confirmation only stands while the question it was opened for is unchanged.
   const target = tasks.find(({ id, ask }) => id === pending?.command.id && JSON.stringify(ask) === pending?.asked)
-  return <PanelCard pane={pane} id="plan-asks" icon="issues" title={t('plan.asks')} className="plan-asks">
+  const content = <>
     {answerable && actions.reason && <p class="plan-muted">{t(actions.reason)}</p>}
     {actions.error && <p class="plan-error" role="status">{t(actions.error)}</p>}
     <div class="plan-ask-list">
@@ -90,7 +90,7 @@ export function PlanAsks({ active, plan, actions, demo, pane }: {
           } else void actions.submit(command)
         }} />)}
     </div>
-    <Dialog id="plan-answer" className="plan-confirm" open={active && !!target} title={t('plan.askConfirm')}
+    <Dialog id={pane ? 'plan-answer' : 'attention-plan-answer'} className="plan-confirm" open={active && !!target} title={t('plan.askConfirm')}
       close={() => setPending(undefined)}>
       {target && pending && <>
         <strong>{askTitle(target.title)}</strong>
@@ -107,5 +107,10 @@ export function PlanAsks({ active, plan, actions, demo, pane }: {
         </div>
       </>}
     </Dialog>
-  </PanelCard>
+  </>
+  return pane ? <PanelCard pane={pane} id="plan-asks" icon="issues" title={t('plan.asks')} className="plan-asks">{content}</PanelCard>
+    : <section class="plan-asks" aria-labelledby="attention-asks-title">
+      <h2 id="attention-asks-title">{t('plan.asks')}</h2>
+      {content}
+    </section>
 }

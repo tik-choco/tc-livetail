@@ -164,7 +164,7 @@ export function App({ shared }: { shared?: Promise<SharedView> } = {}) {
       <Workbench frame={events.frame} history={activityHistory} theme={theme} themeMode={mode} changeTheme={cycle}
         controls={controls} connect={offerConnection ? openConnection : undefined} notice={showNotice ? notices : undefined}
         requests={{ ...requestHistory, connected, replaying: events.replayCount !== undefined, attachments: live.attachments, access: requestAccess(demo, live.shared, live.canRequest), session: live.requestSession }}
-        plan={events.plan} planSession={events.planSession} planPreview={demo && sample}
+        plan={events.plan} attention={events.attention} planSession={events.planSession} planPreview={demo && sample}
         planTransport={{ access: requestAccess(demo, live.shared, live.canRequest), send: live.request, attachments: live.attachments }} />
     </main>
     <PairDialog open={pairOpen} status={status} live={live} close={() => {

@@ -1,0 +1,75 @@
+.workbench .attention-summary {
+  flex: 0 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--tv-bd);
+  border-radius: 8px;
+  background: var(--c8);
+}
+.attention-summary [role="status"] { min-width: 0; }
+.workbench .attention-summary button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  text-align: start;
+  color: var(--wb-accent);
+  font-weight: 600;
+  border-color: currentColor;
+}
+.attention-summary .attention-bot {
+  min-width: 0;
+  margin: 0;
+  color: var(--tv-mu);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workbench .attention-view {
+  --plan-panel: var(--c8);
+  --plan-border: var(--tv-bd);
+  --plan-input: var(--tv-bg);
+  grid-area: area;
+  width: min(100%, 1050px);
+  justify-self: center;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 24px);
+  overflow-wrap: anywhere;
+}
+.attention-view :is(.attention-items, .plan-asks) { display: grid; gap: 8px; margin-top: 16px; }
+.attention-view h1 { width: fit-content; font-size: 20px; }
+.attention-view h2 { font-size: 15px; }
+.attention-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.attention-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--tv-bd);
+  border-radius: 8px;
+  background: var(--tv-bg);
+}
+.attention-item header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+.attention-item h3 { font-size: 14px; }
+.attention-item h4 { font-size: 12px; margin: 0 0 4px; }
+.attention-kind { font-size: 11px; padding: 1px 6px; border: 1px solid var(--tv-bd); border-radius: 5px; }
+.attention-item a { justify-self: start; text-decoration: underline; }
+.attention-view .attention-steps { padding-inline-start: 2em; list-style: decimal; }
+.attention-view .attention-blocks { padding-inline-start: 2em; list-style: disc; }
+.attention-item li + li { margin-top: 4px; }
+.attention-steps code { white-space: pre-wrap; user-select: text; }
+.attention-text { white-space: pre-wrap; }
+.attention-muted { color: var(--tv-mu); font-size: 12px; }
+.attention-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.attention-actions button { min-height: 36px; }
+@media (max-width: 850px), (max-height: 520px) {
+  .workbench .attention-view { grid-area: panel; }
+  .workbench[data-screen="attention"] .attention-summary { flex-basis: calc(100% - 50px); }
+}

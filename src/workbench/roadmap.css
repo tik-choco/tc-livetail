@@ -35,21 +35,21 @@
 .roadmap [data-color="2"] { --plan-color: var(--plan-amber); --plan-ink: var(--plan-amber-ink); }
 .roadmap [data-color="3"] { --plan-color: var(--plan-green); --plan-ink: var(--plan-green-ink); }
 .workbench.roadmap .wb-card { background: var(--plan-panel); border-color: var(--plan-border); }
-.roadmap .plan-header, .roadmap .plan-row-actions, .roadmap .plan-title-form {
+.roadmap .plan-header, :is(.roadmap, .attention-view) .plan-row-actions, .roadmap .plan-title-form {
   display: flex; gap: 8px; align-items: center;
 }
 .workbench .plan-header { grid-area: header; flex-wrap: wrap; justify-content: flex-end; min-height: 42px; }
 .workbench .plan-header > .wb-menu + .wb-controls { margin-left: 0; }
 .roadmap .plan-header-status { margin-right: auto; min-width: 0; }
 .roadmap .plan-notices { color: var(--tv-mu); font-size: 12px; flex-basis: 100%; }
-.roadmap .plan-muted { color: var(--tv-mu); font-size: 12px; }
-.roadmap .plan-error { color: var(--st-blocked); font-size: 12px; overflow-wrap: anywhere; }
+:is(.roadmap, .attention-view) .plan-muted { color: var(--tv-mu); font-size: 12px; }
+:is(.roadmap, .attention-view) .plan-error { color: var(--st-blocked); font-size: 12px; overflow-wrap: anywhere; }
 .roadmap :is(input:not([type="checkbox"]), select) {
   min-width: 0; min-height: 36px; padding: 0 10px; background: var(--plan-input); border-color: var(--c28);
 }
 .roadmap fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; margin: 0; min-inline-size: 0; }
-.workbench.roadmap .plan-primary { background: var(--wb-accent); color: var(--wb-accent-ink); border-color: transparent; }
-.workbench.roadmap .plan-primary:enabled:hover { background: color-mix(in srgb, var(--wb-accent) 82%, var(--tv-fg)); }
+:is(.workbench.roadmap, .workbench .attention-view) .plan-primary { background: var(--wb-accent); color: var(--wb-accent-ink); border-color: transparent; }
+:is(.workbench.roadmap, .workbench .attention-view) .plan-primary:enabled:hover { background: color-mix(in srgb, var(--wb-accent) 82%, var(--tv-fg)); }
 .roadmap .plan-timeline {
   --track-offset: 0;
   display: grid; grid-template-columns: min(260px, 22%) repeat(4, minmax(0, 1fr)); gap: 6px 8px; align-items: center;
@@ -164,7 +164,7 @@
 .roadmap .plan-proposal strong { color: var(--plan-amber-ink); font-weight: 500; }
 .roadmap .plan-proposal .plan-row-actions { margin-top: 6px; }
 .roadmap .plan-proposal h3 { margin-bottom: 4px; font-size: 13px; }
-.roadmap .plan-confirm p { overflow-wrap: anywhere; margin: 8px 0; }
+:is(.roadmap, .attention-view) .plan-confirm p { overflow-wrap: anywhere; margin: 8px 0; }
 @container (max-width: 560px) {
   .roadmap .plan-timeline { --track-offset: 1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
   .roadmap .plan-epic-form select[name="objective"] { max-width: 100%; flex-basis: 100%; }
@@ -205,30 +205,30 @@
   display: grid; align-content: start; gap: 8px; background: var(--plan-panel); padding: 12px;
   border: 1px solid var(--plan-border); border-radius: 8px; overflow-wrap: anywhere;
 }
-.roadmap .plan-task-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
-.roadmap .plan-task-state {
+:is(.roadmap, .attention-view) .plan-task-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+:is(.roadmap, .attention-view) .plan-task-state {
   flex: none; font-size: 11px; color: var(--tv-mu); padding: 1px 6px; border: 1px solid var(--c28); border-radius: 5px;
 }
 .roadmap .plan-task-state[data-state="starting"] { color: var(--plan-amber-ink); }
 .roadmap .plan-task-state[data-state="started"] { color: var(--plan-green-ink); }
 .roadmap .plan-task-state[data-state="error"] { color: var(--st-blocked); }
 .roadmap .plan-run-state { font-size: 12px; }
-.roadmap :is(.plan-task, .plan-confirm, .plan-objective) .plan-row-actions { flex-wrap: wrap; }
+:is(.roadmap, .attention-view) :is(.plan-task, .plan-confirm, .plan-objective) .plan-row-actions { flex-wrap: wrap; }
 .roadmap .plan-task .plan-row-actions button { min-height: 30px; }
-.roadmap .plan-task-facts { display: grid; gap: 5px; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-.roadmap .plan-task-facts > div { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 8px; }
-.roadmap .plan-task-facts dt { color: var(--tv-mu); }
-.roadmap .plan-task-facts dd { margin: 0; white-space: pre-wrap; }
+:is(.roadmap, .attention-view) .plan-task-facts { display: grid; gap: 5px; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+:is(.roadmap, .attention-view) .plan-task-facts > div { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 8px; }
+:is(.roadmap, .attention-view) .plan-task-facts dt { color: var(--tv-mu); }
+:is(.roadmap, .attention-view) .plan-task-facts dd { margin: 0; white-space: pre-wrap; }
 .roadmap .plan-task-editor fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 8px 0; }
 .roadmap .plan-task-editor label { display: grid; gap: 4px; min-width: 0; font-size: 12px; }
 .roadmap .plan-task-editor label:has(textarea) { grid-column: 1 / -1; }
-.roadmap textarea {
+:is(.roadmap, .attention-view) textarea {
   width: 100%; min-width: 0; min-height: 48px; padding: 8px 10px; background: var(--plan-input); color: var(--tv-fg);
   border: 1px solid var(--c28); border-radius: 8px; font: inherit; resize: vertical;
 }
 .roadmap .plan-task-preview .plan-task-facts { margin: 12px 0; }
-.roadmap .plan-confirm { background: var(--plan-panel); color: var(--tv-fg); border-color: var(--c28); }
-.roadmap .plan-confirm::backdrop { background: #080b1266; }
+:is(.roadmap, .attention-view) .plan-confirm { background: var(--plan-panel); color: var(--tv-fg); border-color: var(--c28); }
+:is(.roadmap, .attention-view) .plan-confirm::backdrop { background: #080b1266; }
 
 .roadmap .talk-header { border-bottom: 1px solid var(--plan-border); padding: 10px 16px; display: grid; gap: 10px; }
 .roadmap .talk-heading { display: flex; align-items: center; gap: 8px; }
@@ -315,7 +315,7 @@
   .roadmap .plan-discussion .plan-chat-entry { margin-bottom: 8px; }
   .roadmap .plan-discussion :is(.plan-question, .plan-answer) { padding-block: 8px; }
   .roadmap .plan-discussion .plan-message + .plan-message { margin-top: 4px; }
-  .roadmap .plan-task-facts > div { grid-template-columns: 6em minmax(0, 1fr); }
+  :is(.roadmap, .attention-view) .plan-task-facts > div { grid-template-columns: 6em minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .roadmap .talk-input textarea { font-size: 16px; }
@@ -337,16 +337,16 @@
   background: var(--st-blocked); color: var(--tv-bg); }
 .workbench.roadmap .plan-asks { border-color: var(--st-blocked); }
 .roadmap .plan-asks .wb-panel-body { display: grid; align-content: start; gap: 8px; }
-.roadmap .plan-ask-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-.roadmap .plan-ask { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--plan-border); border-radius: 8px; overflow-wrap: anywhere; }
-.roadmap .plan-ask h3 { font-size: 13px; }
-.roadmap .plan-ask .plan-row-actions { flex-wrap: wrap; }
-.roadmap .plan-ask button:not(.plan-fold-toggle) { min-height: 36px; max-width: 100%; }
-.roadmap .plan-ask-note { display: grid; gap: 4px; font-size: 11px; color: var(--tv-mu); }
-.roadmap .plan-fold { display: block; white-space: pre-wrap; }
-.roadmap .plan-fold[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.roadmap .plan-fold-toggle { border: 0; padding: 2px 0; background: transparent; color: var(--tv-mu); text-decoration: underline; font-size: 11px; }
-.roadmap .plan-ask-answer, .roadmap .plan-evidence p { white-space: pre-wrap; }
+:is(.roadmap, .attention-view) .plan-ask-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
+:is(.roadmap, .attention-view) .plan-ask { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--plan-border); border-radius: 8px; overflow-wrap: anywhere; }
+:is(.roadmap, .attention-view) .plan-ask h3 { font-size: 13px; }
+:is(.roadmap, .attention-view) .plan-ask .plan-row-actions { flex-wrap: wrap; }
+:is(.roadmap, .attention-view) .plan-ask button:not(.plan-fold-toggle) { min-height: 36px; max-width: 100%; }
+:is(.roadmap, .attention-view) .plan-ask-note { display: grid; gap: 4px; font-size: 11px; color: var(--tv-mu); }
+:is(.roadmap, .attention-view) .plan-fold { display: block; white-space: pre-wrap; }
+:is(.roadmap, .attention-view) .plan-fold[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+:is(.roadmap, .attention-view) .plan-fold-toggle { border: 0; padding: 2px 0; background: transparent; color: var(--tv-mu); text-decoration: underline; font-size: 11px; }
+:is(.roadmap, .attention-view) .plan-ask-answer, .roadmap .plan-evidence p { white-space: pre-wrap; }
 .roadmap :is(.plan-task-done, .plan-evidence) summary { cursor: pointer; font-size: 12px; color: var(--tv-mu); }
 .roadmap .plan-task-done { margin-top: 8px; }
 .roadmap .plan-task-done summary { min-height: 36px; align-content: center; }

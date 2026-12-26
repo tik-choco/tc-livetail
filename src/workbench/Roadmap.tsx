@@ -19,8 +19,8 @@ const colors = [1, 2, 3, 2, 1, 3]
 
 export const planSource: LayoutSource = { key: 'tc-livetail.plan.layout', ids: planPanelIds, initial: () => planLayout }
 
-export function Roadmap({ active, theme, controls, notice, layout, plan, actions, preview, runFor, showRun }: {
-  active: boolean; theme: Theme; controls: ComponentChildren; notice?: ComponentChildren; layout: PanelLayoutState
+export function Roadmap({ active, theme, controls, notice, attention, layout, plan, actions, preview, runFor, showRun }: {
+  active: boolean; theme: Theme; controls: ComponentChildren; notice?: ComponentChildren; attention?: ComponentChildren; layout: PanelLayoutState
   plan: Plan; actions: PlanActions; preview?: boolean
   runFor: (id: string) => Task | undefined; showRun: (id: string) => void
 }) {
@@ -131,6 +131,7 @@ export function Roadmap({ active, theme, controls, notice, layout, plan, actions
         </button>}
       </div>
       {notice && <div class="plan-notices">{notice}</div>}
+      {attention}
     </header>
     <PlanAsks pane={panes.asks} active={active} plan={plan} actions={actions} demo={demo} />
     <PanelCard pane={panes.roadmap} icon="calendar" title={labels.roadmap} className="plan-roadmap">

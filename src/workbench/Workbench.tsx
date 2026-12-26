@@ -25,6 +25,9 @@ import { activeModels, Telemetry } from './Telemetry'
 import { planSource, Roadmap } from './Roadmap'
 import { emptyPlan, type Plan } from './plan'
 import { usePlanActions, type PlanTransport } from './usePlanActions'
+import { AttentionList, AttentionSummary } from './attention/Attention'
+import { useAttentionActions } from './attention/actions'
+import { emptyAttention, type Attention } from './attention/record'
 import './workbench.css'
 
 type WorkbenchProps = {
@@ -38,6 +41,7 @@ type WorkbenchProps = {
   notice?: ComponentChildren
   requests: RequestProps
   plan?: Plan
+  attention?: Attention
   planTransport?: PlanTransport
   planSession?: number
   planPreview?: boolean
@@ -49,7 +53,7 @@ const pages = [
   ['review', 'eye', 'workbench.reviewView'], ['org', 'orgTree', 'workbench.orgView'],
   ['schedule', 'schedule', 'workbench.scheduleView'],
 ] as const
-type Page = typeof pages[number][0]
+type Page = typeof pages[number][0] | 'attention'
 const screens = import.meta.glob<Record<string, ComponentType<ScreenProps>>>(['./review/Review.tsx', './org/Org.tsx', './schedule/Schedule.tsx'])
 function ScreenUnavailable() {
   const t = useT()
@@ -74,13 +78,16 @@ export function Workbench(props: WorkbenchProps) {
 }
 
 function WorkbenchSession(props: WorkbenchProps) {
-  const { frame, history, requests, connect, theme, changeTheme, notice, plan = emptyPlan, planTransport, planPreview } = props
+  const { frame, history, requests, connect, theme, changeTheme, notice, plan = emptyPlan, planTransport, planPreview,
+    attention = emptyAttention } = props
   const t = useT()
   const { locale } = useLocale()
-  const [page, setPage] = useState<Page>(() => {
+  const [selectedPage, setPage] = useState<Page>(() => {
     const screen = new URLSearchParams(location.search).get('screen')
-    return pages.find(([name]) => name === screen)?.[0] ?? 'progress'
+    return screen === 'attention' ? screen : pages.find(([name]) => name === screen)?.[0] ?? 'progress'
   })
+  const page = selectedPage === 'attention' && !attention.index ? 'progress' : selectedPage
+  const reviewingAttention = page === 'attention'
   const [selectedRun, setSelectedRun] = useState<string>()
   const planning = page === 'plan'
   const Screen = page === 'org' ? Org : page === 'review' ? Review : page === 'schedule' ? Schedule : undefined
@@ -95,7 +102,9 @@ function WorkbenchSession(props: WorkbenchProps) {
   const chatFloats = useRef(!chatDocked)
   useLayoutEffect(() => { chatFloats.current = !chatDocked })
   const [panel, setPanel] = useState<typeof panels[number][0]>('center')
-  const actions = usePlanActions(plan, planTransport ?? { access: 'unavailable', send: requests.send })
+  const transport = planTransport ?? { access: 'unavailable' as const, send: requests.send }
+  const actions = usePlanActions(plan, transport)
+  const attentionActions = useAttentionActions(attention, transport)
   const [reviewRepo, setReviewRepo] = useState<string>()
   const changedPage = useRef(false)
   const activeButton = useRef<HTMLButtonElement>(null)
@@ -105,9 +114,11 @@ function WorkbenchSession(props: WorkbenchProps) {
       focusAsks.current = false
       const list = document.getElementById('plan-asks')
       list?.focus({ preventScroll: true })
-    } else if (changedPage.current) activeButton.current?.focus({ preventScroll: true })
+    } else if (page === 'attention') document.getElementById('attention-title')?.focus({ preventScroll: true })
+    else if (changedPage.current) activeButton.current?.focus({ preventScroll: true })
   }, [page])
   const askCount = plan.tasks.filter(({ ask }) => ask).length
+  const attentionCount = attention.items.length + askCount
   useEffect(() => {
     if (!askCount) return
     const prefix = `(${askCount}) `
@@ -133,6 +144,8 @@ function WorkbenchSession(props: WorkbenchProps) {
     }
     setPage(name)
   }
+  const attentionSummary = attention.index && <AttentionSummary index={attention.index} count={attentionCount} active={reviewingAttention}
+    open={() => reviewingAttention ? document.getElementById('attention-title')?.focus() : changePage('attention')} />
   const themeLabel = `${t('settings.theme')} · ${t(`settings.${props.themeMode ?? theme}`)}`
   const navigation = <div class="wb-controls">
     {props.controls}
@@ -350,9 +363,10 @@ function WorkbenchSession(props: WorkbenchProps) {
     items={(['tasks', 'main', 'quota', 'host'] as const).filter((id) => id === 'quota' || id === 'host' ? telemetry[id] : true)} />
   const showTask = (id: string) => changePage('progress', id)
   const header = !planning && <>
-    <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(Screen ? pages.find(([name]) => name === page)![2] : 'workbench.title')}</h1>
+    {!reviewingAttention && <h1 ref={heading} tabIndex={-1} class="wb-sr">{t(Screen ? pages.find(([name]) => name === page)![2] : 'workbench.title')}</h1>}
     <header class="wb-header">
-      {(!Screen || page === 'schedule') && <div class="wb-kpis">
+      {attentionSummary}
+      {(page === 'progress' || page === 'schedule') && <div class="wb-kpis">
         {tiles.map(([name, label, value]) => <div class="wb-kpi" key={name} title={label} role="group" aria-label={label} data-tone={name === 'success' ? 'end' : undefined}>
           <span><Icon name={name} size={13} />{label}</span><strong>{value}</strong>
         </div>)}
@@ -364,13 +378,13 @@ function WorkbenchSession(props: WorkbenchProps) {
           }}>
           <span><Icon name="issues" size={13} />{t('workbench.issues')}</span><strong>{t('workbench.issueCount', { count: format.count(issues.length) })}</strong>
         </button>
-        {!!askCount && <button type="button" class="wb-kpi wb-ask-kpi" data-tone="blocked"
+        {!attention.index && !!askCount && <button type="button" class="wb-kpi wb-ask-kpi" data-tone="blocked"
           title={t('plan.askCount', { count: format.count(askCount) })} aria-label={t('plan.askCount', { count: format.count(askCount) })}
           onClick={() => { focusAsks.current = true; planPanels.reveal('asks'); changePage('plan') }}>
           <span><Icon name="plan" size={13} />{t('plan.askShort')}</span><strong>{t('workbench.issueCount', { count: format.count(askCount) })}</strong>
         </button>}
       </div>}
-      {!Screen && layoutMenu}
+      {page === 'progress' && layoutMenu}
       {Screen && <div class="wb-toolbar" ref={setToolbar} />}
       {navigation}
       {notice && <div class="wb-notice">{notice}</div>}
@@ -419,7 +433,9 @@ function WorkbenchSession(props: WorkbenchProps) {
       {Screen ? <Suspense fallback={null}>
         <Screen key={`${page}:${reviewRepo ?? ''}`} repo={reviewRepo} frame={frame} history={history} activity={activity} tasks={tasksByRun} now={end} theme={theme} access={requests.access}
           send={send} attachments={requests.attachments} openChat={openChat} showTask={showTask} preview={!!planPreview} toolbar={toolbar} />
-      </Suspense> : progress}
+      </Suspense> : reviewingAttention
+        ? <AttentionList attention={attention} plan={plan} planActions={actions} actions={attentionActions} count={attentionCount}
+          demo={!!planPreview && transport.access === 'demo'} /> : progress}
       <div class="wb-side">
         {detailOpen && <Details key={detailWorker?.id ?? (report ? 'report' : detailTask?.key ?? system?.id)} task={detailTask} system={system}
           worker={detailWorker} report={report} settings={settings}
@@ -442,7 +458,7 @@ function WorkbenchSession(props: WorkbenchProps) {
           previewRepo={(repo) => { changePage('review'); setReviewRepo(repo) }} />
       </div>
     </div>
-    <Roadmap active={planning} theme={theme} controls={planning ? navigation : null}
+    <Roadmap active={planning} theme={theme} controls={planning ? navigation : null} attention={planning ? attentionSummary : null}
       notice={planning ? notice : undefined} layout={planPanels} plan={plan} actions={actions} preview={planPreview}
       runFor={runFor} showRun={showTask} />
   </>
