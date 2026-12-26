@@ -1,7 +1,8 @@
 import { ed25519 } from '@noble/curves/ed25519.js'
 import {
   didKeyFromEd25519PublicKey, didSignerFromCryptoKey, didSignerFromIdentity, ed25519PublicKeyFromDidKey,
-  ensureSharedDidIdentity, getStoredDidIdentity, loadDelegationFor, parseStoredDidIdentity, type DidSigner,
+  ensureSharedDidIdentity, getStoredDidIdentity, loadDelegationFor, parseStoredDidIdentity, signStringWithDidIdentity,
+  verifyStringWithDid, type DidSigner, type PublicDidIdentity,
 } from '@tik-choco/mistseed/identity'
 import { UiError } from './lib/i18n/errors'
 import { type Bytes, type Signer } from './protocol'
@@ -19,17 +20,19 @@ export interface Pair {
 
 const databaseName = 'tc-livetail'
 const legacyDatabaseName = 'livetail-v1'
+// mistseed's key store for this origin (its docs/identity-key-store.md).
+const keyStoreName = 'tc-shared-did-keys'
 const migrationKey = 'migrated-v1'
 
 function openDatabase(name: string): Promise<IDBDatabase | undefined> {
   return new Promise((resolve, reject) => {
-    const legacy = name === legacyDatabaseName
-    const request = indexedDB.open(name, 1)
+    const own = name === databaseName
+    const request = own ? indexedDB.open(name, 1) : indexedDB.open(name)
     let absent = false
     let blocked = false
     request.onupgradeneeded = () => {
-      if (legacy) {
-        // Reading an absent legacy database must not create it.
+      if (!own) {
+        // Reading an absent database must not create it.
         absent = true
         request.transaction?.abort()
       } else {
@@ -120,6 +123,7 @@ async function query<T>(store: string, mode: IDBTransactionMode, action: (store:
 const app = 'tc-livetail'
 const identityKey = 'tc-livetail:did-identity-v1'
 const legacyIdentityKey = 'tc-livetail-did-identity-v1'
+const publicIdentityKey = 'tc-livetail-did-public-v1'
 const identityStorage = {
   getItem(key: string) {
     if (key !== legacyIdentityKey) return localStorage.getItem(key)
@@ -145,16 +149,86 @@ function proofSigner(signer: DidSigner, publicKey: Bytes): Signer & { did: strin
   }
 }
 
+interface KeyRecord { v: 1; identity: PublicDidIdentity; privateKey: CryptoKey }
+
+/** The key that replaced `did` for this origin, or the key of `did` itself with `required`. A failed read throws. */
+async function storedKey(did: string, required: boolean): Promise<KeyRecord | undefined> {
+  const db = globalThis.indexedDB && await openDatabase(keyStoreName)
+  try {
+    let current = did
+    const seen = new Set<string>()
+    while (db && !seen.has(current)) {
+      seen.add(current)
+      const next = await transaction(db, 'bindings', 'readonly', (tx) => tx.objectStore('bindings').get('replaced:' + current))
+      if (typeof next.result !== 'string') break
+      current = next.result
+    }
+    if (current === did && !required) return
+    const saved = db && await transaction(db, 'keys', 'readonly', (tx) => tx.objectStore('keys').get(current))
+    const record = saved?.result as KeyRecord | undefined
+    if (record?.v !== 1 || record.identity.did !== current || record.privateKey.extractable) throw new UiError('status.identityFailed')
+    const probe = 'tc-livetail-key-check-v1\n' + current
+    const signature = await signStringWithDidIdentity(didSignerFromCryptoKey(current, record.privateKey), probe)
+    if (!await verifyStringWithDid(current, probe, signature)) throw new UiError('status.identityFailed')
+    return record
+  } finally {
+    db?.close()
+  }
+}
+
+/** Drops the plaintext copies of a replaced key once the key store is known to hold that key. */
+async function removeReplacedCopies(did: string) {
+  const db = await openDatabase(keyStoreName)
+  if (!db) return
+  try {
+    const kept = await transaction(db, 'keys', 'readonly', (tx) => tx.objectStore('keys').count(did))
+    if (!kept.result) return
+    for (const key of [identityKey, legacyIdentityKey]) {
+      if (parseStoredDidIdentity(localStorage.getItem(key))?.did === did) localStorage.removeItem(key)
+    }
+  } finally {
+    db.close()
+  }
+}
+
+function signerFor(did: string, signer: DidSigner) {
+  const publicKey = ed25519PublicKeyFromDidKey(did)
+  if (!publicKey) throw new UiError('status.identityFailed')
+  return proofSigner(signer, new Uint8Array(publicKey))
+}
+
 let sharedSigner: Promise<Signer & { did: string }> | undefined
 
 async function sharedIdentity() {
   const load = async () => {
     const storage = { app, storage: identityStorage }
+    const adopt = (record: KeyRecord) => {
+      const value = JSON.stringify(record.identity)
+      localStorage.setItem(publicIdentityKey, value)
+      if (localStorage.getItem(publicIdentityKey) !== value) throw new UiError('status.storageFailed')
+      return signerFor(record.identity.did, didSignerFromCryptoKey(record.identity.did, record.privateKey))
+    }
+    const mirror = localStorage.getItem(identityKey) ?? localStorage.getItem(legacyIdentityKey)
+    // Set once this app has followed a replacement. From then on its key is only in the key store.
+    const followed = localStorage.getItem(publicIdentityKey)
+    if (followed) {
+      const { did } = JSON.parse(followed) as PublicDidIdentity
+      const signer = adopt((await storedKey(did, true))!)
+      const old = parseStoredDidIdentity(mirror)?.did
+      if (old && old !== signer.did) await removeReplacedCopies(old)
+      return signer
+    }
+    // An unreadable record may still hold the only copy of a key, so do not write a new one over it.
+    if (mirror && !parseStoredDidIdentity(mirror)) throw new UiError('status.identityFailed')
     const identity = await ensureSharedDidIdentity(storage)
     if (getStoredDidIdentity(storage)?.did !== identity.did) throw new UiError('status.storageFailed')
-    const publicKey = ed25519PublicKeyFromDidKey(identity.did)
-    if (!publicKey) throw new UiError('status.identityFailed')
-    return proofSigner(await didSignerFromIdentity(identity), new Uint8Array(publicKey))
+    const replacement = await storedKey(identity.did, false)
+    if (replacement) {
+      const signer = adopt(replacement)
+      await removeReplacedCopies(identity.did)
+      return signer
+    }
+    return signerFor(identity.did, await didSignerFromIdentity(identity))
   }
   // Serialize first-time identity creation across tabs where Web Locks is available.
   return navigator.locks ? navigator.locks.request(app + '-identity', load) : load()
