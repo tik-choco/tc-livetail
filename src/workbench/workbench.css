@@ -296,7 +296,7 @@
 .workbench .wb-views button { height: 30px; padding: 0 10px; gap: 5px; font-size: 12px; border: 0; border-radius: 0; color: var(--tv-mu); }
 .workbench .wb-views button[aria-pressed="true"] { background: var(--seg-on); color: var(--seg-onfg); }
 .workbench .wb-views button:focus-visible { outline-offset: -3px; }
-.workbench .wb-graph { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
+.workbench .wb-graph { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; }
 .workbench .wb-graph[data-moving] { cursor: grabbing; }
 .workbench .wb-graph:focus-visible { outline-offset: -3px; }
 .workbench .wb-center > .wb-history-status {
