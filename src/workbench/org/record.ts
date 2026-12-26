@@ -26,7 +26,7 @@ export type Proposal = Change & { id: string; title: string }
 export type Analysis = {
   key: string; title: string; cause: string; effect?: string; state: 'open' | 'watch'; proposals: Proposal[]
 }
-export type OrgRecord = { rev: number; commands: string[]; settings?: Settings; issues?: Analysis[] }
+export type OrgRecord = { rev: number; commands: string[]; settings?: Settings; issues?: Analysis[]; notice?: string }
 
 const includes = (values: readonly unknown[], item: unknown) => values.includes(item)
 const flag = (v: unknown) => typeof v === 'boolean'
@@ -112,8 +112,9 @@ export function settingsFields(s?: Settings) {
 }
 
 export function parseOrg(r: unknown): OrgRecord | undefined {
-  if (!object(r, 'rev commands settings issues') || !revision(r.rev)
+  if (!object(r, 'rev commands settings issues notice') || !revision(r.rev)
     || !distinct(r.commands, 3, c => includes(['save', 'apply', 'testGuru'], c))
+    || (r.notice !== undefined && !label(r.notice, 300))
     || (r.settings !== undefined && !settings(r.settings)) || (!r.settings && !r.issues)) return
   const fields = settingsFields(r.settings)
   const ids = new Set<string>()

@@ -622,6 +622,7 @@ export default {
     save: "Save",
     revert: "Discard changes",
     invalid: "Check values, duplicate changes and request size",
+    refused: "Could not complete the operation: {reason} (Any changes submitted together were rolled back.)",
     roles: "Roles and workflow",
     intake: "Intake",
     lead: "Orchestrator",

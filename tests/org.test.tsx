@@ -53,6 +53,16 @@ test('strict settings and proposals reject invalid or unknown data', () => {
   }
 })
 
+test('optional notice accepts a nonblank label up to 300 units', () => {
+  for (const notice of ['拒', '拒'.repeat(300)]) {
+    const record = { ...sampleOrg, notice }
+    expect(parseOrg(record)).toEqual(record)
+  }
+  for (const notice of ['', ' ', '拒'.repeat(301), '理由\n次の行', '理由\u007f', null, 42]) {
+    expect(parseOrg({ ...sampleOrg, notice })).toBeUndefined()
+  }
+})
+
 // A host whose guru connection cannot be published leaves the field out.
 const { guru: _, ...withoutGuru } = sampleOrg.settings!
 const guruless = { ...sampleOrg, commands: ['save', 'apply'], settings: withoutGuru, issues: [
@@ -185,6 +195,35 @@ test('save shows old and new values, waits for a new snapshot, and demo never se
   await click('.org-tools .org-toggle')
   expect(find('.org-toolbar .wb-approve').disabled).toBe(true)
   expect(find('.org-toolbar').textContent).toContain('demo')
+})
+
+test('a refusal is shown in both tabs until a newer record omits the notice', async () => {
+  const props = screen(sampleOrg)
+  const alert = () => find('.org [role=alert]')
+  function receive(rev: number, notice?: string) {
+    const at = now + rev
+    const org = { ...sampleOrg, rev, ...(notice && { notice }) }
+    props.frame.series.add({ at, event: { at, data: { type: 'org', org } } })
+    render(<Org {...props} />, document.body)
+  }
+  render(<Org {...props} />, document.body)
+  expect(alert()).toBeNull()
+  await click('.org-panel[aria-label=guru] .org-row button')
+  expect(props.send).toHaveBeenCalledWith('{"tcOrg":1,"op":"testGuru","rev":1}')
+  expect(find('.org-toolbar').textContent).toContain('Waiting')
+
+  const reason = '接続がタイムアウトしました'
+  const message = `Could not complete the operation: ${reason} (Any changes submitted together were rolled back.)`
+  receive(2, reason)
+  expect(alert().textContent).toBe(message)
+  expect(find('.org-toolbar').textContent).not.toContain('Waiting')
+  await click('.org-toolbar > div button:last-child')
+  expect(find('.org-improve')).not.toBeNull()
+  expect(alert().textContent).toBe(message)
+
+  receive(3)
+  expect(alert()).toBeNull()
+  expect(find('.org-improve')).not.toBeNull()
 })
 
 test('a covered fortnight permits seven full daily buckets and previous-week metrics', () => {

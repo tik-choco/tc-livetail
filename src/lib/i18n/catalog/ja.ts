@@ -622,6 +622,7 @@ export default {
     save: "保存",
     revert: "元に戻す",
     invalid: "変更内容の値・重複・サイズを確認してください",
+    refused: "操作を完了できませんでした: {reason}（送信した変更がある場合は、すべて取り消されました）",
     roles: "役割と流れ",
     intake: "受付",
     lead: "指揮",

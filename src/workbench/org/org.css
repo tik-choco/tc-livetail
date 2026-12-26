@@ -13,6 +13,7 @@
 .org h3 { font-size: 15px; }
 .org-row { flex-wrap: wrap; }
 .org-toolbar { grid-area: bar; flex-wrap: wrap; }
+.org-notice { flex: 1 0 100%; margin: 0; }
 .org-toolbar > div { gap: 0; border-radius: 8px; border: 1px solid var(--tv-line); }
 .org-toolbar > div button { border: 0; background: transparent; }
 .org button[aria-pressed=true] { background: var(--seg-on); }

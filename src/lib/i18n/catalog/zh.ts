@@ -622,6 +622,7 @@ export default {
     save: "保存",
     revert: "撤销更改",
     invalid: "请检查数值、重复更改和请求大小",
+    refused: "无法完成操作：{reason}（如果提交了更改，本次提交的更改已全部撤销。）",
     roles: "角色与流程",
     intake: "接收",
     lead: "指挥",

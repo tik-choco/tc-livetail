@@ -45,12 +45,14 @@ All fields in the examples are required unless marked optional below. Reject unk
   },
   "issues":[{"key":"step:test","title":"Tests failed","cause":"Checks timed out",
     "effect":"Fewer retries","state":"open",
-    "proposals":[{"id":"extend","title":"Extend worker limit","path":"run.minutes","value":45}]}]
+    "proposals":[{"id":"extend","title":"Extend worker limit","path":"run.minutes","value":45}]}],
+  "notice":"worker の制限時間が、作業全体の上限を超えています"
 }}
 ```
 
 Include `settings`, `issues` or both. Proposals require settings. Booleans in the example are JSON booleans. A model name matches `[A-Za-z0-9][A-Za-z0-9:_.+ /-]{0,79}`, with no outer spaces or key prefixes (`sk-`, `gh[pousr]_`, `github_pat_`, `AIza`, `AKIA`, case insensitive). Versions, plans and efforts follow the same syntax with a 32-unit limit.
 
+- Optional `notice` gives the reason the last `save`, `apply` or `testGuru` operation could not be completed. It is a single-line Japanese label of 1–300 UTF-16 code units without control characters. If any change is rejected, roll back the entire batch. Omit `notice` after the next successful operation. Deploy the updated dashboard before the bot emits `notice`, because older dashboards ignore records with unknown fields.
 - Include 1–3 tools with distinct names from `Claude`, `Codex`, `Antigravity`. Use 1–16 distinct plans, 1–12 distinct efforts, 1–32 uniquely named models and up to five routes with distinct tiers from `lead`, `simple`, `normal`, `hard`, `expert`. Selected values must exist in their tool's lists. Each bot role selects a model from any tool.
 - Guru advertises 1–8 distinct endpoint URLs with up to 32 distinct model names each. URLs follow preview restrictions and match `https?://[A-Za-z0-9_.:-]+(/v1)?/?` up to 256 units. Choose an advertised endpoint. The model can also be entered manually. Reasoning is `none|low|medium|high`, language `ja|en|zh` and mode `normal|strict`. Optional `connected` reports the last connection test. Omit the whole `settings.guru` field, never sending null, when the host cannot represent its guru connection within these rules, for example a plain HTTP LAN address. In that case do not advertise `testGuru`, and treat every `guru.*` change as invalid, including in proposals. The bot fetches model lists and enforces endpoint allowlists, remote permission and mandatory LLM checks. Keep authentication and interactive sign-in on the host.
 - Run parallelism and worker minutes are integers from 1 through 1,440. The bot must also enforce its operational limits.

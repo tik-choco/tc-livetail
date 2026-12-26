@@ -129,6 +129,7 @@ function Workspace({ screen, record, improve, switchTab, requested, markRequeste
       {message && <small role="status">{message}</small>}
       {!improve && !record?.settings && <small>{t('org.settings')} · {t('org.missing')}</small>}
       {!improve && record?.settings && !supports('save') && <small>{t('org.readOnly')}</small>}
+      {record?.notice && <p class="org-notice org-bad" role="alert">{t('org.refused', { reason: record.notice })}</p>}
     </div>
     {improve ? <Improve screen={screen} problems={problems} history={history} observed={facts} fields={fields} dismiss={dismiss}
       markRequested={markRequested}
