@@ -12,6 +12,43 @@ Each endpoint persists an Ed25519 signing key. The CLI stores its 32-byte seed i
 
 If an app on the origin replaced that DID through mistseed, its key store (IndexedDB `tc-shared-did-keys`) holds a `replaced:<old DID>` binding. On the next page load the browser follows it, signs with the stored non-extractable key, records the public identity at `tc-livetail-did-public-v1` and removes its own plaintext copy of the old key, provided that the key store has that key. If the new key cannot be read, nothing is written and the browser reports an error. Host pairs and delegations belong to the old DID, so pair again and revoke the old leaf with `livetail peers revoke`.
 
+### Shared identity record
+
+**Decision:** for now, the browser keeps using its own identity copy and does not take part in the shared identity record that other apps on the origin use. It neither reads nor writes that record, whether in mistlib's local key-value (KV) storage at `tc-shared-did-identity-v1` or in the older method that stores it by content ID (CID), and it does not use the pointer `tc-shared-did-identity-cid-v1` in localStorage. `src/store.ts` calls `ensureSharedDidIdentity` without a `backend`, and mistseed 0.2.0 accesses the pointer and the record only when it is given one.
+
+Livetail still reads some identity data belonging to the origin:
+
+- If it has no identity of its own, it checks the other apps' localStorage copies listed in mistseed's `DEFAULT_LEGACY_KEYS`, in order, and adopts the first valid one. If there is none, it creates a new DID. From then on its own copy takes precedence.
+- It follows `replaced:<old DID>` bindings in the mistseed key store, as described above. This store is separate from the shared record.
+
+The reasons are:
+
+- Livetail never writes the record back with the older CID method, so it does not hold up other apps moving to KV.
+- Taking part can change the browser's DID, which requires pairing again.
+- Keeping the current behavior does not affect existing users, and Livetail can still join later.
+
+As a result, Livetail can have a different DID from other apps on the same origin. This happens when:
+
+- Livetail had no identity and found no valid copy under `DEFAULT_LEGACY_KEYS`, so it created a DID. Examples are using Livetail first, having only the shared record, or having used only apps missing from that list.
+- The copy Livetail adopted has a different DID from the shared record.
+- The shared record changed later, and no `replaced:` binding leads from Livetail's DID to the new one.
+
+If Livetail joins the shared record, nothing changes for users whose Livetail DID already matches it. For the others, the browser's DID changes:
+
+- Saved pairs that record the old DID as their leaf stop with a request to pair again. Pair with each host again and revoke the old leaf with `livetail peers revoke`.
+- A mistl delegation is issued to one DID, so a delegation for the old DID no longer applies. Pair with mistl again to obtain a new one.
+- Older pairs without a leaf field keep using their original key and are not affected.
+
+Reconsider this decision when any of the following applies:
+
+- Users need the same DID in Livetail and other apps.
+- Livetail can announce the DID change in advance and guide users through pairing again.
+- A mistseed update or another change alters how the local copies or the key store work.
+
+If Livetail joins, it must use a mistseed version that supports the KV record, not the older CID method.
+
+### DID and wire encoding
+
 A DID is `did:key:z` followed by the Bitcoin Base58 encoding of the bytes `ed 01` (the Ed25519 public-key multicodec prefix) and the 32-byte raw public key. The fingerprint is lowercase hexadecimal SHA-256 of the raw public key. Mistlib peer IDs are separate from DIDs. The server uses 18 random bytes encoded as base64url per process, and the browser uses a UUID per mistlib node. Transcripts accept distinct client and server IDs, and a room ID, each matching `[A-Za-z0-9_-]{1,128}`.
 
 Text in cryptographic inputs is UTF-8. `||` denotes byte concatenation, `NUL` is a single zero byte, and integers with an explicit width are unsigned and big-endian. Binary fields in JSON use unpadded base64url. Wire packets are UTF-8 JSON objects with `v: 1` and a type field `t`. The maximum encoded packet size is 24,576 bytes.
