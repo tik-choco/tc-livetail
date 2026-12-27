@@ -6,19 +6,24 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { x25519 } from '@noble/curves/ed25519.js'
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 import { createDidIdentity, didSignerFromCryptoKey, signDelegation } from '@tik-choco/mistseed/identity/core'
 import {
-  Channel, ClientHello, decode, did, encode, fingerprint, object, pairPsk, parseWire, roomFor, transcript,
-  streamView, utf8, wireBytes, type Frame, type Wire,
+  Channel, ClientHello, decode, did, encode, fingerprint, hybrid, object, pairPsk, parseWire, roomFor, transcript,
+  streamView, utf8, wireBytes, type Frame, type Signer, type Wire,
 } from '../src/protocol'
 import { consumeShareLink, openShareFrame, shareAccess, shareRequest } from '../src/share-protocol'
 
 interface Vector {
   clientId: string; clientPrivate: string; clientPublic: string; code: string; fingerprint: string; hash: string
-  pairSecret: string; privateRoom: string; proof: Record<string, string>; psk: string; room: string; sas: string
+  pairSecret: string; privateRoom: string; proof: Record<string, unknown>; psk: string; room: string; sas: string
   sealed: { seq: number; ciphertext: string }; serverDid: string; serverId: string; serverPublic: string; shared: string
   timeMs: number
   stream: Frame[]
+  hybrid: {
+    suite: string; kemSeed: string; kemKey: string; kemCiphertext: string; kemShared: string; hash: string
+    proof: Record<string, unknown>; sealed: Frame; sas: string; pairSecret: string
+  }
 }
 
 const cwd = resolve(dirname(fileURLToPath(import.meta.url)), '../cli')
@@ -40,6 +45,73 @@ function openFifo(name: string) {
   }
 }
 
+/** Runs the CLI's handshake code in a separate process and exchanges real wire packets with it. */
+function startRust(name: string, args: string[]) {
+  const stdin = openFifo(name + '-in')
+  const stdout = openFifo(name + '-out')
+  const errors = join(scratch, name + '-stderr')
+  const stderr = openSync(errors, 'w')
+  const child = spawn('cargo', [...fixture, '--', ...args], { cwd, stdio: [stdin.read, stdout.write, stderr] })
+  closeSync(stdin.read)
+  closeSync(stdout.write)
+  closeSync(stderr)
+  const input = createWriteStream('', { fd: stdin.write })
+  const output = createReadStream('', { fd: stdout.read })
+  // The process may refuse a handshake and exit before the last packet is written.
+  input.on('error', () => undefined)
+  const reader = createInterface({ input: output })
+  const lines = reader[Symbol.asyncIterator]()
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject)
+    child.on('close', resolve)
+  })
+  // Keep startup errors observable even if the line stream ends first.
+  void exited.catch(() => undefined)
+  return {
+    send: (wire: Wire) => input.write(new TextDecoder().decode(wireBytes(wire)) + '\n'),
+    receive: async () => {
+      const next = await lines.next()
+      if (next.done) throw new Error(readFileSync(errors, 'utf8') || 'Rust fixture closed its output')
+      return parseWire(utf8.encode(next.value))
+    },
+    exit: async () => {
+      input.end()
+      return { status: await exited, errors: readFileSync(errors, 'utf8') }
+    },
+    close: () => {
+      reader.close()
+      input.destroy()
+      output.destroy()
+      child.kill()
+    },
+  }
+}
+
+async function browserSigner(): Promise<Signer> {
+  const keys = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify']) as CryptoKeyPair
+  return {
+    publicKey: new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey)),
+    sign: async (input) => new Uint8Array(await crypto.subtle.sign('Ed25519', keys.privateKey, input)),
+  }
+}
+
+async function finish(hello: ClientHello, response: Wire, signer: Signer, required?: string) {
+  if (response.t !== 'response') throw new Error('Expected Rust handshake response')
+  return hello.finish(vector.room, vector.clientId, vector.serverId, await pairPsk(vector.code), response, signer,
+    vector.serverDid, required)
+}
+
+/** An original browser: X25519 only, and a proof without suites. */
+async function finishOriginal(secret: Uint8Array<ArrayBuffer>, response: Wire, signer: Signer, suites?: string[]) {
+  if (response.t !== 'response') throw new Error('Expected Rust handshake response')
+  expect(response.kem).toBeUndefined()
+  const server = decode(response.key, 32)
+  const hash = await transcript(vector.room, vector.clientId, vector.serverId, new Uint8Array(x25519.getPublicKey(secret)), server)
+  const channel = await Channel.derive(new Uint8Array(x25519.getSharedSecret(secret, server)), await pairPsk(vector.code), hash, 'client')
+  const proof = object(await channel.open(response.frame))
+  return { channel, proof, finish: await channel.seal({ ...await channel.proof(signer), suites }) }
+}
+
 test('normalizes pairing separators and rejects vertical tabs', async () => {
   expect(await pairPsk('0123\t4567\n89ab\r\f -cdef')).toEqual(await pairPsk('0123-4567-89AB-CDEF'))
   expect(() => pairPsk('0123\v4567-89AB-CDEF')).toThrow('pairing code')
@@ -55,7 +127,7 @@ describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
     const stdout = openSync(path, 'w')
     try {
       // Explicit files and FIFOs keep Node's stdio sockets out of these Unix-only tests.
-      execFileSync('cargo', [...fixture, 'vectors'], { cwd, stdio: ['ignore', stdout, 'inherit'] })
+      execFileSync('cargo', [...fixture, '--', 'vectors'], { cwd, stdio: ['ignore', stdout, 'inherit'] })
       vector = JSON.parse(readFileSync(path, 'utf8')) as Vector
     } finally {
       closeSync(stdout)
@@ -84,7 +156,9 @@ describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
     await expect(session.open({ seq: 0, ciphertext: encode(changed) })).rejects.toThrow()
     const proof = await session.open(vector.sealed)
     expect(proof).toEqual(vector.proof)
-    const key = await session.verify(proof)
+    // The fixture proof advertises the hybrid suite, so an X25519 channel must reject it.
+    await expect(session.verify(proof)).rejects.toThrow('downgrade')
+    const key = await session.verify({ ...object(proof), suites: undefined })
     expect(did(key)).toBe(vector.serverDid)
     expect(await fingerprint(key)).toBe(vector.fingerprint)
     await expect(session.open(vector.sealed)).rejects.toThrow('counter')
@@ -136,39 +210,13 @@ describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
         sign: async (input: Uint8Array) => new Uint8Array(await sign(input)),
         delegation: async () => delegation,
       }
-      const args = [...fixture]
-      if (scenario === 'valid' || scenario === 'clock skew') args.push('--', root.did)
-      const stdin = openFifo(scenario + '-in')
-      const stdout = openFifo(scenario + '-out')
-      const errors = join(scratch, scenario + '-stderr')
-      const stderr = openSync(errors, 'w')
-      const child = spawn('cargo', args, { cwd, stdio: [stdin.read, stdout.write, stderr] })
-      closeSync(stdin.read)
-      closeSync(stdout.write)
-      closeSync(stderr)
-      const input = createWriteStream('', { fd: stdin.write })
-      const output = createReadStream('', { fd: stdout.read })
-      const reader = createInterface({ input: output })
-      const lines = reader[Symbol.asyncIterator]()
-      const exited = new Promise<number | null>((resolve, reject) => {
-        child.on('error', reject)
-        child.on('close', resolve)
-      })
-      // Keep startup errors observable even if the line stream ends first.
-      void exited.catch(() => undefined)
-      const send = (wire: Wire) => input.write(new TextDecoder().decode(wireBytes(wire)) + '\n')
-      const receive = async () => {
-        const next = await lines.next()
-        if (next.done) throw new Error(readFileSync(errors, 'utf8') || 'Rust fixture closed its output')
-        return parseWire(utf8.encode(next.value))
-      }
+      const args = ['hybrid', ...(scenario === 'valid' || scenario === 'clock skew' ? [root.did] : [])]
+      const { send, receive, exit, close } = startRust(scenario, args)
       try {
-        const psk = await pairPsk(vector.code)
         const hello = await ClientHello.create()
-        send({ t: 'hello', key: encode(hello.key) })
-        const response = await receive()
-        if (response.t !== 'response') throw new Error('Expected Rust handshake response')
-        const result = await hello.finish(vector.room, vector.clientId, vector.serverId, psk, response, signer, vector.serverDid)
+        send(hello.wire)
+        const result = await finish(hello, await receive(), signer)
+        expect(result.channel.suite).toBe(hybrid)
         expect(result.remoteDid).toBe(vector.serverDid)
         send({ t: 'finish', frame: result.finish })
         send({ t: 'sealed', frame: await result.channel.seal({ t: 'approve', allow: true }) })
@@ -178,22 +226,139 @@ describe.skipIf(skipRust)('Livetail protocol v1 Rust interoperability', () => {
           expect(object(await result.channel.open(record.frame)).t).toBe(kind)
         }
         send({ t: 'sealed', frame: await result.channel.seal({ t: 'stored' }) })
-        input.end()
-        const status = await exited
-        expect(status, readFileSync(errors, 'utf8')).toBe(0)
+        expect(await exit()).toEqual({ status: 0, errors: '' })
       } finally {
-        reader.close()
-        input.destroy()
-        output.destroy()
-        child.kill()
+        close()
       }
     }, 180_000,
   )
 
+  test('matches the Rust hybrid fixture and binds both exchanges to the transcript', async () => {
+    const { hybrid: fixed } = vector
+    expect(fixed.suite).toBe(hybrid)
+    const { publicKey, secretKey } = ml_kem768.keygen(decode(fixed.kemSeed, 64))
+    expect(encode(publicKey)).toBe(fixed.kemKey)
+    const ciphertext = decode(fixed.kemCiphertext)
+    const kem = ml_kem768.decapsulate(ciphertext, secretKey)
+    expect(encode(kem)).toBe(fixed.kemShared)
+    const client = decode(vector.clientPublic), server = decode(vector.serverPublic)
+    const hash = await transcript(vector.room, vector.clientId, vector.serverId, client, server, { key: publicKey, ciphertext })
+    expect(encode(hash)).toBe(fixed.hash)
+    const session = await Channel.derive(decode(vector.shared), decode(vector.psk), hash, 'client', kem)
+    expect([session.suite, session.sas, encode(session.pairSecret)]).toEqual([hybrid, fixed.sas, fixed.pairSecret])
+    const proof = await session.open(fixed.sealed)
+    expect(proof).toEqual(fixed.proof)
+    expect(did(await session.verify(proof))).toBe(vector.serverDid)
+    // With the shared secrets unchanged, any changed public value changes the transcript and the keys.
+    const flip = (bytes: Uint8Array) => { const copy = new Uint8Array(bytes); copy[copy.length - 1] ^= 1; return copy }
+    for (const [x, y, key, text] of [
+      [flip(client), server, publicKey, ciphertext], [client, flip(server), publicKey, ciphertext],
+      [client, server, flip(publicKey), ciphertext], [client, server, publicKey, flip(ciphertext)],
+    ]) {
+      const changed = await transcript(vector.room, vector.clientId, vector.serverId, x, y, { key, ciphertext: text })
+      const other = await Channel.derive(decode(vector.shared), decode(vector.psk), changed, 'client', kem)
+      await expect(other.open(fixed.sealed)).rejects.toThrow()
+    }
+    for (const [dh, secret] of [[flip(decode(vector.shared)), kem], [decode(vector.shared), flip(kem)]]) {
+      const other = await Channel.derive(dh, decode(vector.psk), hash, 'client', secret)
+      await expect(other.open(fixed.sealed)).rejects.toThrow()
+    }
+  })
+
+  test('uses X25519 with an original CLI until the pair has a saved suite', async () => {
+    const rust = startRust('new-old', ['original'])
+    try {
+      const hello = await ClientHello.create()
+      rust.send(hello.wire)
+      const response = await rust.receive()
+      const result = await finish(hello, response, await browserSigner())
+      expect(result.channel.suite).toBeUndefined()
+      rust.send({ t: 'finish', frame: result.finish })
+      rust.send({ t: 'sealed', frame: await result.channel.seal({ t: 'approve', allow: true }) })
+      for (const kind of ['approve', 'paired']) {
+        const record = await rust.receive()
+        if (record.t !== 'sealed') throw new Error('Expected encrypted Rust record')
+        expect(object(await result.channel.open(record.frame)).t).toBe(kind)
+      }
+      rust.send({ t: 'sealed', frame: await result.channel.seal({ t: 'stored' }) })
+      expect(await rust.exit()).toEqual({ status: 0, errors: '' })
+      await expect(finish(await ClientHello.create(), response, await browserSigner(), hybrid)).rejects.toThrow('downgrade')
+    } finally {
+      rust.close()
+    }
+  }, 180_000)
+
+  test.each([
+    ['open', undefined, ''],
+    ['open', [hybrid], 'Key exchange downgrade'],
+    ['pinned', undefined, 'Key exchange downgrade'],
+  ] as const)('answers an X25519 hello as a CLI in mode %s with browser suites %s', async (mode, suites, error) => {
+    const rust = startRust(`old-new-${mode}-${suites?.length ?? 0}`, [mode])
+    try {
+      const secret = crypto.getRandomValues(new Uint8Array(32))
+      rust.send({ t: 'hello', key: encode(x25519.getPublicKey(secret)) })
+      if (mode === 'pinned') {
+        await expect(rust.receive()).rejects.toThrow(error)
+        return
+      }
+      const result = await finishOriginal(secret, await rust.receive(), await browserSigner(), suites && [...suites])
+      // An original browser ignores this field.
+      expect(result.proof.suites).toEqual([hybrid])
+      rust.send({ t: 'finish', frame: result.finish })
+      if (error) {
+        const { status, errors } = await rust.exit()
+        expect(status).not.toBe(0)
+        expect(errors).toContain(error)
+        return
+      }
+      rust.send({ t: 'sealed', frame: await result.channel.seal({ t: 'approve', allow: true }) })
+      for (const kind of ['approve', 'paired']) {
+        const record = await rust.receive()
+        if (record.t !== 'sealed') throw new Error('Expected encrypted Rust record')
+        expect(object(await result.channel.open(record.frame)).t).toBe(kind)
+      }
+      rust.send({ t: 'sealed', frame: await result.channel.seal({ t: 'stored' }) })
+      expect(await rust.exit()).toEqual({ status: 0, errors: '' })
+    } finally {
+      rust.close()
+    }
+  }, 180_000)
+
+  test('detects an ML-KEM offer removed on the way to a new CLI, even on the first connection', async () => {
+    const rust = startRust('stripped-offer', ['open'])
+    try {
+      const hello = await ClientHello.create()
+      rust.send({ t: 'hello', key: hello.wire.key })
+      await expect(finish(hello, await rust.receive(), await browserSigner())).rejects.toThrow('downgrade')
+    } finally {
+      rust.close()
+    }
+  }, 180_000)
+
+  test.each(['kem removed', 'suite', 'ciphertext', 'X25519 key', 'proof frame'] as const)(
+    'rejects a Rust response with a modified %s', async (field) => {
+      const rust = startRust('tampered-' + field.replace(' ', '-'), ['hybrid'])
+      try {
+        const hello = await ClientHello.create()
+        rust.send(hello.wire)
+        const response = await rust.receive()
+        if (response.t !== 'response' || !response.kem) throw new Error('Expected a hybrid response')
+        const flip = (value: string) => { const bytes = decode(value); bytes[0] ^= 1; return encode(bytes) }
+        if (field === 'kem removed') delete response.kem
+        else if (field === 'suite') response.kem.suite = 'x25519-mlkem1024'
+        else if (field === 'ciphertext') response.kem.ciphertext = flip(response.kem.ciphertext)
+        else if (field === 'X25519 key') response.key = flip(response.key)
+        else response.frame.ciphertext = flip(response.frame.ciphertext)
+        await expect(finish(hello, response, await browserSigner())).rejects.toThrow()
+      } finally {
+        rust.close()
+      }
+    }, 180_000)
+
   test('authenticates Rust shared broadcasts and a browser join over stdio', async () => {
     const stdin = openFifo('shared-in')
     const stdout = openFifo('shared-out')
-    const child = spawn('cargo', [...fixture, 'shared'], { cwd, stdio: [stdin.read, stdout.write, 'inherit'] })
+    const child = spawn('cargo', [...fixture, '--', 'shared'], { cwd, stdio: [stdin.read, stdout.write, 'inherit'] })
     closeSync(stdin.read)
     closeSync(stdout.write)
     const input = createWriteStream('', { fd: stdin.write })

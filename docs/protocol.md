@@ -2,7 +2,7 @@
 
 The browser is the client and `livetail serve` is the server. Both use mistlib’s `nostr_auto` mode with the public discovery namespace `inviteSalt = "tik-choco-v1"` and `inviteCode = "tik-choco-public-v1"`. The discovery kind is 25049, the message kind is 25050, and the TTL is 600 seconds. The namespace scopes signaling traffic. Livetail derives private room IDs, authenticates peers and encrypts the messages it sends with reliable delivery to a specific peer and room. Mistlib selects the data path.
 
-Upgrade both endpoints together. Older releases used a different discovery namespace, so mixed versions cannot discover each other. The room derivation and wire version are unchanged.
+Upgrade both endpoints together. Releases from before the current discovery namespace cannot discover newer ones. The room derivation and wire version are unchanged. Releases that share the namespace but only support X25519 can still connect under the [compatibility rules](#compatibility-and-downgrade-rules).
 
 Mistlib tries configured loopback relays first, then loopback relays in the fetched relay list when it needs that list. It uses public relays when no loopback relay is listed or reachable.
 
@@ -35,13 +35,31 @@ The same three messages run in either room. The table shows the fields after the
 
 | Direction | Type | Fields |
 | --- | --- | --- |
-| Browser → CLI | `hello` | `key`, the browser's fresh 32-byte X25519 public key |
-| CLI → browser | `response` | `key`, the CLI's fresh 32-byte X25519 public key, and `frame`, the CLI identity proof sealed at server sequence 0 |
+| Browser → CLI | `hello` | `key`, the browser's fresh 32-byte X25519 public key, and optional `kem: {suite, key}` with its fresh 1,184-byte ML-KEM-768 encapsulation key |
+| CLI → browser | `response` | `key`, the CLI's fresh 32-byte X25519 public key, optional `kem: {suite, ciphertext}` with the 1,088-byte ML-KEM-768 ciphertext, and `frame`, the CLI identity proof sealed at server sequence 0 |
 | Browser → CLI | `finish` | `frame`, the browser identity proof sealed at client sequence 0 |
 
 The browser sends `hello` when mistlib reports a connected peer and tracks up to eight candidates. The server tracks at most 32 pending handshakes. A pending `finish` expires after 12 seconds. The server admits at most 48 eligible hellos per 15-second window and blocks a room/sender address with four recorded failures within its failure window.
 
-For `field(x) = U16(byte_length(x)) || x`, both sides compute
+### Hybrid key exchange
+
+The suite `x25519-mlkem768` combines X25519 with ML-KEM-768 (FIPS 203). A current browser always sends `kem` in `hello`, and a current CLI answers an offer with `kem` in `response`. For `field(x) = U16(byte_length(x)) || x`, both sides compute
+
+```text
+T = SHA256("livetail/v1/transcript/hybrid" || NUL
+           || field(suite) || field(room_id) || field(client_id) || field(server_id)
+           || client_x25519_public || server_x25519_public
+           || client_mlkem768_key || server_mlkem768_ciphertext)
+DH = X25519(local_ephemeral_private, remote_ephemeral_public)
+KEM = ML-KEM-768 shared secret (32 bytes)
+master = KDF(KEM || DH, PSK, "hybrid session", T)
+```
+
+The transcript covers the suite identifier, both X25519 public keys, the ML-KEM key and the ciphertext. Changing any of them changes every session key, so the proof frame fails to open. The keys remain secret while either X25519 or ML-KEM-768 is unbroken. The CLI validates the encapsulation key as FIPS 203 requires. Both sides reject an unknown suite, a `kem` object with missing fields and a wrong length.
+
+### X25519 key exchange
+
+Without `kem`, the handshake is the original one. It remains only for peers that do not support the hybrid suite.
 
 ```text
 T = SHA256("livetail/v1/transcript" || NUL
@@ -49,12 +67,13 @@ T = SHA256("livetail/v1/transcript" || NUL
            || client_x25519_public || server_x25519_public)
 DH = X25519(local_ephemeral_private, remote_ephemeral_public)
 master = KDF(DH, PSK, "session", T)
-subkey(label) = KDF(master, default, label, T)
 ```
 
-Both sides reject an all-zero shared secret. The subkey labels are `client` and `server` for the two sending directions, `proof` for HMAC, `sas` for the confirmation code, and `pair secret` for the saved secret from the pairing handshake. Private handshakes also derive this last value, but keep using the existing saved secret for subsequent connections.
+### Session keys and proofs
 
-Each proof is a JSON object `{key, sig, mac}`. Here `key` is the sender's raw 32-byte Ed25519 public key, `sig` is a 64-byte Ed25519 signature of `binding`, and `mac` is a 32-byte HMAC-SHA-256.
+Either exchange continues with `subkey(label) = KDF(master, default, label, T)`. Both sides reject an all-zero X25519 shared secret. The subkey labels are `client` and `server` for the two sending directions, `proof` for HMAC, `sas` for the confirmation code, and `pair secret` for the saved secret from the pairing handshake. Private handshakes also derive this last value, but keep using the existing saved secret for subsequent connections.
+
+Each proof is a JSON object `{key, sig, mac, suites}`. Here `key` is the sender's raw 32-byte Ed25519 public key, `sig` is a 64-byte Ed25519 signature of `binding`, and `mac` is a 32-byte HMAC-SHA-256. `suites` is an array of the suites the sender supports, currently `["x25519-mlkem768"]`. Peers that only support X25519 omit it and ignore it on receipt.
 
 ```text
 binding = SHA256("livetail/v1/binding" || NUL || role || NUL || T || ed25519_public)
@@ -64,6 +83,33 @@ confirmation = U32(first_four_bytes(subkey("sas"))) mod 1000000
 ```
 
 The role is the ASCII string `client` or `server`. The receiver opens the frame and verifies the MAC and signature for the expected role before accepting the DID. The UI shows the confirmation as six decimal digits, including leading zeroes.
+
+### Compatibility and downgrade rules
+
+| Browser | CLI | Result |
+| --- | --- | --- |
+| Hybrid | Hybrid | Hybrid |
+| Hybrid | X25519 only | X25519 for a new pairing or a pair without a saved suite. The CLI ignores the offer. The browser refuses the response if the pair has a saved suite. |
+| X25519 only | Hybrid | X25519 for a new pairing or a pair without a saved suite. The CLI does not answer the hello if the pair has a saved suite. |
+| X25519 only | X25519 only | X25519 |
+
+An endpoint accepts X25519 only if both conditions hold:
+
+- The pair has no saved suite. A new pairing has none, even if it replaces a saved pair.
+- The peer's proof does not list `x25519-mlkem768` in `suites`. A proof listing it over an X25519 channel means that the offer or the answer was removed on the way, and the receiver rejects the handshake. The proof frame is encrypted and authenticated with the session keys, so removing the entry requires those keys.
+
+A pair made with the hybrid exchange is saved with `suite: "x25519-mlkem768"`, in `peers.json` on the CLI and in the pair record in the browser. A pair saved without a suite keeps its secret, room and expiration. On its first authenticated hybrid connection each side adds `suite` before exchanging application records, and refuses the connection if it cannot save it. From then on that side requires the suite for the pair. The CLI checks before answering a hello and again when it receives `finish`.
+
+An older release ignores the saved `suite` and can still read the registry, but the current peer refuses to connect to it. The browser then shows a host timeout and keeps reconnecting, because a refusal cannot be authenticated. To return to an older release, pair again. An older CLI also drops the `suite` fields when it rewrites `peers.json` for a pairing or revocation. The next hybrid connection saves them again.
+
+These rules leave the following limits:
+
+- **An X25519-only peer.** The first connection with such a peer uses X25519. Nothing distinguishes it from a peer that chose not to list the suite, so a pairing with an outdated or dishonest endpoint is not hybrid. Neither endpoint displays the exchange in use. A recorded X25519 session can be decrypted later by someone who breaks X25519 and also knows its PSK.
+- **An attacker holding the PSK.** Until a suite is saved, someone who knows the pairing code or pair secret can run a separate X25519 handshake with each endpoint and omit `suites`. During pairing, comparing the confirmation and fingerprints detects this. In a private room the Ed25519 signatures prevent it. Someone who also breaks X25519 during the handshake can remove `suites` from the proofs of the real endpoints.
+- **Secrets from an earlier pairing.** A pair secret established over X25519 stays in use as the PSK after the suite is saved. The hybrid exchange still protects new sessions if that secret is known. Pair again to replace it.
+- **Signatures.** Ed25519 identities, delegations and proofs are not post-quantum. An attacker able to forge Ed25519 signatures and holding the PSK can impersonate an endpoint in a hybrid handshake.
+
+The rules cover the pairing and private rooms. Shared viewing has no key exchange and takes its keys from the invite. The transport's own encryption is separate.
 
 ### Optional browser delegation
 
@@ -244,7 +290,7 @@ Expired entries cannot authenticate or continue streaming. The CLI leaves their 
 ## Threat model
 
 - Livetail encrypts the identity proofs, view settings, control records and forwarded JSONL data end to end. A relay or transport participant without the relevant secrets and identity cannot authenticate as a paired endpoint or read or modify authenticated records. The first handshake authenticates possession of the code and of the keys shown during approval. Comparing the confirmation on a trusted channel binds approval to the intended exchange.
-- Fresh ephemeral X25519 keys protect recorded sessions from later disclosure of the pairing code, saved PSK or signing key alone, assuming the ephemeral private keys and session keys stay secret. A pairing room ID is a deterministic offline verifier for guesses of the code. The random 80-bit code and short invitation lifetime are part of the design. A leaked code lets another participant enter the approval flow or prevent the intended pairing.
+- Fresh ephemeral keys protect recorded sessions from later disclosure of the pairing code, saved PSK or signing key alone, assuming the ephemeral private keys and session keys stay secret. With the hybrid suite this also holds if either X25519 or ML-KEM-768 is broken later. The [downgrade rules](#compatibility-and-downgrade-rules) list what remains for X25519-only peers and for authentication. A pairing room ID is a deterministic offline verifier for guesses of the code. The random 80-bit code and short invitation lifetime are part of the design. A leaked code lets another participant enter the approval flow or prevent the intended pairing.
 - Network observers may learn addressing, timing and message sizes. Mistlib signaling can expose connectivity metadata such as IP addresses to participants. A relay or participant can disrupt discovery or delivery, and flooding or dropped frames can end a session. Stable private rooms allow attempts in the same room to be correlated by a party that can observe the room.
 - Security assumes trusted CLI binaries, browser code and devices. Scripts running in the dashboard origin can access pair records and use stored signing keys. The PKCS#8 mirror also allows scripts or a browser profile copy to take the shared private key elsewhere, unlike the non-extractable native keys used by older pairs. File permissions protect the CLI's local key and peer registry from other local users under normal OS permissions. The protocol cannot protect logs from local access, compromised endpoints, a malicious dashboard build or a recipient who saves or shares received events.
 - Shared invite holders can read, save and redistribute data or forward the invite. A leaked invite can decrypt captured traffic for its generation. Rotation replaces the room and keys for future traffic. Current or former viewers can keep data already received. The group key lets viewers create ciphertext and authenticated viewer requests. Only the host signing key authorizes the dashboard's live data, history and settings. The link proves possession of the viewing credential and carries no individual identity.
@@ -252,7 +298,7 @@ Expired entries cannot authenticate or continue streaming. The CLI leaves their 
 - Viewers may connect to each other as P2P neighbors and see each other's IP addresses. Same-origin dashboard scripts can access and use stored viewing keys even though the imported Web Crypto keys are non-extractable. Use synthetic or publishable data for public demos and distribute links only to the intended audience.
 - Field selection and string limits restrict the data forwarded by the CLI. They do not identify secrets or redact sensitive values inside the fields an operator allows.
 
-The Rust fixture (`cargo run --manifest-path cli/Cargo.toml --example protocol_fixture vectors`) generates v1 test vectors from fixed test keys. When Cargo is on `PATH`, the browser protocol tests generate a fresh set of vectors and exercise both directions, including the optional delegation. The `shared` fixture exchanges a signed head, a browser join request and a signed presence reply over standard input and output.
+The Rust fixture (`cargo run --manifest-path cli/Cargo.toml --example protocol_fixture vectors`) generates v1 test vectors from fixed test keys. When Cargo is on `PATH`, the browser protocol tests generate a fresh set of vectors and exercise both directions, including the optional delegation. They also cover the hybrid exchange, each combination with an endpoint that behaves like an X25519-only release, and rejection of downgraded or modified handshakes. The fixture modes `hybrid`, `open` and `pinned` run the CLI's handshake code, and `original` reproduces an X25519-only CLI. The `shared` fixture exchanges a signed head, a browser join request and a signed presence reply over standard input and output.
 
 ## Workbench activity records
 

@@ -21,6 +21,9 @@ pub struct Peer {
     pub expires: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
+    /// The key exchange suite this pair has used. Handshakes without it are refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite: Option<String>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -50,6 +53,18 @@ impl Peers {
         ensure!(next.len() <= MAX_PEERS, "Peer limit reached");
         self.replace(dir, next)?;
         Ok(old)
+    }
+
+    /// Records the suite of an authenticated connection. An existing suite never changes.
+    pub fn pin_suite(&mut self, dir: &Path, id: &str, suite: &str) -> Result<()> {
+        let mut next = self.0.clone();
+        let peer = next.get_mut(id).context("Unknown peer")?;
+        if let Some(saved) = &peer.suite {
+            ensure!(saved == suite, "Key exchange downgrade");
+            return Ok(());
+        }
+        peer.suite = Some(suite.into());
+        self.replace(dir, next)
     }
 
     pub fn revoke(&mut self, dir: &Path, id: &str) -> Result<Option<Peer>> {
@@ -222,6 +237,7 @@ mod tests {
                     secret: [3; 32],
                     expires,
                     root: None,
+                    suite: None,
                 },
             )
             .unwrap();
@@ -232,6 +248,28 @@ mod tests {
             .unwrap()
             .allowed("did:test", expires - 1)
             .is_none());
+    }
+
+    #[test]
+    fn pins_the_suite_once_without_changing_the_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = serde_json::json!({
+            "did:test": { "secret": vec![3; 32], "expires": 2_000_000_000u64 }
+        });
+        save_private(
+            &dir.path().join("peers.json"),
+            original.to_string().as_bytes(),
+        )
+        .unwrap();
+        let mut peers = Peers::load(dir.path()).unwrap();
+        peers.pin_suite(dir.path(), "did:test", "new").unwrap();
+        peers.pin_suite(dir.path(), "did:test", "new").unwrap();
+        assert!(peers.pin_suite(dir.path(), "did:test", "other").is_err());
+        assert!(peers.pin_suite(dir.path(), "did:other", "new").is_err());
+        let mut expected = original;
+        expected["did:test"]["suite"] = "new".into();
+        let saved = Peers::load(dir.path()).unwrap();
+        assert_eq!(serde_json::to_value(saved).unwrap(), expected);
     }
 
     #[test]

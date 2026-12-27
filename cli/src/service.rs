@@ -5,9 +5,8 @@ use crate::{
     ipc::{self, Command, Reply},
     net::{Incoming, Node, TransportOverrides},
     protocol::{
-        decode, did, fingerprint, generate_code, pair_psk, room, transcript, valid_peer, Channel,
-        Defer, Ephemeral, HistoryRequest, Record, Role, Wire, WireBody, HISTORY_PENDING,
-        REPLAY_WINDOW,
+        accept, did, fingerprint, generate_code, pair_psk, room, valid_peer, Channel, Defer,
+        HistoryRequest, KemOffer, Record, Wire, WireBody, HISTORY_PENDING, REPLAY_WINDOW,
     },
     share::Share,
     state::{self, now, now_millis, Peer, Peers},
@@ -611,11 +610,11 @@ impl Service {
             return;
         };
         match body {
-            WireBody::Hello { key } => {
+            WireBody::Hello { key, kem } => {
                 if self.limit.admit(&address)
                     && self.pending.len() < 32
                     && !self.pending.contains_key(&address)
-                    && self.hello(&address, &key, pairing).is_err()
+                    && self.hello(&address, &key, kem.as_ref(), pairing).is_err()
                 {
                     self.limit.failed(address);
                 }
@@ -667,37 +666,29 @@ impl Service {
         }
     }
 
-    fn hello(&mut self, address: &Address, key: &str, pairing: bool) -> Result<()> {
+    fn hello(
+        &mut self,
+        address: &Address,
+        key: &str,
+        kem: Option<&KemOffer>,
+        pairing: bool,
+    ) -> Result<()> {
         let (id, from) = address;
-        let psk = if pairing {
+        let (psk, required) = if pairing {
             let pair = self
                 .pairing
                 .as_ref()
                 .filter(|pair| pair.link.is_none() && Instant::now() < pair.deadline)
                 .context("Invitation unavailable")?;
-            &pair.psk
+            (&pair.psk, None)
         } else {
             let did = self.rooms.get(id).context("Unknown room")?;
-            &self
-                .peers
-                .allowed(did, now())
-                .context("Peer expired")?
-                .secret
+            let peer = self.peers.allowed(did, now()).context("Peer expired")?;
+            (&peer.secret, peer.suite.as_deref())
         };
-        let client = decode(key)?;
-        let (ephemeral, public) = Ephemeral::new();
-        let hash = transcript(id, from, &self.node.id, &client, &public)?;
-        let mut channel = ephemeral.agree(client, psk, hash, Role::Server)?;
-        let proof = channel.proof(&self.key);
-        let frame = channel.seal(&proof)?;
-        self.node.send(
-            id,
-            from,
-            WireBody::Response {
-                key: crate::protocol::encode(public),
-                frame,
-            },
-        )?;
+        let (response, channel) =
+            accept(id, from, &self.node.id, psk, key, kem, required, &self.key)?;
+        self.node.send(id, from, response)?;
         self.pending.insert(
             address.clone(),
             Pending {
@@ -747,10 +738,21 @@ impl Service {
             pair.link = Some(link);
             self.pending.retain(|(id, _), _| id != room);
         } else {
+            let peer = self
+                .peers
+                .allowed(&did, now())
+                .filter(|_| self.rooms.get(room) == Some(&did))
+                .context("Browser DID not authorized")?;
+            // The pair may have been pinned after this handshake started.
             ensure!(
-                self.rooms.get(room) == Some(&did) && self.peers.allowed(&did, now()).is_some(),
-                "Browser DID not authorized"
+                peer.suite.is_none() || peer.suite.as_deref() == link.channel.suite(),
+                "Key exchange downgrade"
             );
+            if let Some(suite) = link.channel.suite() {
+                self.peers
+                    .pin_suite(&self.dir, &did, suite)
+                    .inspect_err(|err| eprintln!("Could not save the key exchange suite: {err}"))?;
+            }
             if let Some(pair) = self
                 .pairing
                 .as_ref()
@@ -986,6 +988,7 @@ impl Service {
                 secret,
                 expires,
                 root: link.root.clone(),
+                suite: link.channel.suite().map(str::to_owned),
             },
         ) {
             Ok(old) => old,
@@ -1020,6 +1023,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::{Ephemeral, Role, HYBRID};
     use std::sync::mpsc;
 
     #[test]
@@ -1181,7 +1185,7 @@ mod tests {
                 replay_window: modern.then_some(REPLAY_WINDOW),
                 ..Delivery::default()
             };
-            let mut tx = Channel::derive(&[1; 32], &[2; 32], [3; 32], Role::Server);
+            let mut tx = Channel::derive(&[1; 32], None, &[2; 32], [3; 32], Role::Server);
             let mut bytes = |record: &Record| {
                 let plaintext = serde_json::to_vec(record).unwrap().len();
                 let wire = Wire::bytes(WireBody::Sealed {
@@ -1247,6 +1251,7 @@ mod tests {
                             secret: old_secret,
                             expires,
                             root: None,
+                            suite: None,
                         },
                     )
                     .unwrap();
@@ -1255,7 +1260,7 @@ mod tests {
             let (host, _) = Ephemeral::new();
             let psk = [2; 32];
             let channel = host
-                .agree(browser_key, &psk, [0; 32], Role::Server)
+                .agree(browser_key, None, &psk, [0; 32], Role::Server)
                 .unwrap();
             let secret = channel.pair_secret();
             let new_room = room(&secret, false);
@@ -1267,6 +1272,7 @@ mod tests {
                         secret,
                         expires: expires + 1_000,
                         root: None,
+                        suite: None,
                     },
                 )
                 .unwrap();
@@ -1330,5 +1336,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn pins_a_saved_pair_on_its_first_hybrid_connection_and_then_refuses_legacy() {
+        let dir = tempfile::tempdir().unwrap();
+        let browser = SigningKey::from_bytes(&[4; 32]);
+        let id = did(&browser.verifying_key());
+        let secret = [1; 32];
+        let private = room(&secret, false);
+        let mut peers = Peers::default();
+        let peer = Peer {
+            secret,
+            expires: now() + 1_000,
+            root: None,
+            suite: None,
+        };
+        peers.insert(dir.path(), id.clone(), peer).unwrap();
+        let mut service = Service {
+            dir: dir.path().into(),
+            config: Config::default(),
+            view_reload: ViewReload::new(Instant::now()),
+            node: Node {
+                id: "host".into(),
+                inbox: mpsc::channel().1,
+            },
+            key: SigningKey::from_bytes(&[3; 32]),
+            peers,
+            rooms: [(private.clone(), id.clone())].into(),
+            room_retry: HashMap::new(),
+            pairing: None,
+            pending: HashMap::new(),
+            active: HashMap::new(),
+            limit: Limit::new(),
+            history: History::new(1),
+            inbox: None,
+            share: None,
+        };
+        let address = (private, "browser".to_owned());
+        for (hybrid, accepted, pinned) in [
+            (false, true, false),
+            (true, true, true),
+            (false, false, true),
+            (true, true, true),
+        ] {
+            let kem = hybrid.then_some(&[5; 32]);
+            let channel = |role| Channel::derive(&[6; 32], kem, &secret, [7; 32], role);
+            let mut client = channel(Role::Client);
+            let mut proof = client.proof(&browser);
+            if !hybrid {
+                proof.suites.clear();
+            }
+            let frame = client.seal(&proof).unwrap();
+            let pending = Pending {
+                channel: channel(Role::Server),
+                deadline: Instant::now() + HANDSHAKE,
+            };
+            let result = service.finish(&address, pending, frame, false);
+            assert_eq!(result.is_ok(), accepted);
+            let saved = Peers::load(dir.path()).unwrap();
+            let saved = saved.allowed(&id, now()).unwrap();
+            assert_eq!(saved.suite.as_deref(), pinned.then_some(HYBRID));
+            assert_eq!(saved.secret, secret);
+        }
+        let error = service
+            .hello(&address, &crate::protocol::encode([9; 32]), None, false)
+            .unwrap_err();
+        assert!(error.to_string().contains("downgrade"));
+        assert!(service.pending.is_empty());
     }
 }

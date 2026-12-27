@@ -2,6 +2,7 @@ import type { DelegationV1 } from '@tik-choco/mistseed/identity/core'
 import { UiError } from './lib/i18n/errors'
 import { ed25519, x25519 } from '@noble/curves/ed25519.js'
 import { sha256 } from '@noble/hashes/sha2.js'
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 
 export type Bytes = Uint8Array<ArrayBuffer>
 export const utf8 = new TextEncoder()
@@ -10,6 +11,10 @@ const context = 'livetail/v1/'
 export const maxWire = 24_576
 export const maxPlaintext = 16_384
 const version = 1
+/** Identifies the X25519 and ML-KEM-768 key exchange. A channel without a suite is X25519 only. */
+export const hybrid = 'x25519-mlkem768'
+const kemKeyLength = 1184
+const kemCiphertextLength = 1088
 const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 
 export type Role = 'client' | 'server'
@@ -18,7 +23,8 @@ export interface Signer {
   sign: (input: Bytes) => Promise<Bytes>
   delegation?: () => Promise<DelegationV1 | undefined>
 }
-export interface Proof { key: string; sig: string; mac: string; delegation?: DelegationV1 }
+/** `suites` lists what the signer supports, so that the peer can detect a removed offer. */
+export interface Proof { key: string; sig: string; mac: string; suites?: string[]; delegation?: DelegationV1 }
 export interface Frame { seq: number; ciphertext: string }
 export interface Event { at: number; data: Record<string, unknown>; position?: number }
 export interface Cursor { stream: string; cursor: number }
@@ -27,8 +33,8 @@ export type DeferredType = typeof deferredTypes[number]
 export const replayWindow = 8
 export const historyPending = 4
 export type Wire =
-  | { t: 'hello'; key: string }
-  | { t: 'response'; key: string; frame: Frame }
+  | { t: 'hello'; key: string; kem?: { suite: string; key: string } }
+  | { t: 'response'; key: string; kem?: { suite: string; ciphertext: string }; frame: Frame }
   | { t: 'finish' | 'sealed'; frame: Frame }
 
 export const binary = (object: unknown): Bytes => utf8.encode(JSON.stringify(object))
@@ -184,12 +190,17 @@ export async function fingerprint(key: Bytes): Promise<string> {
   return Array.from(await hash(key), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-export function transcript(room: string, clientId: string, serverId: string, client: Bytes, server: Bytes): Promise<Bytes> {
+export function transcript(room: string, clientId: string, serverId: string, client: Bytes, server: Bytes,
+  kem?: { key: Bytes; ciphertext: Bytes }): Promise<Bytes> {
   if (![room, clientId, serverId].every(validId) || clientId === serverId || client.length !== 32 || server.length !== 32) {
     throw new Error('Invalid channel identifiers')
   }
-  const fields = [room, clientId, serverId].map((value) => concat(Uint8Array.of(0, value.length), utf8.encode(value)))
-  return hash(concat(utf8.encode(context + 'transcript\0'), ...fields, client, server))
+  if (kem && (kem.key.length !== kemKeyLength || kem.ciphertext.length !== kemCiphertextLength)) {
+    throw new Error('Invalid ML-KEM field')
+  }
+  const fields = [...(kem ? [hybrid] : []), room, clientId, serverId].map((value) => concat(Uint8Array.of(0, value.length), utf8.encode(value)))
+  const label = kem ? 'transcript/hybrid\0' : 'transcript\0'
+  return hash(concat(utf8.encode(context + label), ...fields, client, server, ...(kem ? [kem.key, kem.ciphertext] : [])))
 }
 
 export async function ephemeral(): Promise<{ publicKey: Bytes; agree: (remote: Bytes) => Promise<Bytes> }> {
@@ -219,12 +230,18 @@ export function parseWire(data: Uint8Array): Wire {
   const wire = object(unbinary(data))
   if (wire.v !== version) throw new Error('Unsupported Livetail protocol version')
   switch (wire.t) {
-    case 'hello': return { t: wire.t, key: string(wire.key) }
-    case 'response': return { t: wire.t, key: string(wire.key), frame: frame(wire.frame) }
+    case 'hello': return { t: wire.t, key: string(wire.key), ...kemField(wire.kem, 'key') }
+    case 'response': return { t: wire.t, key: string(wire.key), ...kemField(wire.kem, 'ciphertext'), frame: frame(wire.frame) }
     case 'finish':
     case 'sealed': return { t: wire.t, frame: frame(wire.frame) }
     default: throw new Error('Unknown message')
   }
+}
+
+function kemField<T extends 'key' | 'ciphertext'>(value: unknown, field: T) {
+  if (value === undefined) return
+  const data = object(value)
+  return { kem: { suite: string(data.suite), [field]: string(data[field]) } as { suite: string } & Record<T, string> }
 }
 
 function frame(value: unknown): Frame {
@@ -252,10 +269,11 @@ export class Channel {
   private readonly proofKey: CryptoKey
   readonly pairSecret: Bytes
   readonly sas: string
+  readonly suite?: string
 
   private constructor(
     role: Role, hash: Bytes, sendKey: CryptoKey, receiveKey: CryptoKey,
-    proofKey: CryptoKey, pairSecret: Bytes, sas: string,
+    proofKey: CryptoKey, pairSecret: Bytes, sas: string, suite?: string,
   ) {
     this.role = role
     this.hash = hash
@@ -264,11 +282,16 @@ export class Channel {
     this.proofKey = proofKey
     this.pairSecret = pairSecret
     this.sas = sas
+    this.suite = suite
   }
 
-  static async derive(dh: Bytes, psk: Bytes, hash: Bytes, role: Role): Promise<Channel> {
+  /** `kem` is the ML-KEM shared secret. Without it the channel uses X25519 only. */
+  static async derive(dh: Bytes, psk: Bytes, hash: Bytes, role: Role, kem?: Bytes): Promise<Channel> {
     if (!dh.some(Boolean)) throw new Error('Invalid X25519 agreement')
-    const master = await expand(dh, 'session', hash, psk)
+    if (kem && kem.length !== 32) throw new Error('Invalid ML-KEM shared secret')
+    const ikm = kem ? concat(kem, dh) : dh
+    const master = await expand(ikm, kem ? 'hybrid session' : 'session', hash, psk)
+    if (kem) ikm.fill(0)
     const key = (label: string) => expand(master, label, hash)
     const [send, receive, mac, secret, sas] = await Promise.all([
       key(role).then((bytes) => aesKey(bytes, 'encrypt')),
@@ -278,7 +301,7 @@ export class Channel {
     ])
     master.fill(0)
     const check = (new DataView(sas.buffer).getUint32(0) % 1_000_000).toString().padStart(6, '0')
-    return new Channel(role, hash, send, receive, mac, secret, check)
+    return new Channel(role, hash, send, receive, mac, secret, check, kem && hybrid)
   }
 
   private binding(role: Role, key: Bytes): Promise<Bytes> {
@@ -290,7 +313,7 @@ export class Channel {
     const sig = await signer.sign(binding)
     const mac = new Uint8Array(await crypto.subtle.sign('HMAC', this.proofKey, concat(binding, sig)))
     const delegation = await signer.delegation?.()
-    return { key: encode(signer.publicKey), sig: encode(sig), mac: encode(mac), ...(delegation && { delegation }) }
+    return { key: encode(signer.publicKey), sig: encode(sig), mac: encode(mac), suites: [hybrid], ...(delegation && { delegation }) }
   }
 
   async verify(value: unknown): Promise<Bytes> {
@@ -301,6 +324,9 @@ export class Channel {
     if (!await crypto.subtle.verify('HMAC', this.proofKey, decode(proof.mac, 32), concat(binding, sig))) {
       throw new Error('Invalid proof MAC')
     }
+    // The peer's proof frame is authenticated, so an intermediary cannot remove its suites.
+    if (proof.suites !== undefined && !Array.isArray(proof.suites)) throw new Error('Invalid proof suites')
+    if (!this.suite && proof.suites?.includes(hybrid)) throw new Error('Key exchange downgrade')
     // Apply strict point checks before verification to match the Rust endpoint.
     if (ed25519.Point.fromBytes(key).isSmallOrder() || ed25519.Point.fromBytes(sig.subarray(0, 32)).isSmallOrder()) {
       throw new Error('Invalid Ed25519 point')
@@ -344,24 +370,44 @@ export class Channel {
 }
 
 export class ClientHello {
-  readonly key: Bytes
+  readonly wire: Extract<Wire, { t: 'hello' }>
+  private readonly key: Bytes
   private readonly agree: (remote: Bytes) => Promise<Bytes>
+  private readonly kem: { publicKey: Bytes; secretKey: Bytes }
 
-  private constructor(key: Bytes, agree: (remote: Bytes) => Promise<Bytes>) {
+  private constructor(key: Bytes, agree: (remote: Bytes) => Promise<Bytes>, kem: { publicKey: Bytes; secretKey: Bytes }) {
     this.key = key
     this.agree = agree
+    this.kem = kem
+    this.wire = { t: 'hello', key: encode(key), kem: { suite: hybrid, key: encode(kem.publicKey) } }
   }
 
   static async create(): Promise<ClientHello> {
     const { publicKey, agree } = await ephemeral()
-    return new ClientHello(publicKey, agree)
+    return new ClientHello(publicKey, agree, ml_kem768.keygen())
   }
 
-  async finish(room: string, self: string, remote: string, psk: Bytes, response: Extract<Wire, {t: 'response'}>, signer: Signer, expected?: string) {
+  /** Verifies the host's response. `required` is the suite saved with the pair. A hello can finish once. */
+  async finish(room: string, self: string, remote: string, psk: Bytes, response: Extract<Wire, {t: 'response'}>, signer: Signer,
+    expected?: string, required?: string) {
+    const { publicKey, secretKey } = this.kem
+    let kem: Bytes | undefined
+    let fields: { key: Bytes; ciphertext: Bytes } | undefined
+    try {
+      if (required !== undefined && response.kem?.suite !== required) throw new Error('Key exchange downgrade')
+      if (response.kem) {
+        if (response.kem.suite !== hybrid) throw new Error('Unsupported key exchange suite')
+        fields = { key: publicKey, ciphertext: decode(response.kem.ciphertext, kemCiphertextLength) }
+        kem = ml_kem768.decapsulate(fields.ciphertext, secretKey)
+      }
+    } finally {
+      secretKey.fill(0)
+    }
     const server = decode(response.key, 32)
     const dh = await this.agree(server)
-    const channel = await Channel.derive(dh, psk, await transcript(room, self, remote, this.key, server), 'client')
+    const channel = await Channel.derive(dh, psk, await transcript(room, self, remote, this.key, server, fields), 'client', kem)
     dh.fill(0)
+    kem?.fill(0)
     const remoteKey = await channel.verify(await channel.open(response.frame))
     const remoteDid = did(remoteKey)
     if (expected !== undefined && remoteDid !== expected) throw new Error('Host DID changed')

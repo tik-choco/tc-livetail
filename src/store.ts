@@ -16,6 +16,8 @@ export interface Pair {
   leaf?: string
   secret: string
   expires: number
+  /** The key exchange suite this pair has used. Responses without it are refused. */
+  suite?: string
 }
 
 const databaseName = 'tc-livetail'
@@ -278,6 +280,25 @@ export async function identity(pair?: Pair): Promise<Signer & { did: string }> {
 
 export const listPairs = () => query<Pair[]>('pairs', 'readonly', (store) => store.getAll())
 export const savePair = (pair: Pair) => query('pairs', 'readwrite', (store) => store.put(pair))
+
+/** Records the suite of an authenticated connection, unless the pair was removed or replaced meanwhile. */
+export async function pinSuite({ did, secret }: Pair, suite: string) {
+  const db = await openDatabase(databaseName)
+  if (!db) throw new UiError('status.storageFailed')
+  try {
+    await transaction(db, 'pairs', 'readwrite', (tx) => {
+      const store = tx.objectStore('pairs')
+      const saved = store.get(did)
+      saved.onsuccess = () => {
+        const pair = saved.result as Pair | undefined
+        if (pair?.secret === secret && pair.suite === undefined) store.put({ ...pair, suite })
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
 export const removePair = (did: string) => query('pairs', 'readwrite', (store) => store.delete(did))
 
 const shareKey = (room: string) => 'share:' + room

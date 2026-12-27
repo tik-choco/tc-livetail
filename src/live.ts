@@ -7,7 +7,7 @@ import {
   binary, ClientHello, decode, did, encode, fingerprint, integer, maxPlaintext, maxWire, object, pairPsk,
   deferredTypes, historyPage, historyPending, parseWire, replayWindow, roomFor, streamBatch, streamView, string, validId, wireBytes,
 } from './protocol'
-import { identity, savePair, type Pair } from './store'
+import { identity, listPairs, pinSuite, savePair, type Pair } from './store'
 import { attachmentLimits, createUpload, fileHash, fileInfo, requestFits, type Attachment, type AttachmentLimits } from './attachments'
 import { SharedConnection } from './share-live'
 import type { ShareAccess } from './share-protocol'
@@ -155,7 +155,7 @@ class Attempt {
         const hello = await ClientHello.create()
         if (this.closed) return
         this.candidates.set(from, hello)
-        this.sendWire(from, { t: 'hello', key: encode(hello.key) })
+        this.sendWire(from, hello.wire)
       })
     }
     if (type === EVENT_PEER_DISCONNECTED) {
@@ -177,10 +177,11 @@ class Attempt {
       const hello = this.candidates.get(from)
       if (!hello) return
       this.candidates.delete(from)
+      const saved = this.input.options.pairing ? undefined : this.input.options.pair
       let result: Awaited<ReturnType<ClientHello['finish']>>
       try {
         result = await hello.finish(this.input.room, currentNodeId(), from, this.input.psk, wire, this.input.signer,
-          this.input.options.pairing ? undefined : this.input.options.pair.did)
+          saved?.did, saved?.suite)
       } catch {
         // Continue discovery if an unauthenticated responder sent this.
         return
@@ -190,6 +191,12 @@ class Attempt {
       this.remoteDid = result.remoteDid
       this.channel = result.channel
       this.candidates.clear()
+      const { suite } = result.channel
+      if (saved && suite && saved.suite === undefined) {
+        await pinSuite(saved, suite)
+        saved.suite = suite
+        if (this.closed) return
+      }
       this.sendWire(from, { t: 'finish', frame: result.finish })
       if (this.input.options.pairing) {
         const [hostFingerprint, browserFingerprint] = await Promise.all([
@@ -227,7 +234,8 @@ class Attempt {
     }
     const expires = integer(record.expires)
     if (expires <= Date.now() / 1000) throw new UiError('status.pairExpired')
-    const pair = { did: this.remoteDid, leaf: did(this.input.signer.publicKey), expires, secret: encode(this.channel.pairSecret) }
+    const { pairSecret, suite } = this.channel
+    const pair: Pair = { did: this.remoteDid, leaf: did(this.input.signer.publicKey), expires, secret: encode(pairSecret), ...(suite && { suite }) }
     await savePair(pair)
     if (this.closed) return
     await this.send({ t: 'stored' })
@@ -547,7 +555,11 @@ export class LiveClient {
         pair = result.pair
         this.callbacks.paired(pair)
       } else {
-        pair = input.pair
+        // The caller's copy may predate the suite saved by an earlier connection.
+        const { did, secret, suite } = input.pair
+        const saved = (await listPairs()).find((row) => row.did === did && row.secret === secret)
+        if (!current()) return
+        pair = { ...input.pair, suite: saved?.suite ?? suite }
       }
       const secret = pairing ? decode(pair.secret, 32) : initialPsk
       let delay = 1_000

@@ -1,10 +1,11 @@
 use anyhow::{bail, ensure, Context, Result};
 use ed25519_dalek::SigningKey;
 use livetail::protocol::{
-    decode, did, encode, fingerprint, pair_psk, room, transcript, AttachmentLimits, Channel,
-    Ephemeral, Record, Role, Wire, WireBody,
+    accept, decode, did, encode, fingerprint, pair_psk, room, transcript, AttachmentLimits,
+    Channel, Ephemeral, Proof, Record, Role, Wire, WireBody, HYBRID, KEM_CIPHERTEXT, KEM_KEY,
 };
 use livetail::share_protocol::{RequestKind, ShareKeys};
+use ml_kem::{kem::KeyExport, DecapsulationKey768};
 use serde_json::json;
 use std::io::{self, BufRead, Write};
 use x25519_dalek::{x25519, X25519_BASEPOINT_BYTES};
@@ -18,7 +19,10 @@ fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         Some("vectors") => print_vectors(),
         Some("shared") => shared_interop(),
-        expected_root => interop(expected_root),
+        Some(mode @ ("hybrid" | "open" | "pinned" | "original")) => {
+            interop(mode, std::env::args().nth(2).as_deref())
+        }
+        _ => bail!("Usage: protocol_fixture vectors|shared|hybrid|open|pinned|original [root DID]"),
     }
 }
 
@@ -30,11 +34,37 @@ fn print_vectors() -> Result<()> {
     let client_public = x25519(client_private, X25519_BASEPOINT_BYTES);
     let server_public = x25519(server_private, X25519_BASEPOINT_BYTES);
     let shared = x25519(client_private, server_public);
-    let hash = transcript(&room_id, CLIENT, SERVER, &client_public, &server_public)?;
+    let hash = transcript(
+        &room_id,
+        CLIENT,
+        SERVER,
+        &client_public,
+        &server_public,
+        None,
+    )?;
     let key = SigningKey::from_bytes(&[0x42; 32]);
-    let mut channel = Channel::derive(&shared, &psk, hash, Role::Server);
+    let mut channel = Channel::derive(&shared, None, &psk, hash, Role::Server);
     let proof = channel.proof(&key);
     let sealed = channel.seal(&proof)?;
+    let kem_seed = [0x33; 64];
+    let kem_key = DecapsulationKey768::from_seed(kem_seed.into());
+    let kem_public: [u8; KEM_KEY] = kem_key.encapsulation_key().to_bytes().into();
+    let (kem_ciphertext, kem_shared) = kem_key
+        .encapsulation_key()
+        .encapsulate_deterministic(&[0x44; 32].into());
+    let kem_ciphertext: [u8; KEM_CIPHERTEXT] = kem_ciphertext.into();
+    let kem_shared: [u8; 32] = kem_shared.into();
+    let hybrid_hash = transcript(
+        &room_id,
+        CLIENT,
+        SERVER,
+        &client_public,
+        &server_public,
+        Some((&kem_public, &kem_ciphertext)),
+    )?;
+    let mut hybrid = Channel::derive(&shared, Some(&kem_shared), &psk, hybrid_hash, Role::Server);
+    let hybrid_proof = hybrid.proof(&key);
+    let hybrid_sealed = hybrid.seal(&hybrid_proof)?;
     let stream = [
         Record::View {
             settings: json!({}),
@@ -84,13 +114,21 @@ fn print_vectors() -> Result<()> {
             "psk": encode(psk), "room": room_id, "hash": encode(hash),
             "serverDid": did(&key.verifying_key()), "fingerprint": fingerprint(&key.verifying_key().to_bytes()),
             "proof": proof, "sealed": sealed, "stream": stream, "sas": channel.sas(),
-            "pairSecret": encode(channel.pair_secret()), "privateRoom": room(&channel.pair_secret(), false)
+            "pairSecret": encode(channel.pair_secret()), "privateRoom": room(&channel.pair_secret(), false),
+            "hybrid": {
+                "suite": HYBRID, "kemSeed": encode(kem_seed), "kemKey": encode(kem_public),
+                "kemCiphertext": encode(kem_ciphertext), "kemShared": encode(kem_shared),
+                "hash": encode(hybrid_hash), "proof": hybrid_proof, "sealed": hybrid_sealed,
+                "sas": hybrid.sas(), "pairSecret": encode(hybrid.pair_secret()),
+            }
         }))?
     );
     Ok(())
 }
 
-fn interop(expected_root: Option<&str>) -> Result<()> {
+/// `hybrid` expects the hybrid suite, `open` allows an original browser, `pinned` has a saved
+/// suite, and `original` reproduces a CLI that ignores the ML-KEM fields.
+fn interop(mode: &str, expected_root: Option<&str>) -> Result<()> {
     let key = SigningKey::from_bytes(&[0x42; 32]);
     let psk = pair_psk(CODE)?;
     let room_id = room(&psk, true);
@@ -105,24 +143,43 @@ fn interop(expected_root: Option<&str>) -> Result<()> {
         stdout.flush()?;
         Ok(())
     };
-    let WireBody::Hello { key: client } = read(input.next())? else {
+    let WireBody::Hello { key: client, kem } = read(input.next())? else {
         bail!("Expected hello")
     };
-    let client = decode(&client)?;
-    let (ephemeral, public) = Ephemeral::new();
-    let hash = transcript(&room_id, CLIENT, SERVER, &client, &public)?;
-    let mut channel = ephemeral.agree(client, &psk, hash, Role::Server)?;
-    let proof = channel.proof(&key);
-    let frame = channel.seal(&proof)?;
-    write(WireBody::Response {
-        key: encode(public),
-        frame,
-    })?;
+    let mut channel = if mode == "original" {
+        let client = decode(&client)?;
+        let (ephemeral, public) = Ephemeral::new();
+        let hash = transcript(&room_id, CLIENT, SERVER, &client, &public, None)?;
+        let mut channel = ephemeral.agree(client, None, &psk, hash, Role::Server)?;
+        let mut proof = channel.proof(&key);
+        proof.suites.clear();
+        let frame = channel.seal(&proof)?;
+        write(WireBody::Response {
+            key: encode(public),
+            kem: None,
+            frame,
+        })?;
+        channel
+    } else {
+        let required = (mode == "pinned").then_some(HYBRID);
+        let kem = kem.as_ref();
+        let (response, channel) =
+            accept(&room_id, CLIENT, SERVER, &psk, &client, kem, required, &key)?;
+        write(response)?;
+        channel
+    };
     let WireBody::Finish { frame } = read(input.next())? else {
         bail!("Expected finish")
     };
-    let proof = channel.open(frame)?;
+    let mut proof: Proof = channel.open(frame)?;
+    if mode == "original" {
+        proof.suites.clear();
+    }
     let (_, root) = channel.verify_peer(proof, TEST_TIME_MS)?;
+    ensure!(
+        mode != "hybrid" || channel.suite() == Some(HYBRID),
+        "Expected the hybrid suite"
+    );
     ensure!(
         root.as_deref() == expected_root,
         "Unexpected verified root: {root:?}"

@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { createDidIdentity, publicDidIdentity, type DidIdentity } from '@tik-choco/mistseed/identity'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { identity, listPairs, removePair, type Pair } from '../src/store'
+import { identity, listPairs, pinSuite, removePair, savePair, type Pair } from '../src/store'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -32,6 +32,20 @@ test('migrates saved pairs and a non-extractable legacy key before retiring the 
   expect(await dbFactory.databases()).toEqual([{ name: 'tc-livetail', version: 1 }])
   await removePair(pair.did)
   expect(await listPairs()).toEqual([other])
+})
+
+test('saves a suite on the matching pair only and does not restore a removed pair', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  const pair: Pair = { did: 'host', leaf: 'leaf', secret: 'dummy', expires: 2_000_000_000 }
+  await savePair(pair)
+  await pinSuite({ ...pair, secret: 'replaced' }, 'suite')
+  expect(await listPairs()).toStrictEqual([pair])
+  await pinSuite(pair, 'suite')
+  await pinSuite(pair, 'other')
+  expect(await listPairs()).toStrictEqual([{ ...pair, suite: 'suite' }])
+  await removePair(pair.did)
+  await pinSuite(pair, 'suite')
+  expect(await listPairs()).toEqual([])
 })
 
 describe('a DID replaced by another app on the origin', () => {

@@ -767,8 +767,8 @@ mod tests {
         assert_eq!(event.data, json!({"type": "message", "message": expected}));
 
         assert!(serde_json::to_vec(&record).unwrap().len() <= MAX_PLAINTEXT);
-        let mut server = Channel::derive(&[1; 32], &[2; 32], [3; 32], Role::Server);
-        let mut client = Channel::derive(&[1; 32], &[2; 32], [3; 32], Role::Client);
+        let mut server = Channel::derive(&[1; 32], None, &[2; 32], [3; 32], Role::Server);
+        let mut client = Channel::derive(&[1; 32], None, &[2; 32], [3; 32], Role::Client);
         let frame = server.seal(&record).unwrap();
         let wire = Wire::bytes(WireBody::Sealed { frame }).unwrap();
         assert!(wire.len() <= MAX_WIRE);

@@ -7,6 +7,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use ml_kem::{kem::Encapsulate, EncapsulationKey768};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +21,10 @@ pub const MAX_WIRE: usize = 24_576;
 pub const MAX_PLAINTEXT: usize = 16_384;
 const VERSION: u8 = 1;
 const CONTEXT: &str = "livetail/v1/";
+/// Identifies the X25519 and ML-KEM-768 key exchange. A channel without a suite is X25519 only.
+pub const HYBRID: &str = "x25519-mlkem768";
+pub const KEM_KEY: usize = 1184;
+pub const KEM_CIPHERTEXT: usize = 1088;
 
 pub fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
@@ -146,6 +151,7 @@ pub fn transcript(
     server_id: &str,
     client: &[u8; 32],
     server: &[u8; 32],
+    kem: Option<(&[u8; KEM_KEY], &[u8; KEM_CIPHERTEXT])>,
 ) -> Result<[u8; 32]> {
     ensure!(
         valid_peer(room_id)
@@ -155,13 +161,25 @@ pub fn transcript(
         "Invalid channel identifiers"
     );
     let mut hash = Sha256::new();
-    hash.update(b"livetail/v1/transcript\0");
-    for field in [room_id, client_id, server_id] {
+    hash.update(if kem.is_some() {
+        b"livetail/v1/transcript/hybrid\0".as_slice()
+    } else {
+        b"livetail/v1/transcript\0"
+    });
+    for field in kem
+        .map(|_| HYBRID)
+        .into_iter()
+        .chain([room_id, client_id, server_id])
+    {
         hash.update((field.len() as u16).to_be_bytes());
         hash.update(field.as_bytes());
     }
     hash.update(client);
     hash.update(server);
+    if let Some((key, ciphertext)) = kem {
+        hash.update(key);
+        hash.update(ciphertext);
+    }
     Ok(hash.finalize().into())
 }
 
@@ -192,6 +210,9 @@ pub struct Proof {
     pub key: String,
     pub sig: String,
     pub mac: String,
+    /// Suites the signer supports, so that the peer can detect a removed offer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suites: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<serde_json::Value>,
 }
@@ -199,6 +220,18 @@ pub struct Proof {
 #[derive(Serialize, Deserialize)]
 pub struct Frame {
     pub seq: u32,
+    pub ciphertext: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct KemOffer {
+    pub suite: String,
+    pub key: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct KemReply {
+    pub suite: String,
     pub ciphertext: String,
 }
 
@@ -212,10 +245,23 @@ pub struct Wire {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum WireBody {
-    Hello { key: String },
-    Response { key: String, frame: Frame },
-    Finish { frame: Frame },
-    Sealed { frame: Frame },
+    Hello {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kem: Option<KemOffer>,
+    },
+    Response {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kem: Option<KemReply>,
+        frame: Frame,
+    },
+    Finish {
+        frame: Frame,
+    },
+    Sealed {
+        frame: Frame,
+    },
 }
 
 impl Wire {
@@ -419,18 +465,75 @@ impl Ephemeral {
     pub fn agree(
         self,
         peer: [u8; 32],
+        kem: Option<&[u8; 32]>,
         psk: &[u8; 32],
         hash: [u8; 32],
         role: Role,
     ) -> Result<Channel> {
         let dh = self.0.diffie_hellman(&PublicKey::from(peer));
         ensure!(dh.was_contributory(), "Invalid X25519 agreement");
-        Ok(Channel::derive(dh.as_bytes(), psk, hash, role))
+        Ok(Channel::derive(dh.as_bytes(), kem, psk, hash, role))
     }
+}
+
+/// Answers a browser's hello with the CLI's proof. `required` is the suite saved with the pair.
+#[allow(clippy::too_many_arguments)]
+pub fn accept(
+    room_id: &str,
+    client_id: &str,
+    server_id: &str,
+    psk: &[u8; 32],
+    key: &str,
+    kem: Option<&KemOffer>,
+    required: Option<&str>,
+    signer: &SigningKey,
+) -> Result<(WireBody, Channel)> {
+    ensure!(
+        required.is_none_or(|suite| kem.is_some_and(|kem| kem.suite == suite)),
+        "Key exchange downgrade"
+    );
+    let client = decode(key)?;
+    let (ephemeral, public) = Ephemeral::new();
+    let kem = kem
+        .map(|offer| {
+            ensure!(offer.suite == HYBRID, "Unsupported key exchange suite");
+            let key = decode::<KEM_KEY>(&offer.key)?;
+            let (ciphertext, shared) = EncapsulationKey768::new(&key.into())
+                .map_err(|_| anyhow!("Invalid ML-KEM key"))?
+                .encapsulate();
+            let ciphertext: [u8; KEM_CIPHERTEXT] = ciphertext.into();
+            Ok((key, ciphertext, Zeroizing::new(<[u8; 32]>::from(shared))))
+        })
+        .transpose()?;
+    let hash = transcript(
+        room_id,
+        client_id,
+        server_id,
+        &client,
+        &public,
+        kem.as_ref().map(|(key, ciphertext, _)| (key, ciphertext)),
+    )?;
+    let shared = kem.as_ref().map(|(_, _, shared)| &**shared);
+    let mut channel = ephemeral.agree(client, shared, psk, hash, Role::Server)?;
+    let proof = channel.proof(signer);
+    let frame = channel.seal(&proof)?;
+    let kem = kem.map(|(_, ciphertext, _)| KemReply {
+        suite: HYBRID.into(),
+        ciphertext: encode(ciphertext),
+    });
+    Ok((
+        WireBody::Response {
+            key: encode(public),
+            kem,
+            frame,
+        },
+        channel,
+    ))
 }
 
 pub struct Channel {
     pub hash: [u8; 32],
+    suite: Option<&'static str>,
     proof_key: Zeroizing<[u8; 32]>,
     sas_key: Zeroizing<[u8; 32]>,
     pair_secret: Zeroizing<[u8; 32]>,
@@ -442,14 +545,26 @@ pub struct Channel {
 }
 
 impl Channel {
-    pub fn derive(dh: &[u8; 32], psk: &[u8; 32], hash: [u8; 32], role: Role) -> Self {
-        let master = Zeroizing::new(expand(dh, Some(psk), "session", &hash));
+    pub fn derive(
+        dh: &[u8; 32],
+        kem: Option<&[u8; 32]>,
+        psk: &[u8; 32],
+        hash: [u8; 32],
+        role: Role,
+    ) -> Self {
+        let master = Zeroizing::new(if let Some(kem) = kem {
+            let ikm = Zeroizing::new([kem.as_slice(), dh].concat());
+            expand(&ikm, Some(psk), "hybrid session", &hash)
+        } else {
+            expand(dh, Some(psk), "session", &hash)
+        });
         let key = |label: &str| Zeroizing::new(expand(master.as_ref(), None, label, &hash));
         let cipher = |role: Role| {
             Aes256Gcm::new_from_slice(key(role.label()).as_ref()).expect("fixed AES length")
         };
         Self {
             hash,
+            suite: kem.map(|_| HYBRID),
             proof_key: key("proof"),
             sas_key: key("sas"),
             pair_secret: key("pair secret"),
@@ -491,6 +606,7 @@ impl Channel {
             key: encode(key),
             sig: encode(sig.to_bytes()),
             mac: encode(self.mac(&binding, &sig).finalize().into_bytes()),
+            suites: vec![HYBRID.into()],
             delegation: None,
         }
     }
@@ -502,6 +618,11 @@ impl Channel {
         self.mac(&binding, &sig)
             .verify_slice(&decode::<32>(&proof.mac)?)
             .context("Invalid proof MAC")?;
+        // The peer's proof frame is authenticated, so an intermediary cannot remove its suites.
+        ensure!(
+            self.suite.is_some() || !proof.suites.iter().any(|suite| suite == HYBRID),
+            "Key exchange downgrade"
+        );
         let key = VerifyingKey::from_bytes(&key)?;
         key.verify_strict(&binding, &sig)?;
         Ok(key)
@@ -516,6 +637,11 @@ impl Channel {
         let key = self.verify(proof)?;
         let root = delegation.and_then(|value| crate::delegation::root(value, &did(&key), at_ms));
         Ok((key, root))
+    }
+
+    /// The negotiated suite, or `None` for X25519 only.
+    pub fn suite(&self) -> Option<&'static str> {
+        self.suite
     }
 
     pub fn pair_secret(&self) -> [u8; 32] {
@@ -595,6 +721,7 @@ fn nonce(seq: u32) -> [u8; 12] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ml_kem::kem::{Decapsulate, KeyExport};
     use serde_json::json;
 
     /// Obviously fake pairing code used only by these tests.
@@ -604,11 +731,193 @@ mod tests {
         let (client, c) = Ephemeral::new();
         let (server, s) = Ephemeral::new();
         let psk = pair_psk(DUMMY_PAIR_CODE).unwrap();
-        let hash = transcript(&room(&psk, true), "client", "server", &c, &s).unwrap();
-        (
-            client.agree(s, &client_psk, hash, Role::Client).unwrap(),
-            server.agree(c, &psk, hash, Role::Server).unwrap(),
+        let kem = Some(&[7; 32]);
+        let hash = transcript(
+            &room(&psk, true),
+            "client",
+            "server",
+            &c,
+            &s,
+            Some((&[1; KEM_KEY], &[2; KEM_CIPHERTEXT])),
         )
+        .unwrap();
+        (
+            client
+                .agree(s, kem, &client_psk, hash, Role::Client)
+                .unwrap(),
+            server.agree(c, kem, &psk, hash, Role::Server).unwrap(),
+        )
+    }
+
+    struct Hello {
+        ephemeral: Ephemeral,
+        public: [u8; 32],
+        kem: ml_kem::DecapsulationKey768,
+        offer: KemOffer,
+    }
+
+    fn hello() -> Hello {
+        let (ephemeral, public) = Ephemeral::new();
+        let kem = ml_kem::DecapsulationKey768::from_seed(random::<64>().into());
+        let key: [u8; KEM_KEY] = kem.encapsulation_key().to_bytes().into();
+        let offer = KemOffer {
+            suite: HYBRID.into(),
+            key: encode(key),
+        };
+        Hello {
+            ephemeral,
+            public,
+            kem,
+            offer,
+        }
+    }
+
+    fn respond(
+        hello: &Hello,
+        kem: Option<&KemOffer>,
+        required: Option<&str>,
+    ) -> Result<(WireBody, Channel)> {
+        accept(
+            "room",
+            "client",
+            "server",
+            &[9; 32],
+            &encode(hello.public),
+            kem,
+            required,
+            &SigningKey::from_bytes(&[3; 32]),
+        )
+    }
+
+    /// Completes the browser side and returns its channel with the host's proof.
+    fn complete(hello: Hello, response: WireBody) -> Result<(Channel, Proof)> {
+        let WireBody::Response { key, kem, frame } = response else {
+            panic!("Expected response");
+        };
+        let server = decode(&key)?;
+        let kem = kem
+            .map(|reply| -> Result<_> {
+                ensure!(reply.suite == HYBRID);
+                let ciphertext: [u8; KEM_CIPHERTEXT] = decode(&reply.ciphertext)?;
+                let shared: [u8; 32] = hello.kem.decapsulate(&ciphertext.into()).into();
+                Ok((decode::<KEM_KEY>(&hello.offer.key)?, ciphertext, shared))
+            })
+            .transpose()?;
+        let hash = transcript(
+            "room",
+            "client",
+            "server",
+            &hello.public,
+            &server,
+            kem.as_ref().map(|(key, ciphertext, _)| (key, ciphertext)),
+        )?;
+        let shared = kem.as_ref().map(|(_, _, shared)| shared);
+        let mut channel = hello
+            .ephemeral
+            .agree(server, shared, &[9; 32], hash, Role::Client)?;
+        let proof = channel.open(frame)?;
+        Ok((channel, proof))
+    }
+
+    #[test]
+    fn negotiates_the_hybrid_suite_and_detects_a_removed_offer() {
+        let start = hello();
+        let (response, mut server) = respond(&start, Some(&start.offer), Some(HYBRID)).unwrap();
+        let (mut client, proof) = complete(start, response).unwrap();
+        client.verify(proof).unwrap();
+        assert_eq!(client.suite(), Some(HYBRID));
+        assert_eq!(server.suite(), Some(HYBRID));
+        assert_eq!(client.sas(), server.sas());
+        let proof = client.proof(&SigningKey::from_bytes(&[4; 32]));
+        let proof = server.open(client.seal(&proof).unwrap()).unwrap();
+        server.verify(proof).unwrap();
+
+        // Without the offer, the X25519 channel opens but both proofs reveal the support.
+        let start = hello();
+        let (response, server) = respond(&start, None, None).unwrap();
+        assert!(server.suite().is_none());
+        let (client, mut proof) = complete(start, response).unwrap();
+        proof.suites = vec!["unknown".into(), HYBRID.into()];
+        assert!(client
+            .verify(proof)
+            .unwrap_err()
+            .to_string()
+            .contains("downgrade"));
+        let local = SigningKey::from_bytes(&[4; 32]);
+        assert!(server.verify(client.proof(&local)).is_err());
+        let mut legacy = client.proof(&local);
+        legacy.suites.clear();
+        assert_eq!(server.verify(legacy).unwrap(), local.verifying_key());
+    }
+
+    #[test]
+    fn refuses_a_pinned_downgrade_and_malformed_offers() {
+        let start = hello();
+        assert!(respond(&start, None, Some(HYBRID)).is_err());
+        for (suite, key) in [
+            ("x25519-mlkem1024", start.offer.key.clone()),
+            (HYBRID, encode([0; KEM_KEY - 1])),
+            // Coefficients above the ML-KEM modulus are invalid.
+            (HYBRID, encode([255; KEM_KEY])),
+        ] {
+            let suite = suite.into();
+            assert!(respond(&start, Some(&KemOffer { suite, key }), None).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_every_modified_handshake_field() {
+        let flip = |value: &mut String| {
+            let mut bytes = URL_SAFE_NO_PAD.decode(&*value).unwrap();
+            bytes[0] ^= 1;
+            *value = encode(bytes);
+        };
+        for case in 0..7 {
+            let mut start = hello();
+            let mut offer = KemOffer {
+                suite: start.offer.suite.clone(),
+                key: start.offer.key.clone(),
+            };
+            if case == 6 {
+                offer = hello().offer;
+            }
+            let (mut response, _) = respond(&start, Some(&offer), None).unwrap();
+            let WireBody::Response { key, kem, frame } = &mut response else {
+                unreachable!()
+            };
+            match case {
+                2 => flip(key),
+                3 => flip(&mut kem.as_mut().unwrap().ciphertext),
+                4 => *kem = None,
+                5 => flip(&mut frame.ciphertext),
+                _ => {}
+            }
+            if case == 1 {
+                // Both sides share the same secret here, so only the transcript can reject the key.
+                start.offer.key = encode([0; KEM_KEY]);
+            }
+            assert_eq!(complete(start, response).is_ok(), case == 0, "case {case}");
+        }
+        let hash = |key: &[u8; KEM_KEY], ciphertext: &[u8; KEM_CIPHERTEXT]| {
+            let kem = Some((key, ciphertext));
+            transcript("room", "client", "server", &[1; 32], &[2; 32], kem).unwrap()
+        };
+        let original = hash(&[3; KEM_KEY], &[4; KEM_CIPHERTEXT]);
+        let (mut key, mut ciphertext) = ([3; KEM_KEY], [4; KEM_CIPHERTEXT]);
+        key[KEM_KEY - 1] ^= 1;
+        ciphertext[KEM_CIPHERTEXT - 1] ^= 1;
+        assert_ne!(original, hash(&key, &[4; KEM_CIPHERTEXT]));
+        assert_ne!(original, hash(&[3; KEM_KEY], &ciphertext));
+    }
+
+    #[test]
+    fn keeps_the_original_wire_format_readable() {
+        let body = Wire::parse(br#"{"v":1,"t":"hello","key":"dummy"}"#).unwrap();
+        assert!(matches!(&body, WireBody::Hello { kem: None, .. }));
+        assert_eq!(
+            Wire::bytes(body).unwrap(),
+            br#"{"v":1,"t":"hello","key":"dummy"}"#
+        );
     }
 
     #[test]

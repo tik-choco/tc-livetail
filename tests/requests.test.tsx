@@ -1,4 +1,5 @@
 import { ed25519, x25519 } from '@noble/curves/ed25519.js'
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 import { EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED, EVENT_RAW } from '@tik-choco/mistseed/mistai'
 import { render } from 'preact'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -6,7 +7,7 @@ import { App } from '../src/app'
 import { conversationEntries, discordPrefix } from '../src/workbench/activity'
 import { LocaleProvider } from '../src/lib/i18n'
 import { LiveClient } from '../src/live'
-import { Channel, decode, did, encode, object, parseWire, transcript, wireBytes } from '../src/protocol'
+import { Channel, decode, did, encode, hybrid, object, parseWire, transcript, wireBytes } from '../src/protocol'
 
 const mist = vi.hoisted(() => ({ subscribe: vi.fn(), send: vi.fn() }))
 vi.mock('../src/lib/mistNode', () => ({
@@ -15,7 +16,10 @@ vi.mock('../src/lib/mistNode', () => ({
   ensureMistNode: async () => ({ sendMessage: mist.send }),
   subscribeRoom: mist.subscribe,
 }))
-vi.mock('../src/store', () => ({ identity: async () => browser, listPairs: async () => [pair] }))
+const store = vi.hoisted(() => ({ suite: undefined as string | undefined, pinSuite: vi.fn() }))
+vi.mock('../src/store', () => ({
+  identity: async () => browser, listPairs: async () => [{ ...pair, suite: store.suite }], pinSuite: store.pinSuite,
+}))
 
 const from = 'test-host'
 const psk = new Uint8Array(32).fill(2)
@@ -34,6 +38,7 @@ let client: LiveClient | undefined
 afterEach(() => {
   client?.stop()
   client = undefined
+  store.suite = undefined
   render(null, document.body)
   localStorage.clear()
   vi.useRealTimers()
@@ -41,7 +46,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function handshake(attempt = 1) {
+async function handshake(attempt = 1, original = false) {
   await vi.waitFor(() => expect(mist.subscribe).toHaveBeenCalledTimes(attempt))
   const [room, receive] = mist.subscribe.mock.lastCall! as [string, (type: number, peer: string, payload?: Uint8Array) => void]
   let next = mist.send.mock.calls.length
@@ -56,12 +61,21 @@ async function handshake(attempt = 1) {
   const key = decode(hello.key, 32)
   const secret = new Uint8Array(32).fill(5)
   const publicKey = new Uint8Array(x25519.getPublicKey(secret))
+  const offered = original ? undefined : decode(hello.kem?.key)
+  const kem = offered && ml_kem768.encapsulate(offered)
   const channel = await Channel.derive(new Uint8Array(x25519.getSharedSecret(secret, key)), psk,
-    await transcript(room, 'test-browser', from, key, publicKey), 'server')
-  receive(EVENT_RAW, from, wireBytes({ t: 'response', key: encode(publicKey), frame: await channel.seal(await channel.proof(host)) }))
+    await transcript(room, 'test-browser', from, key, publicKey, kem && { key: offered, ciphertext: kem.cipherText }), 'server', kem?.sharedSecret)
+  const proof = await channel.proof(host)
+  // An original host does not know the field.
+  if (original) delete proof.suites
+  receive(EVENT_RAW, from, wireBytes({
+    t: 'response', key: encode(publicKey), ...(kem && { kem: { suite: hybrid, ciphertext: encode(kem.cipherText) } }), frame: await channel.seal(proof),
+  }))
   const finish = await readWire()
   if (finish.t !== 'finish') throw new Error('Expected client proof')
-  expect(await channel.verify(await channel.open(finish.frame))).toEqual(browser.publicKey)
+  const remote = object(await channel.open(finish.frame))
+  expect(remote.suites).toEqual([hybrid])
+  expect(await channel.verify(original ? { ...remote, suites: undefined } : remote)).toEqual(browser.publicKey)
   async function read() {
     const wire = await readWire()
     if (wire.t !== 'sealed') throw new Error('Expected a sealed record')
@@ -83,6 +97,35 @@ function connect() {
   client.connect(pair)
   return { live: client, status, events }
 }
+
+test('saves the hybrid suite of an existing pair once and keeps the pair on an original host', async () => {
+  const { status } = connect()
+  const old = await handshake(1, true)
+  await old.emit(initialView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  expect(store.pinSuite).not.toHaveBeenCalled()
+  client!.connect(pair)
+  await handshake(2)
+  expect(store.pinSuite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ did: pair.did, secret: pair.secret }), hybrid)
+})
+
+test('refuses an original host for a pair with a saved suite, including from a stale copy', async () => {
+  store.suite = hybrid
+  connect()
+  await expect(handshake(1, true)).rejects.toThrow()
+  expect(mist.send).toHaveBeenCalledOnce()
+  client!.connect(pair)
+  await handshake(2)
+  expect(store.pinSuite).not.toHaveBeenCalled()
+})
+
+test('does not send application data if the suite cannot be saved', async () => {
+  store.pinSuite.mockRejectedValueOnce(new Error('storage failed'))
+  const { status } = connect()
+  await expect(handshake()).rejects.toThrow()
+  expect(mist.send).toHaveBeenCalledOnce()
+  expect(status).toHaveBeenLastCalledWith('status.reconnecting', expect.any(String))
+})
 
 test('sends trimmed requests, correlates results between stream records, and reports refusal', async () => {
   const { live, status, events } = connect()
