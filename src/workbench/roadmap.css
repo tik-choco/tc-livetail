@@ -234,7 +234,15 @@
 .roadmap .talk-heading { display: flex; align-items: center; gap: 8px; }
 .roadmap .talk-heading .plan-grip { flex: none; padding: 0 4px; }
 .roadmap .talk-heading h2 { font-size: 16px; flex: 1; }
+.roadmap .talk-heading h2:has(+ .wb-search) { flex: none; }
 .roadmap .talk-heading button { width: 32px; height: 32px; padding: 0; }
+.workbench.roadmap header .wb-search .wb-search-list button { padding: 7px 10px; }
+.roadmap .talk-found { display: grid; gap: 2px; min-width: 0; line-height: 1.45; }
+.roadmap .talk-found > small { display: flex; justify-content: space-between; gap: 8px; color: var(--tv-mu); font-size: 11px; }
+.roadmap .talk-found time { flex: none; }
+.roadmap .talk-found > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.roadmap .talk-found mark { color: inherit; background: color-mix(in srgb, var(--plan-amber) 38%, transparent); border-radius: 2px; }
+.roadmap .plan-message[data-found] :is(.plan-question, .plan-answer) { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .roadmap .talk-body { display: grid; grid-template-columns: minmax(168px, 25%) minmax(0, 1fr); flex: 1; min-height: 0; }
 .roadmap .talk-sidebar {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 10px; gap: 8px;
@@ -301,6 +309,9 @@
 
 @container (max-width: 560px) {
   .roadmap .plan-epic-mobile-status { display: inline; flex: none; }
+  .roadmap .talk-heading { flex-wrap: wrap; }
+  .roadmap .talk-heading h2:has(+ .wb-search) { flex: 1; }
+  .roadmap .talk-heading .wb-search { order: 1; flex: 1 0 100%; }
   .roadmap .talk-body { display: flex; flex-direction: column; }
   .roadmap .talk-sidebar { border-right: 0; border-bottom: 1px solid var(--plan-border); flex: none; padding: 5px 8px; gap: 4px; }
   .roadmap .talk-sidebar nav { display: flex; overflow-x: auto; }

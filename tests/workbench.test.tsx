@@ -855,7 +855,7 @@ test('finds a project by name above the chat, by keyboard or pointer', async () 
     requests={{ access: 'available', session: 1, entries: [], send: vi.fn() }} />)
   await toggleChat()
   const input = chatWindow().querySelector<HTMLInputElement>('header [role=combobox]')!
-  const list = () => chatWindow().querySelector<HTMLElement>('.wb-project-list')!
+  const list = () => chatWindow().querySelector<HTMLElement>('.wb-search-list')!
   const options = () => [...list().querySelectorAll<HTMLButtonElement>('[role=option]')]
   const names = () => options().map(({ textContent }) => textContent)
   const press = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))

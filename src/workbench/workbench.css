@@ -1154,22 +1154,22 @@
 .workbench .wb-panel > header .wb-pane-tools { margin-left: auto; }
 .workbench .wb-panel-body { flex: 1 1 0; min-height: 0; overflow: auto; padding: 4px 16px 16px; container-type: inline-size; }
 
-.workbench .wb-project-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
-.workbench .wb-project-search > svg { position: absolute; left: 9px; color: var(--tv-mu); pointer-events: none; }
-.workbench .wb-project-search > input { width: 100%; min-width: 0; min-height: 30px; padding: 0 8px 0 29px; font-size: 12px; background: var(--c0); border-color: var(--c28); cursor: text; }
-.workbench .wb-project-list {
+.workbench .wb-search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.workbench .wb-search > svg { position: absolute; left: 9px; color: var(--tv-mu); pointer-events: none; }
+.workbench .wb-search > input { width: 100%; min-width: 0; min-height: 30px; padding: 0 8px 0 29px; font-size: 12px; background: var(--c0); border-color: var(--c28); cursor: text; }
+.workbench .wb-search-list {
   position: absolute; z-index: 5; inset: calc(100% + 4px) 0 auto; padding: 4px;
   background: var(--tv-bg); border: 1px solid var(--tv-bd); border-radius: 10px;
   box-shadow: 0 10px 30px color-mix(in srgb, var(--tv-fg) 14%, transparent); animation: wb-menu-open 180ms var(--wb-ease);
 }
-.workbench .wb-project-list > div { max-height: min(280px, 45dvh); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
-.workbench .wb-chat-window > header .wb-project-list button {
+.workbench .wb-search-list > div { max-height: min(280px, 45dvh); overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.workbench header .wb-search .wb-search-list button {
   display: flex; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 32px; margin: 0; padding: 0 10px;
   border: 0; border-radius: 6px; color: var(--tv-fg); font-size: 12px; text-align: start;
 }
-.workbench .wb-project-list button > :first-child { flex: 1; }
-.workbench .wb-chat-window > header .wb-project-list button[aria-selected="true"] { font-weight: 600; color: var(--st-work); }
-.workbench .wb-chat-window > header .wb-project-list button[data-active] { background: var(--seg-on); }
+.workbench .wb-search-list button > :first-child { flex: 1; }
+.workbench header .wb-search .wb-search-list button[aria-selected="true"] { font-weight: 600; color: var(--st-work); }
+.workbench header .wb-search .wb-search-list button[data-active] { background: var(--seg-on); }
 @media (max-width: 850px) {
-  .workbench .wb-project-search > input { font-size: 16px; }
+  .workbench .wb-search > input { font-size: 16px; }
 }

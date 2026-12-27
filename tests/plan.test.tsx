@@ -488,6 +488,55 @@ test('assembles valid discussion choices in part order and omits them for drafts
   expect(laterOnly.chats[0].options).toEqual([option('Later')])
 })
 
+test('finds messages in every conversation from the top of the plan chat and opens the chosen one', async () => {
+  const long = `${'Background. '.repeat(20)}Compare **ＷｉＦｉ** and mobile.`
+  const plan = planOf(modernIndex(['a1', 'a2', 'b1', 'old']),
+    event({ ...chatFields, id: 'a1', thread: 'a', text: 'Can we measure playback?' }),
+    event({ ...chatFields, id: 'a2', thread: 'a', at: '2027-01-15T12:01:00Z', text: 'What next?', reply: 'Share the playback report.' }),
+    event({ ...chatFields, id: 'b1', thread: 'b', at: '2027-01-15T12:02:00Z', text: 'Pick a network', reply: long }),
+    event({ ...chatFields, id: 'old', thread: '', text: 'Earlier network question', reply: '' }))
+  mount(<View plan={plan} access="available" send={vi.fn()} />)
+  findButton('Start a discussion').click()
+  await vi.waitFor(() => expect(discussion().hidden).toBe(false))
+  const input = discussion().querySelector<HTMLInputElement>('header [role=combobox]')!
+  const list = () => discussion().querySelector<HTMLElement>('.wb-search-list')!
+  const options = () => [...list().querySelectorAll<HTMLButtonElement>('[role=option]')]
+  const found = () => [...discussion().querySelectorAll('[data-found]')].map((node) => node.closest<HTMLElement>('[data-chat]')!.dataset.chat)
+  const press = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  const search = (value: string) => {
+    input.focus()
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  input.focus()
+  expect(list().hidden).toBe(true)
+  search('PLAYBACK')
+  await vi.waitFor(() => expect(options()).toHaveLength(2))
+  expect(options().map((node) => node.querySelector('mark')?.textContent)).toEqual(['playback', 'playback'])
+  search('wifi mobile')
+  await vi.waitFor(() => expect(options()).toHaveLength(1))
+  expect(options()[0].querySelector('mark')?.textContent).toBe('ＷｉＦｉ')
+  expect(options()[0].textContent).toContain('Pick a network')
+  press('Enter')
+  await vi.waitFor(() => expect(found()).toEqual(['b1']))
+  expect(input.value).toBe('')
+  expect(document.activeElement).toBe(discussion().querySelector('[role=log]'))
+  search('measure playback')
+  await vi.waitFor(() => expect(options()).toHaveLength(1))
+  expect(found()).toEqual([])
+  options()[0].click()
+  await vi.waitFor(() => expect(found()).toEqual(['a1']))
+  search('earlier')
+  await vi.waitFor(() => expect(options()).toHaveLength(1))
+  options()[0].click()
+  await vi.waitFor(() => expect(found()).toEqual(['old']))
+  search('missing')
+  await vi.waitFor(() => expect(list().textContent).toBe('No matching messages'))
+  press('Escape')
+  await vi.waitFor(() => expect(list().hidden).toBe(true))
+  expect(discussion().hidden).toBe(false)
+})
+
 test('shows applied discussion replies and lets the user continue by choice or free text', async () => {
   const send = vi.fn().mockResolvedValue(undefined)
   mount(<View plan={planOf(modernIndex())} access="available" send={send} />)

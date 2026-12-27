@@ -86,6 +86,8 @@ export default {
     discussThis: "Discuss this",
     discussion: "Plan chat",
     discussions: "Conversations",
+    searchChat: "Search chat",
+    noMessages: "No matching messages",
     newDiscussion: "New conversation",
     legacyDiscussions: "Earlier consultations",
     pendingSuggestions: "{count} suggestions awaiting review",

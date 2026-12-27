@@ -86,6 +86,8 @@ export default {
     discussThis: "讨论此项",
     discussion: "计划对话",
     discussions: "会话记录",
+    searchChat: "搜索对话",
+    noMessages: "没有匹配的消息",
     newDiscussion: "新建会话",
     legacyDiscussions: "以往咨询",
     pendingSuggestions: "{count} 条建议待确认",

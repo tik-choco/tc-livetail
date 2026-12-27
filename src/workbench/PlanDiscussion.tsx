@@ -7,6 +7,7 @@ import { Icon } from './Icon'
 import { excerpt, QuoteBar, quotedText } from './MessageReply'
 import type { Pane } from './Panels'
 import { PlanMessage, PlanReferences, ProposalSummary } from './PlanMessages'
+import { clearFound, PlanSearch, showMessage, type FoundMessage } from './PlanSearch'
 import { ObjectiveEditor, PlanButton, planId, type PlanActions } from './PlanEditors'
 import { TaskFacts } from './PlanTasks'
 import { discussionTimeout, planLimits, planText, proposalParent, selectProposal, type Chat, type Plan, type PlanCommand } from './plan'
@@ -146,6 +147,14 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
   }, [open, active, entry])
   useLayoutEffect(() => { composing.current = false }, [thread])
   const scroll = useStickyScroll<HTMLDivElement>({ view: thread, open: open && active, jump: !isNew })
+  // After the scroll hook, which opens another conversation at its end.
+  const found = useRef<{ message: FoundMessage; query: string }>()
+  useLayoutEffect(() => {
+    const target = found.current
+    if (!target || target.message.chat.thread !== thread || !scroll.ref.current) return
+    found.current = undefined
+    showMessage(scroll.ref.current, target.message, target.query)
+  })
   useEffect(() => {
     if (!open || !active || !isWaiting) return
     const timer = window.setInterval(() => setClock(Date.now()), 1000)
@@ -240,6 +249,11 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
         {!pane && <div class="plan-grip" role="group" onKeyDown={handle.onKeyDown} tabIndex={maximized ? undefined : 0}
           title={t('plan.moveWindow')} aria-label={t('plan.moveWindow')}><Icon name="grip" /></div>}
         <h2 id="plan-discussion-title" ref={heading} tabIndex={-1}>{t('plan.discussion')}</h2>
+        {plan.chats.length > 0 && <PlanSearch chats={plan.chats} title={(id) => id ? title(id) : t('plan.legacyDiscussions')}
+          choose={(message, query) => {
+            found.current = { message, query }
+            select({ id: message.chat.thread })
+          }} />}
         {dock && <PlanButton class="talk-dock" icon={pane ? 'overlay' : 'dock'} label={t(pane ? 'workbench.floatChat' : 'workbench.dockChat')}
           onClick={() => dock(!pane)} />}
         <PlanButton class="talk-maximize" icon={maximized ? 'restore' : 'maximize'} label={t(maximized ? 'workbench.restore' : 'workbench.maximize')}
@@ -267,7 +281,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
           <strong title={title(thread)}>{title(thread)}</strong>
           {canSend && <PlanButton icon="trash" label={t('plan.removeDiscussion')} disabled={busy} onClick={() => setDeleteOpen(true)} />}
         </div>}
-        <div class="plan-chat-log" ref={scroll.ref} onScroll={scroll.onScroll} role="log" aria-label={t('plan.discussion')} tabIndex={0}>
+        <div class="plan-chat-log" ref={scroll.ref} onScroll={scroll.onScroll} onBlur={(event) => clearFound(event.currentTarget)} role="log" aria-label={t('plan.discussion')} tabIndex={0}>
           {isNew && writable && <div class="talk-starters">
             <h3>{t('plan.discussionPrompt')}</h3>
             {canSend && <>
@@ -289,7 +303,7 @@ export function PlanDiscussion({ plan, actions, open, active, entry, select, con
             const legacyProposal = isLegacy && chat.state === 'ready' && chat.ops.length > 0
             const savedProposal = !isLegacy && chat.draft && chat.state === 'ready'
             const waiting = actions.waiting.some(({ key }) => key === `chats:${chat.id}`)
-            return <article class="plan-chat-entry" key={chat.id}>
+            return <article class="plan-chat-entry" key={chat.id} data-chat={chat.id}>
               <time dateTime={new Date(chat.at).toISOString()}>{time.format(chat.at)}</time>
               <PlanMessage chat={chat} reply={showComposer ? reply : undefined} disabled={actions.sending} />
               <PlanReferences refs={chat.refs} />

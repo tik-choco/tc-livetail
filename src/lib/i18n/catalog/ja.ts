@@ -86,6 +86,8 @@ export default {
     discussThis: "これについて相談",
     discussion: "計画チャット",
     discussions: "会話一覧",
+    searchChat: "チャットを検索",
+    noMessages: "一致する発言がありません",
     newDiscussion: "新しい会話",
     legacyDiscussions: "以前の相談",
     pendingSuggestions: "確認待ちの提案 {count} 件",
