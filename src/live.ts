@@ -52,6 +52,11 @@ const closeReasons = new Map<string, Key>([
   ['Could not roll back pair', 'status.pairRollbackFailed'],
 ])
 
+/** The suite now saved with the pair, which another tab may have added. */
+async function savedSuite({ did, secret, suite }: Pair) {
+  return (await listPairs()).find((row) => row.did === did && row.secret === secret)?.suite ?? suite
+}
+
 class Attempt {
   readonly done: Promise<End>
   private complete!: (end: End) => void
@@ -187,6 +192,11 @@ class Attempt {
         return
       }
       if (this.closed) return
+      if (saved && !result.channel.suite) {
+        // Another tab may have saved a suite since this connection run started.
+        saved.suite = await savedSuite(saved)
+        if (this.closed || saved.suite !== undefined) return
+      }
       this.peer = from
       this.remoteDid = result.remoteDid
       this.channel = result.channel
@@ -556,10 +566,9 @@ export class LiveClient {
         this.callbacks.paired(pair)
       } else {
         // The caller's copy may predate the suite saved by an earlier connection.
-        const { did, secret, suite } = input.pair
-        const saved = (await listPairs()).find((row) => row.did === did && row.secret === secret)
+        const suite = await savedSuite(input.pair)
         if (!current()) return
-        pair = { ...input.pair, suite: saved?.suite ?? suite }
+        pair = { ...input.pair, suite }
       }
       const secret = pairing ? decode(pair.secret, 32) : initialPsk
       let delay = 1_000

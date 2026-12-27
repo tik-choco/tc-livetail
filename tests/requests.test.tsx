@@ -16,9 +16,10 @@ vi.mock('../src/lib/mistNode', () => ({
   ensureMistNode: async () => ({ sendMessage: mist.send }),
   subscribeRoom: mist.subscribe,
 }))
-const store = vi.hoisted(() => ({ suite: undefined as string | undefined, pinSuite: vi.fn() }))
+const store = vi.hoisted(() => ({ suite: undefined as string | undefined, pinSuite: vi.fn(), listPairs: vi.fn() }))
 vi.mock('../src/store', () => ({
-  identity: async () => browser, listPairs: async () => [{ ...pair, suite: store.suite }], pinSuite: store.pinSuite,
+  identity: async () => browser, pinSuite: store.pinSuite,
+  listPairs: async () => (await store.listPairs()) ?? [{ ...pair, suite: store.suite }],
 }))
 
 const from = 'test-host'
@@ -117,6 +118,37 @@ test('refuses an original host for a pair with a saved suite, including from a s
   client!.connect(pair)
   await handshake(2)
   expect(store.pinSuite).not.toHaveBeenCalled()
+})
+
+test('refuses an original host on reconnect after another tab saved a suite', async () => {
+  vi.useFakeTimers()
+  const { status } = connect()
+  const old = await handshake(1, true)
+  await old.emit(initialView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+  old.disconnect()
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.reconnecting', 'status.hostDisconnected'))
+  const sent = mist.send.mock.calls.length
+  // The other tab saves the suite after this attempt has started and sent its hello.
+  mist.send.mockImplementationOnce(() => { store.suite = hybrid })
+  await vi.advanceTimersByTimeAsync(1_000)
+  await expect(handshake(2, true)).rejects.toThrow()
+  expect(store.suite).toBe(hybrid)
+  expect(mist.send).toHaveBeenCalledTimes(sent + 1)
+  expect(status.mock.calls.filter(([key]) => key === 'status.connected')).toHaveLength(1)
+
+  await vi.advanceTimersByTimeAsync(32_000 + 2_000)
+  const current = await handshake(3)
+  await current.emit(initialView)
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith('status.connected'))
+})
+
+test('does not accept an original host if the saved suite cannot be read', async () => {
+  const { status } = connect()
+  mist.send.mockImplementationOnce(() => { store.listPairs.mockRejectedValueOnce(new Error('storage failed')) })
+  await expect(handshake(1, true)).rejects.toThrow()
+  expect(mist.send).toHaveBeenCalledOnce()
+  expect(status).toHaveBeenLastCalledWith('status.reconnecting', expect.any(String))
 })
 
 test('does not send application data if the suite cannot be saved', async () => {
