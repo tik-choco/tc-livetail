@@ -107,6 +107,24 @@ describe('a DID replaced by another app on the origin', () => {
     expect(localStorage.getItem('tc-chat-did-identity-v1')).toBe(JSON.stringify(old))
   })
 
+  test.each([false, true])('uses the new key that mistseed wrote to its mirror, with a public record: %s', async (followed) => {
+    const [old, next] = await Promise.all([createDidIdentity(), createDidIdentity()])
+    localStorage.setItem(mirror, JSON.stringify(old))
+    expect((await (await reload()).identity()).did).toBe(old.did)
+
+    await keyStore([old, next], { ['replaced:' + old.did]: next.did })
+    localStorage.setItem(mirror, JSON.stringify(next))
+    if (followed) localStorage.setItem(publicRecord, JSON.stringify(publicDidIdentity(next)))
+    for (let load = 0; load < 2; load++) {
+      const store = await reload()
+      expect((await store.identity()).did).toBe(next.did)
+      expect(localStorage.getItem(mirror)).toBe(JSON.stringify(next))
+      expect(Object.values({ ...localStorage }).join()).not.toContain(old.privateKeyPkcs8)
+      const pair: Pair = { did: 'host', leaf: old.did, secret: 'dummy', expires: 2_000_000_000 }
+      await expect(store.identity(pair)).rejects.toMatchObject({ key: 'status.pairAgain' })
+    }
+  })
+
   test('keeps a DID that was not replaced', async () => {
     const [own, old, next] = await Promise.all([createDidIdentity(), createDidIdentity(), createDidIdentity()])
     localStorage.setItem(mirror, JSON.stringify(own))

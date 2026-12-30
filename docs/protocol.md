@@ -10,7 +10,25 @@ Mistlib tries configured loopback relays first, then loopback relays in the fetc
 
 Each endpoint persists an Ed25519 signing key. The CLI stores its 32-byte seed in `identity.key` in the Livetail configuration directory. For new pairs the browser uses mistseed's same-origin identity resolution via `ensureSharedDidIdentity`. It can adopt an existing local identity from a supported app and saves its mirror at `tc-livetail:did-identity-v1` in localStorage. The mirror contains a base64 PKCS#8 private key. The browser requires Web Crypto Ed25519 for new identities. Livetail uses local identity storage without a network storage backend.
 
-If an app on the origin replaced that DID through mistseed, its key store (IndexedDB `tc-shared-did-keys`) holds a `replaced:<old DID>` binding. On the next page load the browser follows it, signs with the stored non-extractable key, records the public identity at `tc-livetail-did-public-v1` and removes its own plaintext copy of the old key, provided that the key store has that key. If the new key cannot be read, nothing is written and the browser reports an error. Host pairs and delegations belong to the old DID, so pair again and revoke the old leaf with `livetail peers revoke`.
+If an app on the origin replaced that DID through mistseed, its key store (IndexedDB `tc-shared-did-keys`) holds a `replaced:<old DID>` binding. On the next page load the browser follows it, signs with the stored non-extractable key, records the public identity at `tc-livetail-did-public-v1` and removes its own plaintext copy of the old key, provided that the key store has that key. If the new key cannot be read, nothing is written and the browser reports an error. Host pairs and delegations belong to the old DID; see [Renewing the DID](#renewing-the-did).
+
+### Renewing the DID
+
+Livetail's plaintext copy uses a colon (`tc-livetail:did-identity-v1`), unlike the `<app>-did-identity-v1` keys of other apps. Mistseed 0.4.4 and earlier rewrite only the keys with a hyphen, plus the legacy keys they are given. With those versions the old private key stays in Livetail's copy until Livetail is opened again. A mistseed version that offers a new DID must therefore also rewrite the colon key when it holds the DID being replaced, and leave it alone when it holds another DID. Livetail then uses the new key from its copy.
+
+Release in this order:
+
+1. Publish the Livetail change that follows a replaced DID (commit `56cd08a9c7cf`), together with the other apps on the origin.
+2. Publish the apps that can replace the DID with a mistseed version that also rewrites the colon key.
+3. Only then start offering new DIDs to users.
+
+The notice shown to users must say that the following is needed after the DID is renewed, because the old pairings do not carry over:
+
+1. Reload Livetail, then pair with **each host** again. Saved pairs that record the old DID stop with a request to pair again.
+2. If mistl was paired with this browser, pair with mistl again in **Menu → Settings → Pair with mistl**. A delegation is issued to one DID.
+3. On each host, find the old DID with `livetail peers list` and run `livetail peers revoke '<old-browser-did>'`. Pairing under the new DID adds a separate entry, and the old one stays valid until it is revoked or expires.
+
+Older pairs without a leaf field use their own original key and are not affected.
 
 ### Shared identity record
 
